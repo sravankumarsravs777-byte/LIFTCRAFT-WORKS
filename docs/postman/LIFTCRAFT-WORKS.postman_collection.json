@@ -1,0 +1,185 @@
+{
+  "info": {
+    "name": "LIFTCRAFT WORKS Central API (v1)",
+    "_postman_id": "lcw-api-v1-collection",
+    "description": "REST API collection for Public Website, CRM Web App, and Android Technician App.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "adminToken", "value": "" },
+    { "key": "techToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01. Public Website",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+        },
+        {
+          "name": "Upload Enquiry Image",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/public/uploads/enquiry-image",
+            "body": { "mode": "formdata", "formdata": [{ "key": "file", "type": "file" }] }
+          }
+        },
+        {
+          "name": "Submit Quote Enquiry",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/public/enquiries",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Apex Towers\",\n  \"mobile\": \"9876543210\",\n  \"email\": \"info@apextowers.in\",\n  \"serviceCategory\": \"PASSENGER_ELEVATOR\",\n  \"location\": \"Hyderabad\",\n  \"projectDescription\": \"Install 2 passenger lifts G+7\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Authentication",
+      "item": [
+        {
+          "name": "CRM Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/crm/login",
+            "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"9876500001\",\n  \"password\": \"YourAdminPassword\"\n}" }
+          }
+        },
+        {
+          "name": "Technician Register",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/technician/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Kiran\",\n  \"lastName\": \"Rao\",\n  \"mobile\": \"9988776655\",\n  \"password\": \"TechPass@2026!\",\n  \"consentAccepted\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Technician Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/technician/login",
+            "body": { "mode": "raw", "raw": "{\n  \"mobile\": \"9988776655\",\n  \"password\": \"TechPass@2026!\"\n}" }
+          }
+        },
+        {
+          "name": "Refresh Token",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/refresh",
+            "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"<refresh_token>\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. CRM Operations",
+      "item": [
+        {
+          "name": "Dashboard Summary",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/dashboard/summary"
+          }
+        },
+        {
+          "name": "List Enquiries",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/enquiries"
+          }
+        },
+        {
+          "name": "Pending Technician KYC Applications",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/verification/pending"
+          }
+        },
+        {
+          "name": "List Jobs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/jobs"
+          }
+        },
+        {
+          "name": "List Material Requests",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/material-requests"
+          }
+        },
+        {
+          "name": "Audit Logs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/audit-logs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Technician Mobile & Offline Sync",
+      "item": [
+        {
+          "name": "Mobile Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{techToken}}" }],
+            "url": "{{baseUrl}}/mobile/dashboard"
+          }
+        },
+        {
+          "name": "My Assigned Jobs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{techToken}}" }],
+            "url": "{{baseUrl}}/mobile/jobs"
+          }
+        },
+        {
+          "name": "Offline Batch Sync Push",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{techToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/sync/push",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operations\": []\n}"
+            }
+          }
+        },
+        {
+          "name": "Offline Delta Sync Pull",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{techToken}}" }],
+            "url": "{{baseUrl}}/sync/pull"
+          }
+        }
+      ]
+    }
+  ]
+}
