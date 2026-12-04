@@ -412,4 +412,64 @@ export class ReportsService {
 
     return { project, sites, overallProgressPercent: avgProgress };
   }
+
+  async getTechnicianSummaryReport() {
+    const [technicians, assignments, gpsCountByTech] = await Promise.all([
+      this.technicianModel.find().sort({ createdAt: -1 }).lean(),
+      this.jobModel
+        .find()
+        .select('activeTechnicianIds status')
+        .lean(),
+      this.gpsModel.aggregate([
+        { $group: { _id: '$technicianId', totalCheckins: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const gpsMap = new Map<string, number>(
+      gpsCountByTech.map((g: { _id: Types.ObjectId; totalCheckins: number }) => [
+        String(g._id),
+        g.totalCheckins,
+      ]),
+    );
+
+    return technicians.map((t) => {
+      const idStr = t._id.toString();
+      const myJobs = assignments.filter((j) =>
+        j.activeTechnicianIds.some((tid) => tid.toString() === idStr),
+      );
+      return {
+        _id: t._id,
+        technicianCode: t.technicianCode,
+        name: `${t.firstName} ${t.lastName}`,
+        mobile: t.mobile,
+        verificationStatus: t.verificationStatus,
+        isActive: t.isActive,
+        activeJobs: myJobs.filter((j) => j.status !== JobStatus.COMPLETED).length,
+        completedJobs: myJobs.filter((j) => j.status === JobStatus.COMPLETED).length,
+        totalGpsEvents: gpsMap.get(idStr) || 0,
+      };
+    });
+  }
+
+  async getJobSummaryReport() {
+    return this.jobModel
+      .find()
+      .populate('siteId', 'siteCode siteName')
+      .populate('projectId', 'projectCode title')
+      .populate('activeTechnicianIds', 'technicianCode firstName lastName')
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+  }
+
+  async getMaterialSummaryReport() {
+    return this.materialRequestModel
+      .find()
+      .populate('projectId', 'projectCode title')
+      .populate('siteId', 'siteCode siteName')
+      .populate('requestedByTechnicianId', 'technicianCode firstName lastName')
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+  }
 }

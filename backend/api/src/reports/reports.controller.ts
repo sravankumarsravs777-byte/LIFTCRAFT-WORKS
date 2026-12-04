@@ -160,6 +160,24 @@ export class ReportsController {
     return this.reportsService.getProjectProgressReport(projectId);
   }
 
+  @Get('reports/technicians')
+  @RequirePermissions('reports.read')
+  getTechnicianReports() {
+    return this.reportsService.getTechnicianSummaryReport();
+  }
+
+  @Get('reports/jobs')
+  @RequirePermissions('reports.read')
+  getJobReports() {
+    return this.reportsService.getJobSummaryReport();
+  }
+
+  @Get('reports/materials')
+  @RequirePermissions('reports.read')
+  getMaterialReports() {
+    return this.reportsService.getMaterialSummaryReport();
+  }
+
   @Get('mobile/dashboard')
   @RequireVerifiedTechnician()
   getMobileDashboard(@CurrentUser() user: AuthenticatedUser) {
