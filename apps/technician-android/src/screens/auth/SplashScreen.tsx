@@ -1,15 +1,19 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import { LCW_BRAND } from '@lcw/shared';
 import { colors } from '../../components/LcwUi';
 
 export function SplashScreen() {
   return (
     <View style={styles.container}>
-      <View style={styles.logoMark}>
-        <Text style={styles.logoShort}>{LCW_BRAND.SHORT_NAME}</Text>
+      <View style={styles.logoCard}>
+        <Image
+          source={require('../../assets/lcw-logo.png')}
+          style={styles.logoImage}
+          resizeMode="contain"
+          accessibilityLabel={LCW_BRAND.COMPANY_NAME}
+        />
       </View>
-      <Text style={styles.title}>{LCW_BRAND.COMPANY_NAME}</Text>
       <Text style={styles.subtitle}>Technician Field Operations</Text>
       <ActivityIndicator
         size="large"
@@ -28,26 +32,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
   },
-  logoMark: {
-    width: 76,
-    height: 76,
-    borderRadius: 14,
+  logoCard: {
     backgroundColor: colors.WHITE,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 14,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
     marginBottom: 16,
   },
-  logoShort: {
-    color: colors.PRIMARY_NAVY,
-    fontSize: 22,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  title: {
-    color: colors.WHITE,
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 1.5,
+  logoImage: {
+    width: 220,
+    height: 68,
   },
   subtitle: {
     color: colors.SECONDARY_BLUE,
