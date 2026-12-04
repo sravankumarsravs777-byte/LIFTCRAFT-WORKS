@@ -1,0 +1,157 @@
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { BusinessDivision, JobPriority, JobStatus } from '@lcw/shared';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsOptional,
+  IsString,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+  RequirePermissions,
+} from '../common/decorators/auth.decorators';
+import { JobsService } from './jobs.service';
+
+class ChecklistItemDto {
+  @IsString()
+  itemId: string;
+
+  @IsString()
+  label: string;
+
+  @IsOptional()
+  @IsBoolean()
+  required?: boolean;
+}
+
+class CreateJobDto {
+  @IsString()
+  siteId: string;
+
+  @IsString()
+  @MinLength(2)
+  title: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsEnum(BusinessDivision)
+  division: BusinessDivision;
+
+  @IsOptional()
+  @IsEnum(JobPriority)
+  priority?: JobPriority;
+
+  @IsOptional()
+  @IsDateString()
+  scheduledDate?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ChecklistItemDto)
+  checklistTemplate?: ChecklistItemDto[];
+}
+
+class AssignTechniciansDto {
+  @IsArray()
+  @IsString({ each: true })
+  technicianIds: string[];
+}
+
+class ReassignTechnicianDto {
+  @IsString()
+  previousTechnicianId: string;
+
+  @IsString()
+  newTechnicianId: string;
+
+  @IsString()
+  @MinLength(3)
+  reason: string;
+
+  @IsOptional()
+  @IsString()
+  workSummary?: string;
+}
+
+@ApiTags('Jobs & Assignments')
+@ApiBearerAuth()
+@Controller('jobs')
+export class JobsController {
+  constructor(private readonly jobsService: JobsService) {}
+
+  @Get()
+  @RequirePermissions('jobs.read')
+  findAll(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('siteId') siteId?: string,
+    @Query('status') status?: JobStatus,
+    @Query('priority') priority?: JobPriority,
+  ) {
+    return this.jobsService.findAll({
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 20,
+      siteId,
+      status,
+      priority,
+    });
+  }
+
+  @Get(':id')
+  @RequirePermissions('jobs.read')
+  findOne(@Param('id') id: string) {
+    return this.jobsService.findById(id);
+  }
+
+  @Post()
+  @RequirePermissions('jobs.write')
+  create(@Body() dto: CreateJobDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.jobsService.create(dto, user.userId, user.role);
+  }
+
+  @Post(':id/assign')
+  @RequirePermissions('jobs.assign')
+  assign(
+    @Param('id') id: string,
+    @Body() dto: AssignTechniciansDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.jobsService.assignTechnicians(
+      id,
+      dto.technicianIds,
+      user.userId,
+      user.role,
+    );
+  }
+
+  @Post(':id/reassign')
+  @RequirePermissions('jobs.assign')
+  reassign(
+    @Param('id') id: string,
+    @Body() dto: ReassignTechnicianDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.jobsService.reassignTechnician(
+      id,
+      dto,
+      user.userId,
+      user.role,
+    );
+  }
+
+  @Get(':id/assignments')
+  @RequirePermissions('jobs.read')
+  history(@Param('id') id: string) {
+    return this.jobsService.getAssignmentHistory(id);
+  }
+}

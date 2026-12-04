@@ -7,4 +7,5 @@ nodeLinker: hoisted
 
 allowBuilds:
   "@nestjs/core": true
+  "mongodb-memory-server": true
   "@scarf/scarf": false

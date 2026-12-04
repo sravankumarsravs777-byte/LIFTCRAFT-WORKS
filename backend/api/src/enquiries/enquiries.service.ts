@@ -1,0 +1,274 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import {
+  EnquirySource,
+  isValidOptionalEmail,
+  LCW_ID_PREFIXES,
+  LeadStatus,
+  normalizeIndianMobile,
+  NotificationType,
+  ServiceCategory,
+} from '@lcw/shared';
+import * as crypto from 'crypto';
+import { FilterQuery, Model, Types } from 'mongoose';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { Customer, CustomerDocument } from '../customers/customer.schema';
+import { CounterService } from '../database/counter.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { Enquiry, EnquiryDocument } from './enquiry.schema';
+
+@Injectable()
+export class EnquiriesService {
+  constructor(
+    @InjectModel(Enquiry.name)
+    private readonly enquiryModel: Model<EnquiryDocument>,
+    @InjectModel(Customer.name)
+    private readonly customerModel: Model<CustomerDocument>,
+    private readonly counterService: CounterService,
+    private readonly notificationsService: NotificationsService,
+    private readonly auditLogsService: AuditLogsService,
+  ) {}
+
+  async submitPublicEnquiry(
+    dto: {
+      customerName: string;
+      mobile: string;
+      email?: string;
+      serviceCategory: ServiceCategory;
+      location: string;
+      projectDescription: string;
+      attachmentKeys?: string[];
+      websiteHoneypot?: string;
+    },
+    ipAddress?: string,
+  ) {
+    // Honeypot anti-spam trap: silently reject automated bots without error leak or accept cleanly
+    if (dto.websiteHoneypot && dto.websiteHoneypot.trim().length > 0) {
+      throw new BadRequestException('Spam verification failed');
+    }
+    const mobile = normalizeIndianMobile(dto.mobile);
+    if (!mobile) {
+      throw new BadRequestException('Valid Indian mobile number is required');
+    }
+    if (!isValidOptionalEmail(dto.email)) {
+      throw new BadRequestException('Invalid email format');
+    }
+
+    const enquiryCode = await this.counterService.nextCode(
+      'ENQ',
+      LCW_ID_PREFIXES.ENQUIRY,
+    );
+
+    const ipHash = ipAddress
+      ? crypto.createHash('sha256').update(ipAddress).digest('hex')
+      : undefined;
+
+    const enquiry = await this.enquiryModel.create({
+      enquiryCode,
+      source: EnquirySource.WEBSITE,
+      customerName: dto.customerName.trim(),
+      mobile,
+      email: dto.email?.trim() ? dto.email.trim().toLowerCase() : undefined,
+      serviceCategory: dto.serviceCategory,
+      location: dto.location.trim(),
+      projectDescription: dto.projectDescription.trim(),
+      attachmentKeys: (dto.attachmentKeys || []).slice(0, 5),
+      leadStatus: LeadStatus.NEW,
+      ipHash,
+    });
+
+    await this.notificationsService.notifyCrmAdmins({
+      type: NotificationType.NEW_ENQUIRY,
+      title: `New Website Enquiry (${enquiryCode})`,
+      message: `${enquiry.customerName} requested ${enquiry.serviceCategory} at ${enquiry.location}.`,
+      entityType: 'Enquiry',
+      entityId: enquiry._id.toString(),
+    });
+
+    return {
+      id: enquiry._id,
+      enquiryCode: enquiry.enquiryCode,
+      leadStatus: enquiry.leadStatus,
+      createdAt: (enquiry as unknown as { createdAt: Date }).createdAt,
+    };
+  }
+
+  async createManualEnquiry(
+    dto: {
+      customerName: string;
+      mobile: string;
+      email?: string;
+      serviceCategory: ServiceCategory;
+      location: string;
+      projectDescription: string;
+    },
+    actorId: string,
+    actorRole: string,
+  ) {
+    const mobile = normalizeIndianMobile(dto.mobile);
+    if (!mobile) throw new BadRequestException('Valid mobile number required');
+    if (!isValidOptionalEmail(dto.email)) {
+      throw new BadRequestException('Invalid email');
+    }
+
+    const enquiryCode = await this.counterService.nextCode(
+      'ENQ',
+      LCW_ID_PREFIXES.ENQUIRY,
+    );
+
+    const created = await this.enquiryModel.create({
+      enquiryCode,
+      source: EnquirySource.MANUAL_CRM,
+      customerName: dto.customerName.trim(),
+      mobile,
+      email: dto.email?.trim() ? dto.email.trim().toLowerCase() : undefined,
+      serviceCategory: dto.serviceCategory,
+      location: dto.location.trim(),
+      projectDescription: dto.projectDescription.trim(),
+      leadStatus: LeadStatus.NEW,
+      assignedTo: new Types.ObjectId(actorId),
+    });
+
+    await this.auditLogsService.log({
+      actorUserId: actorId,
+      actorRole,
+      action: 'MANUAL_ENQUIRY_CREATED',
+      entityType: 'Enquiry',
+      entityId: created._id.toString(),
+      afterState: { enquiryCode },
+    });
+
+    return created;
+  }
+
+  async findAll(query: {
+    page?: number;
+    limit?: number;
+    leadStatus?: LeadStatus;
+    source?: EnquirySource;
+    search?: string;
+  }) {
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
+    const filter: FilterQuery<EnquiryDocument> = {};
+    if (query.leadStatus) filter.leadStatus = query.leadStatus;
+    if (query.source) filter.source = query.source;
+    if (query.search) {
+      filter.$or = [
+        { enquiryCode: { $regex: query.search, $options: 'i' } },
+        { customerName: { $regex: query.search, $options: 'i' } },
+        { mobile: { $regex: query.search, $options: 'i' } },
+        { location: { $regex: query.search, $options: 'i' } },
+      ];
+    }
+
+    const [items, total] = await Promise.all([
+      this.enquiryModel
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      this.enquiryModel.countDocuments(filter),
+    ]);
+
+    return {
+      items,
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
+    };
+  }
+
+  async updateStatus(
+    id: string,
+    leadStatus: LeadStatus,
+    actorId: string,
+    actorRole: string,
+  ) {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Enquiry not found');
+    const enq = await this.enquiryModel.findById(id);
+    if (!enq) throw new NotFoundException('Enquiry not found');
+
+    const prev = enq.leadStatus;
+    enq.leadStatus = leadStatus;
+    await enq.save();
+
+    await this.auditLogsService.log({
+      actorUserId: actorId,
+      actorRole,
+      action: 'ENQUIRY_STATUS_UPDATED',
+      entityType: 'Enquiry',
+      entityId: enq._id.toString(),
+      beforeState: { leadStatus: prev },
+      afterState: { leadStatus },
+    });
+
+    return enq;
+  }
+
+  async addFollowUp(
+    id: string,
+    dto: { note: string; nextFollowUpAt?: string },
+    actorId: string,
+  ) {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Enquiry not found');
+    const enq = await this.enquiryModel.findById(id);
+    if (!enq) throw new NotFoundException('Enquiry not found');
+
+    enq.followUps.push({
+      note: dto.note.trim(),
+      nextFollowUpAt: dto.nextFollowUpAt
+        ? new Date(dto.nextFollowUpAt)
+        : undefined,
+      createdBy: new Types.ObjectId(actorId),
+      createdAt: new Date(),
+    });
+    await enq.save();
+    return enq;
+  }
+
+  async convertToCustomer(id: string, actorId: string, actorRole: string) {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Enquiry not found');
+    const enq = await this.enquiryModel.findById(id);
+    if (!enq) throw new NotFoundException('Enquiry not found');
+
+    if (enq.convertedCustomerId) {
+      const existingCustomer = await this.customerModel
+        .findById(enq.convertedCustomerId)
+        .lean();
+      if (existingCustomer) return { enquiry: enq, customer: existingCustomer };
+    }
+
+    const customerCode = await this.counterService.nextCode(
+      'CUS',
+      LCW_ID_PREFIXES.CUSTOMER,
+    );
+    const customer = await this.customerModel.create({
+      customerCode,
+      name: enq.customerName,
+      primaryMobile: enq.mobile,
+      email: enq.email,
+      billingAddress: enq.location,
+      sourceEnquiryId: enq._id,
+      createdBy: new Types.ObjectId(actorId),
+    });
+
+    enq.convertedCustomerId = customer._id;
+    enq.leadStatus = LeadStatus.CONVERTED;
+    await enq.save();
+
+    await this.auditLogsService.log({
+      actorUserId: actorId,
+      actorRole,
+      action: 'ENQUIRY_CONVERTED_TO_CUSTOMER',
+      entityType: 'Enquiry',
+      entityId: enq._id.toString(),
+      afterState: { customerCode: customer.customerCode },
+    });
+
+    return { enquiry: enq, customer };
+  }
+}

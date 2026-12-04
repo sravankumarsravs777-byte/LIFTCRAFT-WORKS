@@ -3,22 +3,16 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { getAppConfig } from './config/env.config';
 
 async function bootstrap() {
+  const cfg = getAppConfig();
   const app = await NestFactory.create(AppModule);
 
   app.use(helmet());
-
-  const prefix = process.env.API_PREFIX || 'api/v1';
-  app.setGlobalPrefix(prefix);
-
-  const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:3001')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-
+  app.setGlobalPrefix(cfg.apiPrefix);
   app.enableCors({
-    origin: corsOrigins,
+    origin: cfg.corsOrigins,
     credentials: true,
   });
 
@@ -30,10 +24,12 @@ async function bootstrap() {
     }),
   );
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (cfg.nodeEnv !== 'production') {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('LIFTCRAFT WORKS Central API')
-      .setDescription('Central REST API for Website, CRM, and Android Technician App')
+      .setDescription(
+        'Central REST API for Public Website, CRM Web App, and Android Technician App',
+      )
       .setVersion('1.0.0')
       .addBearerAuth()
       .build();
@@ -41,8 +37,7 @@ async function bootstrap() {
     SwaggerModule.setup('api/docs', app, document);
   }
 
-  const port = Number(process.env.PORT || 4000);
-  await app.listen(port);
+  await app.listen(cfg.port);
 }
 
 bootstrap();
