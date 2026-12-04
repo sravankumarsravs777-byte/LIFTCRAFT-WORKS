@@ -8,6 +8,7 @@
     ],
     "allowJs": true,
     "noEmit": true,
+    "noUncheckedSideEffectImports": false,
     "module": "esnext",
     "moduleResolution": "bundler",
     "jsx": "preserve",

@@ -122,11 +122,12 @@ export function MaterialRequestScreen({
               ]}
             >
               <Text
-                style={{
-                  color: stockState === st ? colors.WHITE : colors.PRIMARY_NAVY,
-                  fontSize: 11,
-                  fontWeight: '700',
-                }}
+                style={[
+                  styles.chipLabel,
+                  stockState === st
+                    ? styles.chipLabelActive
+                    : styles.chipLabelInactive,
+                ]}
               >
                 {st.replace(/_/g, ' ')}
               </Text>
@@ -208,6 +209,9 @@ const styles = StyleSheet.create({
   title: { fontSize: 19, fontWeight: '800', color: colors.PRIMARY_NAVY, marginBottom: 10 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
   chip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  chipLabel: { fontSize: 11, fontWeight: '700' },
+  chipLabelActive: { color: colors.WHITE },
+  chipLabelInactive: { color: colors.PRIMARY_NAVY },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   code: { fontSize: 12, fontWeight: '800', color: colors.SECONDARY_BLUE },
   matName: { fontSize: 15, fontWeight: '700', color: colors.PRIMARY_NAVY, marginVertical: 6 },

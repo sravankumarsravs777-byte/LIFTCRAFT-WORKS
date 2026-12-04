@@ -60,11 +60,12 @@ export function SiteReportScreen({
               ]}
             >
               <Text
-                style={{
-                  color: reportType === t ? colors.WHITE : colors.PRIMARY_NAVY,
-                  fontSize: 11,
-                  fontWeight: '700',
-                }}
+                style={[
+                  styles.chipLabel,
+                  reportType === t
+                    ? styles.chipLabelActive
+                    : styles.chipLabelInactive,
+                ]}
               >
                 {t.replace(/_/g, ' ')}
               </Text>
@@ -97,4 +98,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 20, fontWeight: '800', color: colors.PRIMARY_NAVY, marginBottom: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
   chip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  chipLabel: { fontSize: 11, fontWeight: '700' },
+  chipLabelActive: { color: colors.WHITE },
+  chipLabelInactive: { color: colors.PRIMARY_NAVY },
 });

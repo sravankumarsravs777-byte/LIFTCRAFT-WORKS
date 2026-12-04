@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { VerificationStatus } from '@lcw/shared';
 import {
@@ -22,7 +22,7 @@ export function VerificationStatusScreen({ navigation }: { navigation: any }) {
   } | null>(null);
   const [loading, setLoading] = useState(false);
 
-  async function loadStatus() {
+  const loadStatus = useCallback(async () => {
     setLoading(true);
     try {
       await refreshSessionFromServer();
@@ -33,11 +33,11 @@ export function VerificationStatusScreen({ navigation }: { navigation: any }) {
     } finally {
       setLoading(false);
     }
-  }
+  }, [refreshSessionFromServer]);
 
   useEffect(() => {
     loadStatus();
-  }, []);
+  }, [loadStatus]);
 
   const currentStatus =
     statusData?.verificationStatus || session?.verificationStatus || 'PENDING';

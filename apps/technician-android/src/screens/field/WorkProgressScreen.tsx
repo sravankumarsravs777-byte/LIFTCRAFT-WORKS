@@ -78,11 +78,10 @@ export function WorkProgressScreen({
                 ]}
               >
                 <Text
-                  style={{
-                    color: active ? colors.WHITE : colors.PRIMARY_NAVY,
-                    fontSize: 12,
-                    fontWeight: '700',
-                  }}
+                  style={[
+                    styles.optionLabel,
+                    active ? styles.optionLabelActive : styles.optionLabelInactive,
+                  ]}
                 >
                   {st.replace(/_/g, ' ')}
                 </Text>
@@ -117,4 +116,7 @@ const styles = StyleSheet.create({
   sub: { fontSize: 12, color: colors.TEXT_MUTED, marginVertical: 8 },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
   option: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8 },
+  optionLabel: { fontSize: 12, fontWeight: '700' },
+  optionLabelActive: { color: colors.WHITE },
+  optionLabelInactive: { color: colors.PRIMARY_NAVY },
 });

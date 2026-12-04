@@ -150,11 +150,10 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
                 ]}
               >
                 <Text
-                  style={{
-                    color: active ? colors.WHITE : colors.PRIMARY_NAVY,
-                    fontSize: 12,
-                    fontWeight: '700',
-                  }}
+                  style={[
+                    styles.chipLabel,
+                    active ? styles.chipLabelActive : styles.chipLabelInactive,
+                  ]}
                 >
                   {t.label}
                 </Text>
@@ -223,11 +222,12 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
                     ]}
                   >
                     <Text
-                      style={{
-                        color: active ? colors.WHITE : colors.PRIMARY_NAVY,
-                        fontSize: 11,
-                        fontWeight: '700',
-                      }}
+                      style={[
+                        styles.addressChipLabel,
+                        active
+                          ? styles.chipLabelActive
+                          : styles.chipLabelInactive,
+                      ]}
                     >
                       {t.label}
                     </Text>
@@ -281,6 +281,10 @@ const styles = StyleSheet.create({
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
   chip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  chipLabel: { fontSize: 12, fontWeight: '700' },
+  addressChipLabel: { fontSize: 11, fontWeight: '700' },
+  chipLabelActive: { color: colors.WHITE },
+  chipLabelInactive: { color: colors.PRIMARY_NAVY },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',

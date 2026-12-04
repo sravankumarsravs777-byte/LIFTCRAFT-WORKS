@@ -29,14 +29,14 @@ export function LcwButton({
   disabled?: boolean;
   loading?: boolean;
 }) {
-  const bg =
+  const buttonVariantStyle =
     variant === 'blue'
-      ? colors.SECONDARY_BLUE
+      ? styles.buttonBlue
       : variant === 'navy'
-        ? colors.PRIMARY_NAVY
-        : colors.WHITE;
-  const textColor =
-    variant === 'outline' ? colors.PRIMARY_NAVY : colors.WHITE;
+        ? styles.buttonNavy
+        : styles.buttonOutline;
+  const buttonTextStyle =
+    variant === 'outline' ? styles.buttonTextOutline : styles.buttonTextFilled;
 
   return (
     <TouchableOpacity
@@ -44,19 +44,16 @@ export function LcwButton({
       disabled={disabled || loading}
       style={[
         styles.button,
-        {
-          backgroundColor: bg,
-          borderColor:
-            variant === 'outline' ? colors.PRIMARY_NAVY : 'transparent',
-          borderWidth: variant === 'outline' ? 1 : 0,
-          opacity: disabled || loading ? 0.6 : 1,
-        },
+        buttonVariantStyle,
+        (disabled || loading) && styles.buttonDisabled,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={textColor} />
+        <ActivityIndicator
+          color={variant === 'outline' ? colors.PRIMARY_NAVY : colors.WHITE}
+        />
       ) : (
-        <Text style={[styles.buttonText, { color: textColor }]}>{title}</Text>
+        <Text style={[styles.buttonText, buttonTextStyle]}>{title}</Text>
       )}
     </TouchableOpacity>
   );
@@ -86,16 +83,13 @@ export function LcwBadge({ text }: { text: string }) {
     <View
       style={[
         styles.badge,
-        {
-          backgroundColor: isAccent ? '#E6F4FB' : colors.LIGHT_BACKGROUND,
-          borderColor: isAccent ? colors.SECONDARY_BLUE : colors.BORDER_SUBTLE,
-        },
+        isAccent ? styles.badgeAccent : styles.badgeNeutral,
       ]}
     >
       <Text
         style={[
           styles.badgeText,
-          { color: isAccent ? colors.SECONDARY_BLUE : colors.PRIMARY_NAVY },
+          isAccent ? styles.badgeTextAccent : styles.badgeTextNeutral,
         ]}
       >
         {text.replace(/_/g, ' ')}
@@ -121,9 +115,33 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 8,
   },
+  buttonBlue: {
+    backgroundColor: colors.SECONDARY_BLUE,
+    borderColor: 'transparent',
+    borderWidth: 0,
+  },
+  buttonNavy: {
+    backgroundColor: colors.PRIMARY_NAVY,
+    borderColor: 'transparent',
+    borderWidth: 0,
+  },
+  buttonOutline: {
+    backgroundColor: colors.WHITE,
+    borderColor: colors.PRIMARY_NAVY,
+    borderWidth: 1,
+  },
+  buttonDisabled: {
+    opacity: 0.6,
+  },
   buttonText: {
     fontSize: 14,
     fontWeight: '700',
+  },
+  buttonTextFilled: {
+    color: colors.WHITE,
+  },
+  buttonTextOutline: {
+    color: colors.PRIMARY_NAVY,
   },
   inputGroup: {
     marginBottom: 12,
@@ -152,8 +170,22 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     borderWidth: 1,
   },
+  badgeAccent: {
+    backgroundColor: '#E6F4FB',
+    borderColor: colors.SECONDARY_BLUE,
+  },
+  badgeNeutral: {
+    backgroundColor: colors.LIGHT_BACKGROUND,
+    borderColor: colors.BORDER_SUBTLE,
+  },
   badgeText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  badgeTextAccent: {
+    color: colors.SECONDARY_BLUE,
+  },
+  badgeTextNeutral: {
+    color: colors.PRIMARY_NAVY,
   },
 });

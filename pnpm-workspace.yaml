@@ -9,3 +9,17 @@ allowBuilds:
   "@nestjs/core": true
   "mongodb-memory-server": true
   "@scarf/scarf": false
+
+overrides:
+  "multer": "2.5.0"
+  "postcss@^8.0.0": "8.5.34"
+  "body-parser@^1.20.0": "1.20.9"
+  "qs@^6.0.0": "6.17.1"
+  "js-yaml@^4.0.0": "4.3.2"
+  "lodash@^4.0.0": "4.18.1"
+  "file-type": "21.3.4"
+  "picomatch@^4.0.0": "4.0.7"
+  "ajv@^8.0.0": "8.20.0"
+  "webpack@^5.0.0": "5.113.0"
+  "glob@^10.0.0": "10.5.0"
+  "tmp": "0.2.7"

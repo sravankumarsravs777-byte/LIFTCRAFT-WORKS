@@ -7,6 +7,25 @@
 
 ---
 
+## 0. Windows Android Development Environment
+
+Install the JDK version required by the Android Gradle Plugin (JDK 17 for the validated toolchain), Android SDK Platform 37, Android Build Tools 37.0.0, and the NDK version pinned in `apps/technician-android/android/build.gradle`.
+
+In PowerShell, point `JAVA_HOME` to the installed JDK directory and `ANDROID_HOME` to the Android SDK directory. For example:
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-17'
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:Path = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:Path"
+java -version
+adb version
+sdkmanager --list
+```
+
+Replace the example JDK path with the actual installation path. Persist these variables in Windows Environment Variables if required across shells. The Android Gradle wrapper is at `apps/technician-android/android/gradlew.bat`.
+
+---
+
 ## 1. Technician Registration, KYC & Approval Workflow
 
 1. **Mandatory Registration Fields:**

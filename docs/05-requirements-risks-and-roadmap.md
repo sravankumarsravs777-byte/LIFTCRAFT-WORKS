@@ -4,7 +4,7 @@
 
 | Tool / Runtime | Required For | Status on Machine | Action Needed in Phase 2 |
 | :--- | :--- | :--- | :--- |
-| **Node.js** | Backend, Next.js, RN Metro | Installed (`v26.14.0`) | Verify compatibility with NestJS/RN CLI; recommend Node **22 LTS** via `nvm-windows` if native modules fail on v26 |
+| **Node.js** | Backend, Next.js, RN Metro | Installed (`v26.14.0`) | Standardize on **Node.js 24 LTS** (`.nvmrc`); root `engines.node` requires `>=22.11.0` matching React Native 0.88 |
 | **npm** | Package management | Installed (`11.21.3`) | Available |
 | **pnpm** | Monorepo workspace manager | **Not in PATH** | Install via `npm install -g pnpm` |
 | **Git** | Version control & commits | Installed (`2.56.0`) | Initialize repo & configure remote |
@@ -35,7 +35,7 @@ Before writing application code in Phases 3–10, the project owner should confi
 
 | Risk | Severity | Impact | Mitigation |
 | :--- | :---: | :--- | :--- |
-| **Node.js v26 Compatibility** | High | React Native CLI, Gradle native plugins, or NestJS dependencies may fail on bleeding-edge Node v26 | Test toolchain in Phase 2; use Node 22 LTS if any native package fails to compile |
+| **Node.js v26 Compatibility** | High | React Native CLI, Gradle native plugins, or NestJS dependencies may fail on bleeding-edge Node v26 | Test toolchain in Phase 2; standardize on **Node.js 24 LTS** (`.nvmrc`, minimum `>=22.11.0`) if any native package fails to compile |
 | **Offline Sync Partial Failures & Photo Bandwidth** | High | Field technicians on weak 2G/3G networks fail large photo uploads and lose data or create duplicates | Compress photos on-device before queueing, upload media separately from JSON, enforce UUID `operationId` idempotency, never delete local rows before server ACK |
 | **Android OEM Background Restrictions** | Medium | Xiaomi/Samsung/Vivo battery savers kill background sync | Use Android `WorkManager` with exponential backoff + prominent **"Sync Now"** button + clear `"Last Synced"` indicator |
 | **MongoDB Transactions Requirement** | Medium | Standalone local MongoDB does not support multi-document transactions | Configure local MongoDB as a 1-node replica set (`rs.initiate()`) or use MongoDB Atlas M0 free tier |

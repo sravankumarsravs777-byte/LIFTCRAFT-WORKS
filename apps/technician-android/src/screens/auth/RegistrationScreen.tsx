@@ -136,11 +136,10 @@ export function RegistrationScreen({ navigation }: { navigation: any }) {
                 ]}
               >
                 <Text
-                  style={{
-                    color: active ? colors.WHITE : colors.PRIMARY_NAVY,
-                    fontSize: 12,
-                    fontWeight: '700',
-                  }}
+                  style={[
+                    styles.chipLabel,
+                    active ? styles.chipLabelActive : styles.chipLabelInactive,
+                  ]}
                 >
                   {d.label}
                 </Text>
@@ -199,6 +198,9 @@ const styles = StyleSheet.create({
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
   chip: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8 },
+  chipLabel: { fontSize: 12, fontWeight: '700' },
+  chipLabelActive: { color: colors.WHITE },
+  chipLabelInactive: { color: colors.PRIMARY_NAVY },
   consentRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

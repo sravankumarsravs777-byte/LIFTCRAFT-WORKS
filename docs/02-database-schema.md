@@ -11,6 +11,7 @@
    - MongoDB multi-document ACID transactions (requiring a MongoDB replica set / Atlas cluster) are used for:
      - Material approval / dispatch / receipt / usage -> updating `materials.currentStock` + inserting `inventoryTransactions` + updating `materialRequests`.
      - Technician reassignment -> closing prior assignment + creating new assignment + updating job/site active technician refs + writing `auditLogs`.
+   - A standalone MongoDB server does not support these multi-document transactions. Local development must use a replica set (a single-node replica set is sufficient); configure `MONGODB_URI` with `replicaSet=rs0` and initialize the local set once with `mongosh` and `rs.initiate()`. MongoDB Atlas deployments already use replica sets; retain the Atlas-provided connection options. Verify the connection with `db.hello().setName` before testing transaction-backed workflows.
 4. **Data Retention & Soft Deletes:**
    - Operational records use `isDeleted` / `archivedAt` flags rather than hard deletes; KYC `verificationDocuments` follow explicit retention/purge rules.
 

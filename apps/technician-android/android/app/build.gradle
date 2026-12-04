@@ -88,17 +88,87 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            def keystorePropsFile = rootProject.file('keystore.properties')
+            def keystoreProps = new Properties()
+            if (keystorePropsFile.exists()) {
+                keystorePropsFile.withInputStream { stream ->
+                    keystoreProps.load(stream)
+                }
+            }
+            def getReleaseProp = { String key ->
+                def envVal = System.getenv(key)
+                if (envVal != null && !envVal.trim().isEmpty()) {
+                    return envVal.trim()
+                }
+                def localVal = keystoreProps.getProperty(key)
+                if (localVal != null && !localVal.trim().isEmpty()) {
+                    return localVal.trim()
+                }
+                if (project.hasProperty(key)) {
+                    def projVal = project.property(key)?.toString()
+                    if (projVal != null && !projVal.trim().isEmpty()) {
+                        return projVal.trim()
+                    }
+                }
+                return null
+            }
+
+            def releaseStoreFilePath = getReleaseProp('LCW_UPLOAD_STORE_FILE')
+            def releaseStorePassword = getReleaseProp('LCW_UPLOAD_STORE_PASSWORD')
+            def releaseKeyAlias = getReleaseProp('LCW_UPLOAD_KEY_ALIAS')
+            def releaseKeyPassword = getReleaseProp('LCW_UPLOAD_KEY_PASSWORD')
+
+            if (releaseStoreFilePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword) {
+                storeFile file(releaseStoreFilePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Release builds must use an external upload/release keystore configured via
+            // LCW_UPLOAD_* environment variables or untracked android/keystore.properties.
+            // Never fall back to signingConfigs.debug for release artifacts.
+            def releaseSigning = signingConfigs.findByName('release')
+            if (releaseSigning != null && releaseSigning.storeFile != null) {
+                signingConfig releaseSigning
+            }
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+}
+
+gradle.taskGraph.whenReady { taskGraph ->
+    def releaseTaskNames = [
+        ':app:validateSigningRelease',
+        ':app:packageRelease',
+        ':app:packageReleaseBundle',
+        ':app:assembleRelease',
+        ':app:bundleRelease',
+    ]
+    def executingReleaseTask = releaseTaskNames.any { name -> taskGraph.hasTask(name) }
+    if (executingReleaseTask) {
+        def releaseSigning = android.signingConfigs.findByName('release')
+        def store = releaseSigning?.storeFile
+        if (store == null ||
+            !releaseSigning.storePassword ||
+            !releaseSigning.keyAlias ||
+            !releaseSigning.keyPassword) {
+            throw new GradleException(
+                'Release signing is not configured. Provide LCW_UPLOAD_STORE_FILE, ' +
+                'LCW_UPLOAD_STORE_PASSWORD, LCW_UPLOAD_KEY_ALIAS, and LCW_UPLOAD_KEY_PASSWORD ' +
+                'via environment variables or an untracked apps/technician-android/android/keystore.properties file.'
+            )
+        }
+        if (!store.exists()) {
+            throw new GradleException("Configured release keystore file does not exist: ${store.absolutePath}")
         }
     }
 }

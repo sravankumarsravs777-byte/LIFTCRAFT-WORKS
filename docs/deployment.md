@@ -58,7 +58,7 @@ Before starting `backend/api`, `apps/website`, or `apps/crm`, set unique strong 
    ```powershell
    keytool -genkeypair -v -storetype PKCS12 -keystore lcw-release.keystore -alias lcw-technician -keyalg RSA -keysize 2048 -validity 10000
    ```
-2. **Configure Release Signing** via environment variables or untracked `apps/technician-android/android/gradle.properties` (`LCW_UPLOAD_STORE_FILE`, `LCW_UPLOAD_KEY_ALIAS`, `LCW_UPLOAD_STORE_PASSWORD`, `LCW_UPLOAD_KEY_PASSWORD`) and point `apps/technician-android/src/services/api-client.ts` (or Profile settings) to `https://api.liftcraftworks.com/api/v1`.
+2. **Configure Release Signing** via environment variables (`LCW_UPLOAD_STORE_FILE`, `LCW_UPLOAD_KEY_ALIAS`, `LCW_UPLOAD_STORE_PASSWORD`, `LCW_UPLOAD_KEY_PASSWORD`) or an untracked `apps/technician-android/android/keystore.properties` file containing those four keys (do not place release passwords in tracked `gradle.properties`), and point `apps/technician-android/src/services/api-client.ts` (or Profile settings) to `https://api.liftcraftworks.com/api/v1`. Release builds refuse to proceed without explicit release signing credentials and never fall back to `debug.keystore`.
 3. **Build Signed Release APK:**
    ```powershell
    cd apps/technician-android/android

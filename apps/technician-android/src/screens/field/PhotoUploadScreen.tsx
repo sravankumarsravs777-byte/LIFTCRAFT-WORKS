@@ -70,11 +70,10 @@ export function PhotoUploadScreen({
               ]}
             >
               <Text
-                style={{
-                  color: tag === t ? colors.WHITE : colors.PRIMARY_NAVY,
-                  fontSize: 12,
-                  fontWeight: '700',
-                }}
+                style={[
+                  styles.tagLabel,
+                  tag === t ? styles.tagLabelActive : styles.tagLabelInactive,
+                ]}
               >
                 {t} PHOTO
               </Text>
@@ -130,6 +129,9 @@ const styles = StyleSheet.create({
   sub: { fontSize: 12, color: colors.TEXT_MUTED, marginVertical: 8 },
   tags: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   tagBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
+  tagLabel: { fontSize: 12, fontWeight: '700' },
+  tagLabelActive: { color: colors.WHITE },
+  tagLabelInactive: { color: colors.PRIMARY_NAVY },
   previewRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 10 },
   thumb: { width: 72, height: 72, borderRadius: 8 },
 });

@@ -36,8 +36,10 @@ apps/technician-android/android/.gradle/
 apps/technician-android/android/app/build/
 apps/technician-android/android/build/
 apps/technician-android/android/local.properties
-apps/technician-android/android/app/*.keystore
-apps/technician-android/android/app/*.jks
+apps/technician-android/android/keystore.properties
+keystore.properties
+*.keystore
+*.jks
 *.apk
 *.aab
 *.hprof
