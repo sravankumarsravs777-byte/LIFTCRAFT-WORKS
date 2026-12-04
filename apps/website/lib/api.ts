@@ -1,0 +1,64 @@
+import { ServiceCategory } from '@lcw/shared';
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+
+export interface UploadedImageRef {
+  storageKey: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface SubmitEnquiryPayload {
+  customerName: string;
+  mobile: string;
+  email?: string;
+  serviceCategory: ServiceCategory;
+  location: string;
+  projectDescription: string;
+  attachmentKeys?: string[];
+  websiteHoneypot?: string;
+}
+
+export interface SubmitEnquiryResponse {
+  id: string;
+  enquiryCode: string;
+  leadStatus: string;
+  createdAt: string;
+}
+
+export async function uploadEnquiryImage(file: File): Promise<UploadedImageRef> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const res = await fetch(`${API_BASE}/public/uploads/enquiry-image`, {
+    method: 'POST',
+    body: formData,
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    const msg = Array.isArray(json.message)
+      ? json.message.join(', ')
+      : json.message || 'Image upload failed';
+    throw new Error(msg);
+  }
+  return json.data as UploadedImageRef;
+}
+
+export async function submitPublicEnquiry(
+  payload: SubmitEnquiryPayload,
+): Promise<SubmitEnquiryResponse> {
+  const res = await fetch(`${API_BASE}/public/enquiries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    const msg = Array.isArray(json.message)
+      ? json.message.join(', ')
+      : json.message || 'Unable to submit enquiry. Please check your details.';
+    throw new Error(msg);
+  }
+  return json.data as SubmitEnquiryResponse;
+}

@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import '../styles/globals.css';
+import { Footer } from '../components/Footer';
+import { Navbar } from '../components/Navbar';
 
 export const metadata: Metadata = {
-  title: 'LIFTCRAFT WORKS | Lifts, CCTV & Electrical Services',
+  title: 'LIFTCRAFT WORKS | Lifts & Elevators, CCTV & Security, Electrical Services',
   description:
-    'LIFTCRAFT WORKS (LCW) — Lifts & Elevators, CCTV & Security Systems, and Electrical Services.',
+    'LIFTCRAFT WORKS (LCW) provides engineered Passenger, Home, Hospital & Goods Elevators, Installation & AMC Maintenance, CCTV & Security Systems, and Electrical Services.',
 };
 
 export default function RootLayout({
@@ -12,8 +14,10 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-lcw-bg text-lcw-navy antialiased">
-        {children}
+      <body className="flex min-h-screen flex-col bg-lcw-bg text-lcw-navy antialiased">
+        <Navbar />
+        <main className="flex-1">{children}</main>
+        <Footer />
       </body>
     </html>
   );
