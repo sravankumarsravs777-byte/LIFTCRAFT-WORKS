@@ -1,0 +1,86 @@
+import React, { useEffect, useState } from 'react';
+import { Linking, ScrollView, StyleSheet, Text } from 'react-native';
+import { colors, LcwBadge, LcwButton, LcwCard } from '../../components/LcwUi';
+import { CachedSiteRow, offlineDb } from '../../database/sqlite';
+
+export function SiteDetailsScreen({
+  route,
+}: {
+  route: { params: { siteId: string } };
+}) {
+  const [site, setSite] = useState<CachedSiteRow | null>(null);
+
+  useEffect(() => {
+    offlineDb.getCachedSiteById(route.params.siteId).then(setSite);
+  }, [route.params.siteId]);
+
+  if (!site) {
+    return (
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <LcwCard>
+          <Text>Loading cached site details...</Text>
+        </LcwCard>
+      </ScrollView>
+    );
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.scroll}>
+      <LcwCard>
+        <Text style={styles.code}>{site.site_code}</Text>
+        <Text style={styles.title}>{site.site_name}</Text>
+        <LcwBadge text={site.status} />
+
+        <Text style={styles.label}>Registered Site Address</Text>
+        <Text style={styles.val}>{site.registered_address}</Text>
+
+        {site.lat !== null && site.lng !== null && (
+          <>
+            <Text style={styles.label}>Registered Coordinates</Text>
+            <Text style={styles.val}>
+              {site.lat}, {site.lng}
+            </Text>
+          </>
+        )}
+
+        <Text style={styles.label}>Site Progress</Text>
+        <Text style={styles.val}>{site.progress_percent}%</Text>
+
+        {site.contact_name && (
+          <>
+            <Text style={styles.label}>Site Contact Person</Text>
+            <Text style={styles.val}>
+              {site.contact_name} ({site.contact_mobile || 'N/A'})
+            </Text>
+            {site.contact_mobile && (
+              <LcwButton
+                title="Call Site Contact"
+                onPress={() => Linking.openURL(`tel:${site.contact_mobile}`)}
+                variant="blue"
+              />
+            )}
+          </>
+        )}
+      </LcwCard>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: { flexGrow: 1, backgroundColor: colors.LIGHT_BACKGROUND, padding: 16 },
+  code: { fontSize: 12, fontWeight: '700', color: colors.SECONDARY_BLUE },
+  title: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: colors.PRIMARY_NAVY,
+    marginVertical: 8,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.TEXT_MUTED,
+    textTransform: 'uppercase',
+    marginTop: 14,
+  },
+  val: { fontSize: 14, fontWeight: '600', color: colors.PRIMARY_NAVY, marginTop: 4 },
+});

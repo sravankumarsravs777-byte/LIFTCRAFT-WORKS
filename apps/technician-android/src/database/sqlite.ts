@@ -1,0 +1,547 @@
+import { NativeModules } from 'react-native';
+import { SyncStatus } from '@lcw/shared';
+
+interface LcwSqliteNative {
+  executeSql(
+    sql: string,
+    params?: Array<string | number | boolean | null>,
+  ): Promise<{ rows: Array<Record<string, unknown>> }>;
+}
+
+const nativeSqlite = NativeModules.LcwSqlite as LcwSqliteNative | undefined;
+
+export interface CachedSessionRecord {
+  userId: string;
+  technicianId: string;
+  technicianCode: string;
+  firstName: string;
+  lastName: string;
+  mobile: string;
+  email?: string;
+  verificationStatus: string;
+  isActive: boolean;
+  lastSyncedAt?: string;
+}
+
+export interface SyncOperationRow {
+  operation_id: string;
+  entity_type: string;
+  payload_json: string;
+  sync_status: SyncStatus;
+  retry_count: number;
+  last_error: string | null;
+  created_at: string;
+  synced_at: string | null;
+}
+
+export interface SyncMediaRow {
+  media_id: string;
+  operation_id: string;
+  local_file_path: string;
+  file_name: string;
+  mime_type: string;
+  tag: string;
+  remote_storage_key: string | null;
+  sync_status: SyncStatus;
+  retry_count: number;
+  last_error: string | null;
+}
+
+export interface CachedJobRow {
+  id: string;
+  job_code: string;
+  site_id: string;
+  project_id: string;
+  project_code: string;
+  title: string;
+  description: string;
+  priority: string;
+  status: string;
+  checklist_json: string;
+  updated_at: string;
+}
+
+export interface CachedSiteRow {
+  id: string;
+  site_code: string;
+  site_name: string;
+  registered_address: string;
+  lat: number | null;
+  lng: number | null;
+  contact_name: string | null;
+  contact_mobile: string | null;
+  progress_percent: number;
+  status: string;
+}
+
+export interface CachedMaterialRequestRow {
+  id: string;
+  request_code: string;
+  job_id: string;
+  site_id: string;
+  material_name: string;
+  unit: string;
+  requested_qty: number;
+  approved_qty: number;
+  dispatched_qty: number;
+  received_qty: number;
+  used_qty: number;
+  remaining_qty: number;
+  workflow_status: string;
+}
+
+export interface CachedNotificationRow {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  is_read: number;
+  created_at: string;
+}
+
+class OfflineDatabase {
+  private migrated = false;
+
+  private async exec<T = Record<string, unknown>>(
+    sql: string,
+    params: Array<string | number | boolean | null> = [],
+  ): Promise<T[]> {
+    if (!nativeSqlite?.executeSql) {
+      return [];
+    }
+    const res = await nativeSqlite.executeSql(sql, params);
+    return (res?.rows || []) as T[];
+  }
+
+  async ensureReady(): Promise<void> {
+    if (this.migrated) return;
+    this.migrated = true;
+
+    const statements = [
+      `CREATE TABLE IF NOT EXISTS cached_session (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        user_id TEXT NOT NULL,
+        technician_id TEXT NOT NULL,
+        technician_code TEXT NOT NULL,
+        first_name TEXT NOT NULL,
+        last_name TEXT NOT NULL,
+        mobile TEXT NOT NULL,
+        email TEXT,
+        verification_status TEXT NOT NULL,
+        is_active INTEGER NOT NULL DEFAULT 0,
+        last_synced_at TEXT
+      );`,
+      `CREATE TABLE IF NOT EXISTS cached_sites (
+        id TEXT PRIMARY KEY,
+        site_code TEXT NOT NULL,
+        site_name TEXT NOT NULL,
+        registered_address TEXT NOT NULL,
+        lat REAL,
+        lng REAL,
+        contact_name TEXT,
+        contact_mobile TEXT,
+        progress_percent INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL
+      );`,
+      `CREATE TABLE IF NOT EXISTS cached_jobs (
+        id TEXT PRIMARY KEY,
+        job_code TEXT NOT NULL,
+        site_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        project_code TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        priority TEXT NOT NULL,
+        status TEXT NOT NULL,
+        checklist_json TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT NOT NULL
+      );`,
+      `CREATE TABLE IF NOT EXISTS cached_material_requests (
+        id TEXT PRIMARY KEY,
+        request_code TEXT NOT NULL,
+        job_id TEXT NOT NULL,
+        site_id TEXT NOT NULL,
+        material_name TEXT NOT NULL,
+        unit TEXT NOT NULL,
+        requested_qty REAL NOT NULL,
+        approved_qty REAL NOT NULL DEFAULT 0,
+        dispatched_qty REAL NOT NULL DEFAULT 0,
+        received_qty REAL NOT NULL DEFAULT 0,
+        used_qty REAL NOT NULL DEFAULT 0,
+        remaining_qty REAL NOT NULL DEFAULT 0,
+        workflow_status TEXT NOT NULL
+      );`,
+      `CREATE TABLE IF NOT EXISTS cached_notifications (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        is_read INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );`,
+      `CREATE TABLE IF NOT EXISTS sync_operations (
+        operation_id TEXT PRIMARY KEY,
+        entity_type TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        sync_status TEXT NOT NULL,
+        retry_count INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        synced_at TEXT
+      );`,
+      `CREATE TABLE IF NOT EXISTS sync_media_queue (
+        media_id TEXT PRIMARY KEY,
+        operation_id TEXT NOT NULL,
+        local_file_path TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        tag TEXT NOT NULL DEFAULT 'SITE',
+        remote_storage_key TEXT,
+        sync_status TEXT NOT NULL,
+        retry_count INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT
+      );`,
+    ];
+
+    for (const sql of statements) {
+      await this.exec(sql);
+    }
+  }
+
+  async saveSession(session: CachedSessionRecord): Promise<void> {
+    await this.ensureReady();
+    await this.exec(
+      `INSERT OR REPLACE INTO cached_session
+        (id, user_id, technician_id, technician_code, first_name, last_name, mobile, email, verification_status, is_active, last_synced_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      [
+        session.userId,
+        session.technicianId,
+        session.technicianCode,
+        session.firstName,
+        session.lastName,
+        session.mobile,
+        session.email || null,
+        session.verificationStatus,
+        session.isActive ? 1 : 0,
+        session.lastSyncedAt || null,
+      ],
+    );
+  }
+
+  async getSession(): Promise<CachedSessionRecord | null> {
+    await this.ensureReady();
+    const rows = await this.exec<Record<string, unknown>>(
+      `SELECT * FROM cached_session WHERE id = 1;`,
+    );
+    if (rows.length === 0) return null;
+    const row = rows[0];
+    return {
+      userId: String(row.user_id),
+      technicianId: String(row.technician_id),
+      technicianCode: String(row.technician_code),
+      firstName: String(row.first_name),
+      lastName: String(row.last_name),
+      mobile: String(row.mobile),
+      email: row.email ? String(row.email) : undefined,
+      verificationStatus: String(row.verification_status),
+      isActive: Number(row.is_active) === 1,
+      lastSyncedAt: row.last_synced_at ? String(row.last_synced_at) : undefined,
+    };
+  }
+
+  async clearAll(): Promise<void> {
+    await this.ensureReady();
+    await this.exec(`DELETE FROM cached_session;`);
+    await this.exec(`DELETE FROM cached_jobs;`);
+    await this.exec(`DELETE FROM cached_sites;`);
+    await this.exec(`DELETE FROM cached_material_requests;`);
+    await this.exec(`DELETE FROM cached_notifications;`);
+  }
+
+  async savePulledDelta(delta: {
+    serverTimestamp: string;
+    technician?: {
+      verificationStatus: string;
+      isActive: boolean;
+    };
+    jobs?: Array<Record<string, unknown>>;
+    materialRequests?: Array<Record<string, unknown>>;
+    notifications?: Array<Record<string, unknown>>;
+  }): Promise<void> {
+    await this.ensureReady();
+
+    if (delta.technician) {
+      await this.exec(
+        `UPDATE cached_session SET verification_status = ?, is_active = ?, last_synced_at = ? WHERE id = 1;`,
+        [
+          delta.technician.verificationStatus,
+          delta.technician.isActive ? 1 : 0,
+          delta.serverTimestamp,
+        ],
+      );
+    }
+
+    for (const j of delta.jobs || []) {
+      const site = (j.siteId || {}) as Record<string, unknown>;
+      const proj = (j.projectId || {}) as Record<string, unknown>;
+      const coords = (site.registeredCoordinates || {}) as {
+        lat?: number;
+        lng?: number;
+      };
+      if (site._id) {
+        await this.exec(
+          `INSERT OR REPLACE INTO cached_sites
+            (id, site_code, site_name, registered_address, lat, lng, contact_name, contact_mobile, progress_percent, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          [
+            String(site._id),
+            String(site.siteCode || ''),
+            String(site.siteName || ''),
+            String(site.registeredAddress || ''),
+            typeof coords.lat === 'number' ? coords.lat : null,
+            typeof coords.lng === 'number' ? coords.lng : null,
+            (site.contactPersonName as string) || null,
+            (site.contactPersonMobile as string) || null,
+            Number(site.progressPercent || 0),
+            String(site.status || 'ACTIVE'),
+          ],
+        );
+      }
+
+      await this.exec(
+        `INSERT OR REPLACE INTO cached_jobs
+          (id, job_code, site_id, project_id, project_code, title, description, priority, status, checklist_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          String(j._id),
+          String(j.jobCode || ''),
+          String(site._id || j.siteId || ''),
+          String(proj._id || j.projectId || ''),
+          String(proj.projectCode || ''),
+          String(j.title || ''),
+          String(j.description || ''),
+          String(j.priority || 'MEDIUM'),
+          String(j.status || 'ASSIGNED'),
+          JSON.stringify(j.checklistTemplate || []),
+          String(j.updatedAt || delta.serverTimestamp),
+        ],
+      );
+    }
+
+    for (const m of delta.materialRequests || []) {
+      await this.exec(
+        `INSERT OR REPLACE INTO cached_material_requests
+          (id, request_code, job_id, site_id, material_name, unit, requested_qty, approved_qty, dispatched_qty, received_qty, used_qty, remaining_qty, workflow_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          String(m._id),
+          String(m.requestCode || ''),
+          String(m.jobId || ''),
+          String(m.siteId || ''),
+          String(m.materialName || ''),
+          String(m.unit || 'pcs'),
+          Number(m.requestedQty || 0),
+          Number(m.approvedQty || 0),
+          Number(m.dispatchedQty || 0),
+          Number(m.receivedQty || 0),
+          Number(m.usedQty || 0),
+          Number(m.remainingQty || 0),
+          String(m.workflowStatus || 'REQUESTED'),
+        ],
+      );
+    }
+
+    for (const n of delta.notifications || []) {
+      await this.exec(
+        `INSERT OR REPLACE INTO cached_notifications
+          (id, type, title, message, is_read, created_at)
+         VALUES (?, ?, ?, ?, ?, ?);`,
+        [
+          String(n._id),
+          String(n.type || ''),
+          String(n.title || ''),
+          String(n.message || ''),
+          n.isRead ? 1 : 0,
+          String(n.createdAt || delta.serverTimestamp),
+        ],
+      );
+    }
+  }
+
+  async getCachedJobs(): Promise<CachedJobRow[]> {
+    await this.ensureReady();
+    return this.exec<CachedJobRow>(
+      `SELECT * FROM cached_jobs ORDER BY updated_at DESC;`,
+    );
+  }
+
+  async getCachedJobById(jobId: string): Promise<CachedJobRow | null> {
+    await this.ensureReady();
+    const rows = await this.exec<CachedJobRow>(
+      `SELECT * FROM cached_jobs WHERE id = ?;`,
+      [jobId],
+    );
+    return rows[0] || null;
+  }
+
+  async getCachedSiteById(siteId: string): Promise<CachedSiteRow | null> {
+    await this.ensureReady();
+    const rows = await this.exec<CachedSiteRow>(
+      `SELECT * FROM cached_sites WHERE id = ?;`,
+      [siteId],
+    );
+    return rows[0] || null;
+  }
+
+  async getCachedMaterialRequests(): Promise<CachedMaterialRequestRow[]> {
+    await this.ensureReady();
+    return this.exec<CachedMaterialRequestRow>(
+      `SELECT * FROM cached_material_requests ORDER BY request_code DESC;`,
+    );
+  }
+
+  async getCachedNotifications(): Promise<CachedNotificationRow[]> {
+    await this.ensureReady();
+    return this.exec<CachedNotificationRow>(
+      `SELECT * FROM cached_notifications ORDER BY created_at DESC;`,
+    );
+  }
+
+  async enqueueOperation(input: {
+    operationId: string;
+    entityType: string;
+    payload: Record<string, unknown>;
+    media?: Array<{
+      mediaId: string;
+      localFilePath: string;
+      fileName: string;
+      mimeType: string;
+      tag?: string;
+    }>;
+  }): Promise<void> {
+    await this.ensureReady();
+    const now = new Date().toISOString();
+    await this.exec(
+      `INSERT INTO sync_operations
+        (operation_id, entity_type, payload_json, sync_status, retry_count, created_at)
+       VALUES (?, ?, ?, ?, 0, ?);`,
+      [
+        input.operationId,
+        input.entityType,
+        JSON.stringify(input.payload),
+        SyncStatus.PENDING,
+        now,
+      ],
+    );
+
+    for (const m of input.media || []) {
+      await this.exec(
+        `INSERT INTO sync_media_queue
+          (media_id, operation_id, local_file_path, file_name, mime_type, tag, sync_status, retry_count)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0);`,
+        [
+          m.mediaId,
+          input.operationId,
+          m.localFilePath,
+          m.fileName,
+          m.mimeType,
+          m.tag || 'SITE',
+          SyncStatus.PENDING,
+        ],
+      );
+    }
+  }
+
+  async getAllSyncOperations(): Promise<SyncOperationRow[]> {
+    await this.ensureReady();
+    return this.exec<SyncOperationRow>(
+      `SELECT * FROM sync_operations ORDER BY created_at ASC;`,
+    );
+  }
+
+  async getPendingMediaForOperation(
+    operationId: string,
+  ): Promise<SyncMediaRow[]> {
+    await this.ensureReady();
+    return this.exec<SyncMediaRow>(
+      `SELECT * FROM sync_media_queue WHERE operation_id = ?;`,
+      [operationId],
+    );
+  }
+
+  async updateMediaStatus(
+    mediaId: string,
+    status: SyncStatus,
+    remoteStorageKey?: string,
+    lastError?: string,
+  ): Promise<void> {
+    await this.ensureReady();
+    await this.exec(
+      `UPDATE sync_media_queue
+       SET sync_status = ?, remote_storage_key = COALESCE(?, remote_storage_key), last_error = ?,
+           retry_count = CASE WHEN ? IN ('FAILED', 'RETRY_REQUIRED') THEN retry_count + 1 ELSE retry_count END
+       WHERE media_id = ?;`,
+      [status, remoteStorageKey || null, lastError || null, status, mediaId],
+    );
+  }
+
+  async updateOperationStatus(
+    operationId: string,
+    status: SyncStatus,
+    lastError?: string,
+    updatedPayloadJson?: string,
+  ): Promise<void> {
+    await this.ensureReady();
+    const syncedAt =
+      status === SyncStatus.SYNCED ? new Date().toISOString() : null;
+    await this.exec(
+      `UPDATE sync_operations
+       SET sync_status = ?,
+           last_error = ?,
+           synced_at = COALESCE(?, synced_at),
+           payload_json = COALESCE(?, payload_json),
+           retry_count = CASE WHEN ? IN ('FAILED', 'RETRY_REQUIRED') THEN retry_count + 1 ELSE retry_count END
+       WHERE operation_id = ?;`,
+      [
+        status,
+        lastError || null,
+        syncedAt,
+        updatedPayloadJson || null,
+        status,
+        operationId,
+      ],
+    );
+  }
+
+  async getDashboardCounts(): Promise<{
+    assignedJobs: number;
+    pendingJobs: number;
+    inProgressJobs: number;
+    completedJobs: number;
+    materialRequests: number;
+    pendingSync: number;
+  }> {
+    const jobs = await this.getCachedJobs();
+    const mats = await this.getCachedMaterialRequests();
+    const ops = await this.getAllSyncOperations();
+    const pendingSync = ops.filter(
+      (o) => o.sync_status !== SyncStatus.SYNCED,
+    ).length;
+
+    return {
+      assignedJobs: jobs.length,
+      pendingJobs: jobs.filter((j) =>
+        ['OPEN', 'ASSIGNED'].includes(j.status),
+      ).length,
+      inProgressJobs: jobs.filter((j) =>
+        ['IN_PROGRESS', 'PAUSED', 'WAITING_MATERIAL'].includes(j.status),
+      ).length,
+      completedJobs: jobs.filter((j) => j.status === 'COMPLETED').length,
+      materialRequests: mats.length,
+      pendingSync,
+    };
+  }
+}
+
+export const offlineDb = new OfflineDatabase();
