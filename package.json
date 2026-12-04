@@ -1,0 +1,22 @@
+{
+  "name": "liftcraft-works",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LIFTCRAFT WORKS (LCW) Integrated Business Platform Monorepo",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev:api": "pnpm --filter @lcw/api run start:dev",
+    "dev:website": "pnpm --filter @lcw/website run dev",
+    "dev:crm": "pnpm --filter @lcw/crm run dev",
+    "build:shared": "pnpm --filter @lcw/shared run build",
+    "build:api": "pnpm --filter @lcw/api run build",
+    "build:website": "pnpm --filter @lcw/website run build",
+    "build:crm": "pnpm --filter @lcw/crm run build",
+    "build": "pnpm run build:shared && pnpm --filter @lcw/api --filter @lcw/website --filter @lcw/crm run build",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test"
+  }
+}
