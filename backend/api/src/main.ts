@@ -6,8 +6,8 @@ import { AppModule } from './app.module';
 import { getAppConfig } from './config/env.config';
 
 async function bootstrap() {
-  const cfg = getAppConfig();
   const app = await NestFactory.create(AppModule);
+  const cfg = getAppConfig();
 
   app.use(helmet());
   app.setGlobalPrefix(cfg.apiPrefix);

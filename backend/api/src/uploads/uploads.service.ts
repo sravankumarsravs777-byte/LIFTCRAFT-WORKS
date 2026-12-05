@@ -30,7 +30,13 @@ export class UploadsService {
   private readonly rootDir: string;
 
   constructor(private readonly encryptionService: EncryptionService) {
-    this.rootDir = path.resolve(getAppConfig().localStorageRoot);
+    const cfg = getAppConfig();
+    if (cfg.storageDriver !== 'local') {
+      throw new Error(
+        `Unsupported STORAGE_DRIVER="${cfg.storageDriver}": only local storage is currently implemented`,
+      );
+    }
+    this.rootDir = path.resolve(cfg.localStorageRoot);
   }
 
   detectMimeFromMagicBytes(buf: Buffer): string | null {
@@ -173,7 +179,10 @@ export class UploadsService {
       payload.storageKey,
     );
     const bucketRoot = path.resolve(this.rootDir, payload.bucket);
-    if (!resolved.startsWith(bucketRoot)) {
+    const bucketRootPrefix = bucketRoot.endsWith(path.sep)
+      ? bucketRoot
+      : `${bucketRoot}${path.sep}`;
+    if (!resolved.startsWith(bucketRootPrefix)) {
       throw new UnauthorizedException('Invalid storage path');
     }
 
@@ -194,7 +203,10 @@ export class UploadsService {
   async deleteFile(bucket: StorageBucket, storageKey: string): Promise<void> {
     const resolved = path.resolve(this.rootDir, bucket, storageKey);
     const bucketRoot = path.resolve(this.rootDir, bucket);
-    if (!resolved.startsWith(bucketRoot)) return;
+    const bucketRootPrefix = bucketRoot.endsWith(path.sep)
+      ? bucketRoot
+      : `${bucketRoot}${path.sep}`;
+    if (!resolved.startsWith(bucketRootPrefix)) return;
     await fs.unlink(resolved).catch(() => undefined);
   }
 }

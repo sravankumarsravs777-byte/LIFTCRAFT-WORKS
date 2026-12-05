@@ -40,13 +40,13 @@ export function LoginScreen({ navigation }: { navigation: any }) {
       <View style={styles.header}>
         <View style={styles.logoWrap}>
           <Image
-            source={require('../../assets/lcw-logo.png')}
+            source={require('../../assets/lcw-app-icon.png')}
             style={styles.logoImage}
             resizeMode="contain"
             accessibilityLabel={LCW_BRAND.COMPANY_NAME}
           />
         </View>
-        <Text style={styles.eyebrow}>{LCW_BRAND.SHORT_NAME} FIELD APP</Text>
+        <Text style={styles.eyebrow}>{LCW_BRAND.COMPANY_NAME}</Text>
         <Text style={styles.subtitle}>Technician Sign In</Text>
       </View>
 
@@ -95,16 +95,15 @@ const styles = StyleSheet.create({
   },
   logoWrap: {
     backgroundColor: colors.WHITE,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    borderRadius: 20,
+    padding: 10,
     borderWidth: 1,
     borderColor: colors.BORDER_SUBTLE,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   logoImage: {
-    width: 200,
-    height: 60,
+    width: 96,
+    height: 96,
   },
   eyebrow: {
     color: colors.SECONDARY_BLUE,

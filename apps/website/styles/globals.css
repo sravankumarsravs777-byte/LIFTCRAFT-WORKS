@@ -2,7 +2,36 @@
 @tailwind components;
 @tailwind utilities;
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
-  background-color: #F5F7FA;
-  color: #1A2C43;
+  background-color: #F5F6F8;
+  color: #071A32;
+  overflow-x: hidden;
+}
+
+@keyframes lcwFadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lcw-fade-in {
+  animation: lcwFadeInUp 0.55s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .lcw-fade-in {
+    animation: none;
+  }
 }

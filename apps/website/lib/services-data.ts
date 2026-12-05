@@ -7,6 +7,7 @@ export interface ServiceDetail {
   division: BusinessDivision;
   divisionLabel: string;
   category: ServiceCategory;
+  image: string;
   summary: string;
   heroDescription: string;
   highlights: string[];
@@ -22,8 +23,9 @@ export const SERVICE_PAGES: ServiceDetail[] = [
     division: BusinessDivision.LIFTS_ELEVATORS,
     divisionLabel: 'Lifts & Elevators',
     category: ServiceCategory.PASSENGER_ELEVATOR,
+    image: '/images/svc-passenger.jpg',
     summary:
-      'Smooth, energy-efficient MRL and traction passenger lifts engineered for commercial complexes, apartments, and offices.',
+      'Modern passenger elevator solutions for residential and commercial buildings.',
     heroDescription:
       'Designed for high daily traffic with microprocessor VVVF drives, precision floor leveling, and safety-certified cabin interiors.',
     highlights: [
@@ -52,8 +54,9 @@ export const SERVICE_PAGES: ServiceDetail[] = [
     division: BusinessDivision.LIFTS_ELEVATORS,
     divisionLabel: 'Lifts & Elevators',
     category: ServiceCategory.HOME_ELEVATOR,
+    image: '/images/svc-home.jpg',
     summary:
-      'Compact, quiet, low-pit residential lifts tailored for villas, duplex homes, and independent residences.',
+      'Space-efficient elevator solutions designed for residential properties.',
     heroDescription:
       'Space-conscious home lift solutions with low headroom requirements, minimal civil alterations, and whisper-quiet operation.',
     highlights: [
@@ -81,8 +84,9 @@ export const SERVICE_PAGES: ServiceDetail[] = [
     division: BusinessDivision.LIFTS_ELEVATORS,
     divisionLabel: 'Lifts & Elevators',
     category: ServiceCategory.HOSPITAL_ELEVATOR,
+    image: '/images/svc-hospital.jpg',
     summary:
-      'Precision stretcher and medical-grade lifts built for jerk-free patient transport, hygiene, and emergency priority.',
+      'Elevator solutions designed for healthcare environments.',
     heroDescription:
       'Engineered with deep stretcher cabins, antimicrobial stainless interiors, and dedicated hospital priority controls for critical care.',
     highlights: [
@@ -110,8 +114,9 @@ export const SERVICE_PAGES: ServiceDetail[] = [
     division: BusinessDivision.LIFTS_ELEVATORS,
     divisionLabel: 'Lifts & Elevators',
     category: ServiceCategory.GOODS_ELEVATOR,
+    image: '/images/svc-goods.jpg',
     summary:
-      'Heavy-duty freight and industrial elevators designed for factories, warehouses, showrooms, and logistics hubs.',
+      'Reliable lifting solutions for commercial and industrial applications.',
     heroDescription:
       'Rugged structural frames, reinforced chequered steel floors, and high-torque drives engineered for continuous heavy load handling.',
     highlights: [
@@ -139,6 +144,7 @@ export const SERVICE_PAGES: ServiceDetail[] = [
     division: BusinessDivision.LIFTS_ELEVATORS,
     divisionLabel: 'Lifts & Elevators',
     category: ServiceCategory.ELEVATOR_INSTALLATION,
+    image: '/images/hero-elevator.jpg',
     summary:
       'Turnkey elevator erection, shaft alignment, wiring, safety testing, and commissioning led by certified field engineers.',
     heroDescription:
@@ -168,6 +174,7 @@ export const SERVICE_PAGES: ServiceDetail[] = [
     division: BusinessDivision.LIFTS_ELEVATORS,
     divisionLabel: 'Lifts & Elevators',
     category: ServiceCategory.ELEVATOR_MAINTENANCE,
+    image: '/images/svc-passenger.jpg',
     summary:
       'Preventive Annual Maintenance Contracts (AMC), safety audits, component modernization, and rapid breakdown support.',
     heroDescription:
@@ -197,8 +204,9 @@ export const SERVICE_PAGES: ServiceDetail[] = [
     division: BusinessDivision.CCTV_SECURITY,
     divisionLabel: 'CCTV & Security Systems',
     category: ServiceCategory.CCTV_SECURITY,
+    image: '/images/svc-cctv.jpg',
     summary:
-      'High-definition IP surveillance, NVR storage, biometric access control, and perimeter security for buildings and industrial sites.',
+      'Professional surveillance and security system installations.',
     heroDescription:
       'Reliable end-to-end security engineering covering camera placement design, structured PoE cabling, NVR retention sizing, and remote viewing.',
     highlights: [
@@ -226,8 +234,9 @@ export const SERVICE_PAGES: ServiceDetail[] = [
     division: BusinessDivision.ELECTRICAL,
     divisionLabel: 'Electrical Services',
     category: ServiceCategory.ELECTRICAL_SERVICES,
+    image: '/images/svc-electrical.jpg',
     summary:
-      'Commercial & industrial LT/HT panels, dedicated elevator power feeders, earthing, UPS/DG changeover, and safety audits.',
+      'Reliable electrical installation and maintenance solutions.',
     heroDescription:
       'Licensed, code-compliant electrical contracting built to power elevators, security infrastructure, and complete commercial facilities safely.',
     highlights: [
@@ -256,6 +265,7 @@ export interface PortfolioItem {
   division: string;
   location: string;
   scope: string;
+  image: string;
   summary: string;
 }
 
@@ -266,6 +276,7 @@ export const PORTFOLIO_ITEMS: PortfolioItem[] = [
     division: 'Lifts & Elevators',
     location: 'Commercial & Residential Complex',
     scope: '4 × 13-Passenger MRL Elevators + ARD',
+    image: '/images/svc-passenger.jpg',
     summary:
       'Turnkey supply, precision rail erection, VVVF commissioning, and ongoing preventive AMC with monthly safety audits.',
   },
@@ -275,6 +286,7 @@ export const PORTFOLIO_ITEMS: PortfolioItem[] = [
     division: 'Lifts & Elevators + Electrical',
     location: 'Multi-Specialty Care Center',
     scope: '2 × 20-Passenger Hospital Elevators + LT Changeover Panel',
+    image: '/images/svc-hospital.jpg',
     summary:
       'Deep stretcher-ready SS 304 cabins integrated with emergency DG auto-homing and dedicated copper earthing.',
   },
@@ -284,6 +296,7 @@ export const PORTFOLIO_ITEMS: PortfolioItem[] = [
     division: 'Lifts & Elevators + CCTV & Security',
     location: 'Logistics & Distribution Facility',
     scope: '2000 kg Goods Elevator + 32-Channel IP NVR Surveillance',
+    image: '/images/svc-goods.jpg',
     summary:
       'Heavy-duty freight elevator installation paired with loading-bay HD surveillance and access control.',
   },
@@ -293,15 +306,12 @@ export const PORTFOLIO_ITEMS: PortfolioItem[] = [
     division: 'Lifts & Elevators + CCTV & Security + Electrical',
     location: 'Private Residence (G+3)',
     scope: '6-Passenger Glass Home Lift + IP Cameras + Distribution Upgrade',
+    image: '/images/svc-home.jpg',
     summary:
       'Integrated single-contractor execution across residential lift, PoE security cameras, and surge-protected distribution.',
   },
 ];
 
-export const COMPANY_CONTACT = {
-  phone: '+91 90000 00000',
-  email: 'info@liftcraftworks.com',
-  website: 'https://liftcraftworks.com',
-  address: 'LIFTCRAFT WORKS Engineering Center, Hyderabad, Telangana, India',
-  hours: 'Monday – Saturday: 9:00 AM – 6:30 PM (24/7 Emergency Lift Support for AMC)',
-} as const;
+import { LCW_CONTACT } from './contact-config';
+
+export const COMPANY_CONTACT = LCW_CONTACT;

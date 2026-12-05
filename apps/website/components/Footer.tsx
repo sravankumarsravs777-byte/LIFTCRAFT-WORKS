@@ -1,32 +1,102 @@
 import Link from 'next/link';
 import React from 'react';
-import { LCW_BRAND } from '@lcw/shared';
+import { LCW_CONTACT } from '../lib/contact-config';
+import { SERVICE_PAGES } from '../lib/services-data';
 import { BrandLogo } from './BrandLogo';
-import { COMPANY_CONTACT, SERVICE_PAGES } from '../lib/services-data';
 
 export function Footer() {
   return (
-    <footer className="bg-lcw-navy text-lcw-white">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-4 lg:px-8">
+    <footer className="bg-[#1A2C43] text-[#FFFFFF]">
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-4 lg:px-8">
+        {/* Column 1 — Company */}
         <div>
           <BrandLogo variant="dark" />
           <p className="mt-4 text-sm leading-relaxed text-slate-300">
-            {LCW_BRAND.COMPANY_NAME} delivers engineered Lifts &amp; Elevators,
-            CCTV &amp; Security Systems, and Electrical Services with strict safety
-            and lifecycle accountability.
+            {LCW_CONTACT.companyName} delivers integrated building engineering
+            solutions with disciplined field safety, technical quality, and
+            lifecycle support.
           </p>
+          <ul className="mt-4 space-y-1.5 text-xs font-semibold text-slate-200">
+            <li className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#1E95D0]" />
+              Lifts &amp; Elevators
+            </li>
+            <li className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#1E95D0]" />
+              CCTV &amp; Security Systems
+            </li>
+            <li className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#1E95D0]" />
+              Electrical Services
+            </li>
+          </ul>
         </div>
 
+        {/* Column 2 — Quick Navigation */}
         <div>
-          <h3 className="text-sm font-bold uppercase tracking-wider text-lcw-blue">
-            Elevator Solutions
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[#1E95D0]">
+            Quick Navigation
           </h3>
-          <ul className="mt-3 space-y-2 text-sm text-slate-300">
-            {SERVICE_PAGES.slice(0, 6).map((svc) => (
+          <ul className="mt-4 space-y-2.5 text-sm text-slate-300">
+            <li>
+              <Link href="/" className="transition-colors hover:text-[#1E95D0]">
+                Home
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/about"
+                className="transition-colors hover:text-[#1E95D0]"
+              >
+                About Us
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/projects"
+                className="transition-colors hover:text-[#1E95D0]"
+              >
+                Projects
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/#process"
+                className="transition-colors hover:text-[#1E95D0]"
+              >
+                Our Process
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/quote"
+                className="transition-colors hover:text-[#1E95D0]"
+              >
+                Get a Quote
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/contact"
+                className="transition-colors hover:text-[#1E95D0]"
+              >
+                Contact Us
+              </Link>
+            </li>
+          </ul>
+        </div>
+
+        {/* Column 3 — Our Services */}
+        <div>
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[#1E95D0]">
+            Our Services
+          </h3>
+          <ul className="mt-4 space-y-2.5 text-sm text-slate-300">
+            {SERVICE_PAGES.map((svc) => (
               <li key={svc.slug}>
                 <Link
                   href={`/services/${svc.slug}`}
-                  className="transition-colors hover:text-lcw-blue"
+                  className="transition-colors hover:text-[#1E95D0]"
                 >
                   {svc.title}
                 </Link>
@@ -35,79 +105,69 @@ export function Footer() {
           </ul>
         </div>
 
+        {/* Column 4 — Contact Details */}
         <div>
-          <h3 className="text-sm font-bold uppercase tracking-wider text-lcw-blue">
-            Security, Electrical &amp; Company
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[#1E95D0]">
+            Contact Details
           </h3>
-          <ul className="mt-3 space-y-2 text-sm text-slate-300">
-            <li>
-              <Link
-                href="/services/cctv-security"
-                className="hover:text-lcw-blue"
-              >
-                CCTV &amp; Security Systems
-              </Link>
-            </li>
-            <li>
-              <Link
-                href="/services/electrical-services"
-                className="hover:text-lcw-blue"
-              >
-                Electrical Services
-              </Link>
-            </li>
-            <li>
-              <Link href="/about" className="hover:text-lcw-blue">
-                About Us
-              </Link>
-            </li>
-            <li>
-              <Link href="/projects" className="hover:text-lcw-blue">
-                Projects / Portfolio
-              </Link>
-            </li>
-            <li>
-              <Link href="/quote" className="hover:text-lcw-blue">
-                Get a Quote
-              </Link>
-            </li>
-          </ul>
-        </div>
-
-        <div>
-          <h3 className="text-sm font-bold uppercase tracking-wider text-lcw-blue">
-            Contact Us
-          </h3>
-          <div className="mt-3 space-y-2 text-sm text-slate-300">
-            <p>{COMPANY_CONTACT.address}</p>
+          <div className="mt-4 space-y-2.5 text-sm text-slate-300">
+            <p className="font-bold text-[#FFFFFF]">
+              {LCW_CONTACT.companyName}
+            </p>
+            <p>{LCW_CONTACT.address}</p>
             <p>
               Phone:{' '}
               <a
-                href={`tel:${COMPANY_CONTACT.phone.replace(/\s+/g, '')}`}
-                className="text-lcw-white hover:text-lcw-blue"
+                href={LCW_CONTACT.phoneHref}
+                className="font-semibold text-[#FFFFFF] transition-colors hover:text-[#1E95D0]"
               >
-                {COMPANY_CONTACT.phone}
+                {LCW_CONTACT.phone}
+              </a>
+            </p>
+            <p>
+              WhatsApp:{' '}
+              <a
+                href={LCW_CONTACT.whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#FFFFFF] transition-colors hover:text-[#1E95D0]"
+              >
+                {LCW_CONTACT.whatsappDisplay}
               </a>
             </p>
             <p>
               Email:{' '}
               <a
-                href={`mailto:${COMPANY_CONTACT.email}`}
-                className="text-lcw-white hover:text-lcw-blue"
+                href={LCW_CONTACT.emailHref}
+                className="font-semibold text-[#FFFFFF] transition-colors hover:text-[#1E95D0]"
               >
-                {COMPANY_CONTACT.email}
+                {LCW_CONTACT.email}
               </a>
             </p>
-            <p className="text-xs text-slate-400">{COMPANY_CONTACT.hours}</p>
+            <p>
+              Website:{' '}
+              <a
+                href={LCW_CONTACT.website}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#FFFFFF] transition-colors hover:text-[#1E95D0]"
+              >
+                {LCW_CONTACT.websiteHost}
+              </a>
+            </p>
+            <div className="border-t border-white/10 pt-2.5 text-xs leading-relaxed text-slate-300">
+              <p className="font-semibold text-[#FFFFFF]">Business Hours</p>
+              <p className="mt-0.5">{LCW_CONTACT.hours}</p>
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="border-t border-slate-700/70">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-4 text-xs text-slate-400 sm:flex-row sm:px-6 lg:px-8">
+      <div className="border-t border-white/10 bg-[#132133]">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-4 text-xs text-slate-300 sm:flex-row sm:px-6 lg:px-8">
           <p>
-            &copy; {new Date().getFullYear()} {LCW_BRAND.COMPANY_NAME} (
-            {LCW_BRAND.SHORT_NAME}). All rights reserved.
+            &copy; {new Date().getFullYear()} {LCW_CONTACT.companyName} (
+            {LCW_CONTACT.shortName}). All rights reserved.
           </p>
           <p>Lifts &amp; Elevators • CCTV &amp; Security • Electrical Services</p>
         </div>

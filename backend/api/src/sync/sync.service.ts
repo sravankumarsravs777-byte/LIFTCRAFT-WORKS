@@ -173,7 +173,7 @@ export class SyncService {
             const saved = await this.materialsService.confirmReceipt(
               String(payload.materialRequestId || ''),
               Number(payload.receivedQty || 0),
-              userId,
+              { userId, technicianId },
             );
             serverId = String(saved._id);
             break;
@@ -183,7 +183,7 @@ export class SyncService {
             const saved = await this.materialsService.logUsage(
               String(payload.materialRequestId || ''),
               Number(payload.usedQty || 0),
-              userId,
+              { userId, technicianId },
             );
             serverId = String(saved._id);
             break;

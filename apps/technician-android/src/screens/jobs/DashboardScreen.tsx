@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Image,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { LCW_BRAND } from '@lcw/shared';
 import { colors, LcwBadge, LcwButton, LcwCard } from '../../components/LcwUi';
 import { offlineDb } from '../../database/sqlite';
 import { useTechnicianAuth } from '../../services/auth-context';
@@ -47,11 +55,25 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
       }
     >
       <LcwCard>
-        <Text style={styles.eyebrow}>{session?.technicianCode}</Text>
-        <Text style={styles.greeting}>
-          Welcome, {session?.firstName} {session?.lastName}
-        </Text>
-        <LcwBadge text={session?.verificationStatus || 'VERIFIED'} />
+        <View style={styles.welcomeHeader}>
+          <View style={styles.welcomeTextCol}>
+            <Text style={styles.eyebrow}>
+              {LCW_BRAND.SHORT_NAME} • {session?.technicianCode}
+            </Text>
+            <Text style={styles.greeting}>
+              Welcome, {session?.firstName} {session?.lastName}
+            </Text>
+            <LcwBadge text={session?.verificationStatus || 'VERIFIED'} />
+          </View>
+          <View style={styles.headerLogoWrap}>
+            <Image
+              source={require('../../assets/lcw-app-icon.png')}
+              style={styles.headerLogo}
+              resizeMode="contain"
+              accessibilityLabel={LCW_BRAND.COMPANY_NAME}
+            />
+          </View>
+        </View>
       </LcwCard>
 
       <View style={styles.grid}>
@@ -96,6 +118,27 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
 
 const styles = StyleSheet.create({
   scroll: { flexGrow: 1, backgroundColor: colors.LIGHT_BACKGROUND, padding: 16 },
+  welcomeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  welcomeTextCol: {
+    flex: 1,
+    alignItems: 'flex-start',
+  },
+  headerLogoWrap: {
+    backgroundColor: colors.LIGHT_BACKGROUND,
+    borderRadius: 12,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: colors.BORDER_SUBTLE,
+  },
+  headerLogo: {
+    width: 48,
+    height: 48,
+  },
   eyebrow: { fontSize: 12, fontWeight: '700', color: colors.SECONDARY_BLUE },
   greeting: {
     fontSize: 20,

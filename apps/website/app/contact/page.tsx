@@ -1,17 +1,17 @@
 import React from 'react';
 import { QuoteEnquiryForm } from '../../components/QuoteEnquiryForm';
-import { COMPANY_CONTACT } from '../../lib/services-data';
+import { LCW_CONTACT } from '../../lib/contact-config';
 
 export default function ContactPage() {
   return (
     <div>
       <section className="bg-lcw-navy py-14 text-lcw-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
+          <p className="text-xs font-bold uppercase tracking-widest text-blue-400">
             Contact Us
           </p>
           <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">
-            Connect With LIFTCRAFT WORKS
+            Connect With {LCW_CONTACT.companyName}
           </h1>
           <p className="mt-3 max-w-2xl text-base text-slate-300">
             Reach out for new elevator installations, AMC renewals, CCTV
@@ -22,7 +22,7 @@ export default function ContactPage() {
 
       <section className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-12 lg:px-8">
         <div className="space-y-6 lg:col-span-5">
-          <div className="rounded-xl border border-slate-200 bg-lcw-white p-6">
+          <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-sm">
             <h2 className="text-lg font-bold text-lcw-navy">Direct Contact</h2>
             <dl className="mt-4 space-y-4 text-sm">
               <div>
@@ -30,30 +30,70 @@ export default function ContactPage() {
                   Address
                 </dt>
                 <dd className="mt-1 font-medium text-lcw-navy">
-                  {COMPANY_CONTACT.address}
+                  {LCW_CONTACT.address}
                 </dd>
               </div>
               <div>
                 <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   Phone
                 </dt>
-                <dd className="mt-1 font-semibold text-lcw-blue">
-                  {COMPANY_CONTACT.phone}
+                <dd className="mt-1">
+                  <a
+                    href={LCW_CONTACT.phoneHref}
+                    className="font-semibold text-lcw-blue hover:underline"
+                  >
+                    {LCW_CONTACT.phone}
+                  </a>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  WhatsApp
+                </dt>
+                <dd className="mt-1">
+                  <a
+                    href={LCW_CONTACT.whatsappHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-lcw-blue hover:underline"
+                  >
+                    {LCW_CONTACT.whatsappDisplay}
+                  </a>
                 </dd>
               </div>
               <div>
                 <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   Email
                 </dt>
-                <dd className="mt-1 font-semibold text-lcw-blue">
-                  {COMPANY_CONTACT.email}
+                <dd className="mt-1">
+                  <a
+                    href={LCW_CONTACT.emailHref}
+                    className="font-semibold text-lcw-blue hover:underline"
+                  >
+                    {LCW_CONTACT.email}
+                  </a>
                 </dd>
               </div>
               <div>
                 <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Working Hours
+                  Website
                 </dt>
-                <dd className="mt-1 text-slate-600">{COMPANY_CONTACT.hours}</dd>
+                <dd className="mt-1">
+                  <a
+                    href={LCW_CONTACT.website}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-lcw-blue hover:underline"
+                  >
+                    {LCW_CONTACT.websiteHost}
+                  </a>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Business Hours
+                </dt>
+                <dd className="mt-1 text-slate-600">{LCW_CONTACT.hours}</dd>
               </div>
             </dl>
           </div>

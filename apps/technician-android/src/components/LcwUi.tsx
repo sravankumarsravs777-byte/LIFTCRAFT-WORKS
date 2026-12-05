@@ -10,7 +10,14 @@ import {
 } from 'react-native';
 import { LCW_BRAND } from '@lcw/shared';
 
-export const colors = LCW_BRAND.COLORS;
+export const colors = {
+  ...LCW_BRAND.COLORS,
+  PRIMARY_NAVY: '#071A32',
+  SECONDARY_NAVY: '#102641',
+  SECONDARY_BLUE: '#2563EB',
+  WHITE: '#FFFFFF',
+  LIGHT_BACKGROUND: '#F5F6F8',
+};
 
 export function LcwCard({ children }: { children: React.ReactNode }) {
   return <View style={styles.card}>{children}</View>;
@@ -171,7 +178,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   badgeAccent: {
-    backgroundColor: '#E6F4FB',
+    backgroundColor: '#EFF6FF',
     borderColor: colors.SECONDARY_BLUE,
   },
   badgeNeutral: {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="lcw_primary_navy">#071A32</color>
+    <color name="lcw_secondary_navy">#102641</color>
+    <color name="lcw_blue">#2563EB</color>
+</resources>

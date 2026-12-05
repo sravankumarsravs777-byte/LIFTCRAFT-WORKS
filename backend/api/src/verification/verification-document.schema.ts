@@ -73,9 +73,12 @@ export class VerificationDocument {
 
   @Prop({ type: Date })
   retentionExpiresAt?: Date;
+
+  @Prop({ type: Boolean, default: false })
+  legalHold?: boolean;
 }
 
 export const VerificationDocumentSchema =
   SchemaFactory.createForClass(VerificationDocument);
 VerificationDocumentSchema.index({ technicianId: 1, documentCategory: 1 });
-VerificationDocumentSchema.index({ retentionExpiresAt: 1 });
+VerificationDocumentSchema.index({ reviewStatus: 1, retentionExpiresAt: 1 });

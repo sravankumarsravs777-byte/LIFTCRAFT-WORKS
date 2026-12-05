@@ -115,25 +115,75 @@ export class UsersService implements OnModuleInit {
     }
 
     // Optional initial Super Admin bootstrap ONLY when explicitly configured via env
-    const bootstrapMobile = process.env.INITIAL_SUPER_ADMIN_MOBILE;
-    const bootstrapPassword = process.env.INITIAL_SUPER_ADMIN_PASSWORD;
+    const bootstrapMobile = process.env.INITIAL_SUPER_ADMIN_MOBILE?.trim();
+    const bootstrapPassword = process.env.INITIAL_SUPER_ADMIN_PASSWORD?.trim();
+    if (Boolean(bootstrapMobile) !== Boolean(bootstrapPassword)) {
+      throw new Error(
+        'INITIAL_SUPER_ADMIN_MOBILE and INITIAL_SUPER_ADMIN_PASSWORD must both be configured together',
+      );
+    }
     if (bootstrapMobile && bootstrapPassword) {
-      const normalized = normalizeIndianMobile(bootstrapMobile) || bootstrapMobile;
-      const existing = await this.userModel.findOne({ mobile: normalized });
-      if (!existing) {
-        const superRole = await this.roleModel.findOne({ name: UserRole.SUPER_ADMIN });
-        if (superRole) {
-          const passwordHash = await bcrypt.hash(bootstrapPassword, 12);
-          await this.userModel.create({
-            fullName: process.env.INITIAL_SUPER_ADMIN_NAME || 'Super Admin',
+      const normalized = normalizeIndianMobile(bootstrapMobile);
+      if (!normalized) {
+        throw new Error('Invalid INITIAL_SUPER_ADMIN_MOBILE format');
+      }
+      if (bootstrapPassword.length < 8) {
+        throw new Error(
+          'INITIAL_SUPER_ADMIN_PASSWORD must be at least 8 characters',
+        );
+      }
+
+      const superRole = await this.roleModel.findOne({
+        name: UserRole.SUPER_ADMIN,
+      });
+      if (!superRole) {
+        return;
+      }
+
+      const emailNormalized = process.env.INITIAL_SUPER_ADMIN_EMAIL?.trim()
+        ? process.env.INITIAL_SUPER_ADMIN_EMAIL.trim().toLowerCase()
+        : undefined;
+
+      const existingSuperAdmin = await this.userModel.exists({
+        roleId: superRole._id,
+      });
+      const existingByIdentity = await this.userModel.exists({
+        $or: [
+          { mobile: normalized },
+          ...(emailNormalized ? [{ email: emailNormalized }] : []),
+        ],
+      });
+
+      if (!existingSuperAdmin && !existingByIdentity) {
+        const passwordHash = await bcrypt.hash(bootstrapPassword, 12);
+        try {
+          const created = await this.userModel.create({
+            fullName:
+              process.env.INITIAL_SUPER_ADMIN_NAME?.trim() || 'Super Admin',
             mobile: normalized,
-            email: process.env.INITIAL_SUPER_ADMIN_EMAIL || undefined,
+            email: emailNormalized,
             passwordHash,
             userType: UserType.CRM_STAFF,
             roleId: superRole._id,
             department: 'Executive',
             status: UserStatus.ACTIVE,
           });
+          await this.auditLogsService.log({
+            actorUserId: created._id.toString(),
+            actorRole: UserRole.SUPER_ADMIN,
+            action: 'INITIAL_SUPER_ADMIN_BOOTSTRAPPED',
+            entityType: 'User',
+            entityId: created._id.toString(),
+            afterState: {
+              role: UserRole.SUPER_ADMIN,
+              department: 'Executive',
+            },
+          });
+        } catch (err: unknown) {
+          // Idempotent against concurrent initialization races on unique indexes
+          if ((err as { code?: number })?.code !== 11000) {
+            throw err;
+          }
         }
       }
     }

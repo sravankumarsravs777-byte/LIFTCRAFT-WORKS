@@ -60,25 +60,36 @@ export default function ProjectsPage() {
           {filtered.map((item) => (
             <article
               key={item.id}
-              className="rounded-xl border border-slate-200 bg-lcw-white p-6 shadow-sm"
+              id={item.id}
+              className="overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm transition-shadow hover:shadow-card"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-lcw-blue">
-                  {item.division}
-                </span>
-                <span className="text-xs font-semibold text-slate-400">
-                  {item.id}
-                </span>
+              <div className="h-52 w-full overflow-hidden bg-lcw-navy">
+                <img
+                  src={item.image}
+                  alt={item.title}
+                  loading="lazy"
+                  className="h-full w-full object-cover"
+                />
               </div>
-              <h2 className="mt-2 text-xl font-bold text-lcw-navy">
-                {item.title}
-              </h2>
-              <p className="mt-1 text-xs font-semibold text-slate-500">
-                {item.location} &bull; {item.scope}
-              </p>
-              <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                {item.summary}
-              </p>
+              <div className="p-6">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-lcw-blue">
+                    {item.division}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-400">
+                    {item.id}
+                  </span>
+                </div>
+                <h2 className="mt-2 text-xl font-bold text-lcw-navy">
+                  {item.title}
+                </h2>
+                <p className="mt-1 text-xs font-semibold text-slate-500">
+                  {item.location} &bull; {item.scope}
+                </p>
+                <p className="mt-3 text-sm leading-relaxed text-slate-600">
+                  {item.summary}
+                </p>
+              </div>
             </article>
           ))}
         </div>

@@ -12,7 +12,12 @@ import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { UPLOAD_LIMITS } from '@lcw/shared';
 import { Response } from 'express';
 import { memoryStorage } from 'multer';
-import { Public } from '../common/decorators/auth.decorators';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+  Public,
+  RequireVerifiedTechnician,
+} from '../common/decorators/auth.decorators';
 import { UploadsService } from './uploads.service';
 
 @ApiTags('Uploads & Media')
@@ -44,6 +49,7 @@ export class UploadsController {
   }
 
   @ApiBearerAuth()
+  @RequireVerifiedTechnician()
   @Post('mobile/uploads/media')
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(
@@ -52,10 +58,13 @@ export class UploadsController {
       limits: { fileSize: UPLOAD_LIMITS.MAX_IMAGE_BYTES },
     }),
   )
-  async uploadOperationalMedia(@UploadedFile() file: Express.Multer.File) {
+  async uploadOperationalMedia(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
     const stored = await this.uploadsService.storeFile(file, {
       bucket: 'lcw-operations-media',
-      folder: 'field',
+      folder: `field/${user.technicianCode || 'unknown'}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES,
       encrypt: false,
     });

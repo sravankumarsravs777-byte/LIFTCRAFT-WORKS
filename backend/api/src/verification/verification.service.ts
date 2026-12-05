@@ -1,8 +1,9 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import {
@@ -30,7 +31,9 @@ import {
 } from './verification-document.schema';
 
 @Injectable()
-export class VerificationService {
+export class VerificationService implements OnModuleInit, OnModuleDestroy {
+  private retentionTimer?: NodeJS.Timeout;
+
   constructor(
     @InjectModel(Technician.name)
     private readonly technicianModel: Model<TechnicianDocument>,
@@ -42,6 +45,73 @@ export class VerificationService {
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
   ) {}
+
+  onModuleInit() {
+    // Run every 6 hours to purge rejected KYC files whose 90-day retention expired
+    this.retentionTimer = setInterval(() => {
+      void this.purgeExpiredRejectedDocuments().catch(() => undefined);
+    }, 6 * 60 * 60 * 1000);
+    this.retentionTimer.unref();
+  }
+
+  onModuleDestroy() {
+    if (this.retentionTimer) {
+      clearInterval(this.retentionTimer);
+      this.retentionTimer = undefined;
+    }
+  }
+
+  async purgeExpiredRejectedDocuments(now = new Date()): Promise<{
+    deletedCount: number;
+    skippedProtectedCount: number;
+  }> {
+    const candidates = await this.docModel
+      .find({
+        reviewStatus: 'REJECTED',
+        legalHold: { $ne: true },
+        retentionExpiresAt: { $lte: now },
+      })
+      .lean();
+
+    let deletedCount = 0;
+    let skippedProtectedCount = 0;
+
+    for (const doc of candidates) {
+      if (doc.reviewStatus !== 'REJECTED' || doc.legalHold) {
+        skippedProtectedCount += 1;
+        continue;
+      }
+
+      const tech = await this.technicianModel
+        .findById(doc.technicianId)
+        .select('verificationStatus')
+        .lean();
+      if (tech?.verificationStatus === VerificationStatus.VERIFIED) {
+        skippedProtectedCount += 1;
+        continue;
+      }
+
+      await this.uploadsService.deleteFile(
+        doc.storageBucket as StorageBucket,
+        doc.storageKey,
+      );
+      await this.docModel.deleteOne({ _id: doc._id });
+
+      await this.auditLogsService.log({
+        action: 'KYC_DOCUMENT_RETENTION_PURGED',
+        entityType: 'VerificationDocument',
+        entityId: doc._id.toString(),
+        afterState: {
+          documentCategory: doc.documentCategory,
+          documentType: doc.documentType,
+          retentionExpiresAt: doc.retentionExpiresAt?.toISOString(),
+        },
+      });
+      deletedCount += 1;
+    }
+
+    return { deletedCount, skippedProtectedCount };
+  }
 
   async uploadProfilePhoto(
     technicianId: string,
@@ -320,13 +390,14 @@ export class VerificationService {
 
     if (dto.status === VerificationStatus.VERIFIED) {
       await this.docModel.updateMany(
-        { technicianId: tech._id },
+        { technicianId: tech._id, reviewStatus: { $in: ['PENDING', 'RESUBMIT_REQUIRED'] } },
         {
           $set: {
             reviewStatus: 'APPROVED',
             reviewedBy: new Types.ObjectId(actorId),
             reviewedAt: new Date(),
           },
+          $unset: { retentionExpiresAt: '' },
         },
       );
     } else if (

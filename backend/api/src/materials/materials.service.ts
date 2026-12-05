@@ -16,6 +16,7 @@ import {
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { CounterService } from '../database/counter.service';
+import { TransactionService } from '../database/transaction.service';
 import {
   InventoryTransaction,
   InventoryTransactionDocument,
@@ -39,6 +40,7 @@ export class MaterialsService {
     private readonly txModel: Model<InventoryTransactionDocument>,
     @InjectModel(Job.name) private readonly jobModel: Model<JobDocument>,
     private readonly counterService: CounterService,
+    private readonly transactionService: TransactionService,
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
   ) {}
@@ -124,6 +126,10 @@ export class MaterialsService {
       if (existing) return existing;
     }
 
+    if (!actor.technicianId) {
+      throw new ForbiddenException('Verified technician account required');
+    }
+
     if (!Types.ObjectId.isValid(dto.jobId)) {
       throw new NotFoundException('Job not found');
     }
@@ -131,7 +137,6 @@ export class MaterialsService {
     if (!job) throw new NotFoundException('Job not found');
 
     if (
-      actor.technicianId &&
       !job.activeTechnicianIds.some(
         (id) => id.toString() === actor.technicianId,
       )
@@ -288,135 +293,184 @@ export class MaterialsService {
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException('Material request not found');
     }
-    const reqDoc = await this.requestModel.findById(id);
-    if (!reqDoc) throw new NotFoundException('Material request not found');
-    if (
-      reqDoc.workflowStatus !== MaterialRequestStatus.APPROVED &&
-      reqDoc.workflowStatus !== MaterialRequestStatus.REQUESTED
-    ) {
-      throw new BadRequestException('Request is not in an approvable/dispatchable state');
-    }
 
-    const linkedMaterialId = materialId
-      ? new Types.ObjectId(materialId)
-      : reqDoc.materialId;
-
-    let balanceAfter = 0;
-    if (linkedMaterialId) {
-      const updatedMaterial = await this.materialModel.findOneAndUpdate(
-        { _id: linkedMaterialId, currentStock: { $gte: dispatchedQty } },
-        { $inc: { currentStock: -dispatchedQty } },
-        { new: true },
-      );
-      if (!updatedMaterial) {
+    return this.transactionService.run(async (session) => {
+      const reqDoc = await this.requestModel.findById(id).session(session ?? null);
+      if (!reqDoc) throw new NotFoundException('Material request not found');
+      if (
+        reqDoc.workflowStatus !== MaterialRequestStatus.APPROVED &&
+        reqDoc.workflowStatus !== MaterialRequestStatus.REQUESTED
+      ) {
         throw new BadRequestException(
-          'Insufficient central inventory stock for dispatch',
+          'Request is not in an approvable/dispatchable state',
         );
       }
-      balanceAfter = updatedMaterial.currentStock;
-      reqDoc.materialId = linkedMaterialId;
+
+      const linkedMaterialId = materialId
+        ? new Types.ObjectId(materialId)
+        : reqDoc.materialId;
+
+      let balanceAfter = 0;
+      if (linkedMaterialId) {
+        const updatedMaterial = await this.materialModel.findOneAndUpdate(
+          { _id: linkedMaterialId, currentStock: { $gte: dispatchedQty } },
+          { $inc: { currentStock: -dispatchedQty } },
+          { new: true, session },
+        );
+        if (!updatedMaterial) {
+          throw new BadRequestException(
+            'Insufficient central inventory stock for dispatch',
+          );
+        }
+        balanceAfter = updatedMaterial.currentStock;
+        reqDoc.materialId = linkedMaterialId;
+      }
+
+      reqDoc.dispatchedQty = dispatchedQty;
+      if (reqDoc.approvedQty === 0) reqDoc.approvedQty = dispatchedQty;
+      reqDoc.dispatchedBy = new Types.ObjectId(actorId);
+      reqDoc.dispatchedAt = new Date();
+      reqDoc.workflowStatus = MaterialRequestStatus.DISPATCHED;
+      await reqDoc.save({ session });
+
+      await this.txModel.create(
+        [
+          {
+            materialId: linkedMaterialId,
+            materialRequestId: reqDoc._id,
+            projectId: reqDoc.projectId,
+            siteId: reqDoc.siteId,
+            transactionType: InventoryTransactionType.DISPATCH,
+            quantityDelta: -dispatchedQty,
+            balanceAfter,
+            performedBy: new Types.ObjectId(actorId),
+            remarks: `Dispatched for ${reqDoc.requestCode}`,
+          },
+        ],
+        { session },
+      );
+
+      await this.auditLogsService.log(
+        {
+          actorUserId: actorId,
+          actorRole,
+          action: 'MATERIAL_DISPATCHED',
+          entityType: 'MaterialRequest',
+          entityId: reqDoc._id.toString(),
+          afterState: { requestCode: reqDoc.requestCode, dispatchedQty },
+        },
+        session,
+      );
+
+      return reqDoc;
+    });
+  }
+
+  private async assertAssignedTechnician(
+    jobId: Types.ObjectId,
+    technicianId?: string,
+  ): Promise<void> {
+    if (!technicianId || !Types.ObjectId.isValid(technicianId)) {
+      throw new ForbiddenException('Verified technician account required');
     }
-
-    reqDoc.dispatchedQty = dispatchedQty;
-    if (reqDoc.approvedQty === 0) reqDoc.approvedQty = dispatchedQty;
-    reqDoc.dispatchedBy = new Types.ObjectId(actorId);
-    reqDoc.dispatchedAt = new Date();
-    reqDoc.workflowStatus = MaterialRequestStatus.DISPATCHED;
-    await reqDoc.save();
-
-    await this.txModel.create({
-      materialId: linkedMaterialId,
-      materialRequestId: reqDoc._id,
-      projectId: reqDoc.projectId,
-      siteId: reqDoc.siteId,
-      transactionType: InventoryTransactionType.DISPATCH,
-      quantityDelta: -dispatchedQty,
-      balanceAfter,
-      performedBy: new Types.ObjectId(actorId),
-      remarks: `Dispatched for ${reqDoc.requestCode}`,
-    });
-
-    await this.auditLogsService.log({
-      actorUserId: actorId,
-      actorRole,
-      action: 'MATERIAL_DISPATCHED',
-      entityType: 'MaterialRequest',
-      entityId: reqDoc._id.toString(),
-      afterState: { requestCode: reqDoc.requestCode, dispatchedQty },
-    });
-
-    return reqDoc;
+    const job = await this.jobModel.findById(jobId).lean();
+    if (
+      !job ||
+      !job.activeTechnicianIds.some((id) => id.toString() === technicianId)
+    ) {
+      throw new ForbiddenException('You are not assigned to this job/site');
+    }
   }
 
   async confirmReceipt(
     id: string,
     receivedQty: number,
-    actorUserId: string,
+    actor: { userId: string; technicianId?: string },
   ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException('Material request not found');
     }
-    const reqDoc = await this.requestModel.findById(id);
-    if (!reqDoc) throw new NotFoundException('Material request not found');
-    if (reqDoc.workflowStatus !== MaterialRequestStatus.DISPATCHED) {
-      throw new BadRequestException('Only DISPATCHED materials can be received');
-    }
+    return this.transactionService.run(async (session) => {
+      const reqDoc = await this.requestModel.findById(id).session(session ?? null);
+      if (!reqDoc) throw new NotFoundException('Material request not found');
+      await this.assertAssignedTechnician(reqDoc.jobId, actor.technicianId);
+      if (reqDoc.workflowStatus !== MaterialRequestStatus.DISPATCHED) {
+        throw new BadRequestException('Only DISPATCHED materials can be received');
+      }
 
-    reqDoc.receivedQty = receivedQty;
-    reqDoc.remainingQty = Math.max(0, receivedQty - reqDoc.usedQty);
-    reqDoc.receivedAt = new Date();
-    reqDoc.workflowStatus = MaterialRequestStatus.RECEIVED;
-    await reqDoc.save();
+      reqDoc.receivedQty = receivedQty;
+      reqDoc.remainingQty = Math.max(0, receivedQty - reqDoc.usedQty);
+      reqDoc.receivedAt = new Date();
+      reqDoc.workflowStatus = MaterialRequestStatus.RECEIVED;
+      await reqDoc.save({ session });
 
-    await this.txModel.create({
-      materialId: reqDoc.materialId,
-      materialRequestId: reqDoc._id,
-      projectId: reqDoc.projectId,
-      siteId: reqDoc.siteId,
-      transactionType: InventoryTransactionType.RECEIPT,
-      quantityDelta: receivedQty,
-      balanceAfter: reqDoc.remainingQty,
-      performedBy: new Types.ObjectId(actorUserId),
-      remarks: `Site receipt confirmed for ${reqDoc.requestCode}`,
+      await this.txModel.create(
+        [
+          {
+            materialId: reqDoc.materialId,
+            materialRequestId: reqDoc._id,
+            projectId: reqDoc.projectId,
+            siteId: reqDoc.siteId,
+            transactionType: InventoryTransactionType.RECEIPT,
+            quantityDelta: receivedQty,
+            balanceAfter: reqDoc.remainingQty,
+            performedBy: new Types.ObjectId(actor.userId),
+            remarks: `Site receipt confirmed for ${reqDoc.requestCode}`,
+          },
+        ],
+        { session },
+      );
+
+      return reqDoc;
     });
-
-    return reqDoc;
   }
 
-  async logUsage(id: string, usedQtyDelta: number, actorUserId: string) {
+  async logUsage(
+    id: string,
+    usedQtyDelta: number,
+    actor: { userId: string; technicianId?: string },
+  ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException('Material request not found');
     }
-    const reqDoc = await this.requestModel.findById(id);
-    if (!reqDoc) throw new NotFoundException('Material request not found');
-    if (usedQtyDelta <= 0) {
-      throw new BadRequestException('Used quantity must be positive');
-    }
-    if (reqDoc.usedQty + usedQtyDelta > reqDoc.receivedQty) {
-      throw new BadRequestException('Used quantity cannot exceed received quantity');
-    }
+    return this.transactionService.run(async (session) => {
+      const reqDoc = await this.requestModel.findById(id).session(session ?? null);
+      if (!reqDoc) throw new NotFoundException('Material request not found');
+      await this.assertAssignedTechnician(reqDoc.jobId, actor.technicianId);
+      if (usedQtyDelta <= 0) {
+        throw new BadRequestException('Used quantity must be positive');
+      }
+      if (reqDoc.usedQty + usedQtyDelta > reqDoc.receivedQty) {
+        throw new BadRequestException('Used quantity cannot exceed received quantity');
+      }
 
-    reqDoc.usedQty += usedQtyDelta;
-    reqDoc.remainingQty = Math.max(0, reqDoc.receivedQty - reqDoc.usedQty);
-    reqDoc.workflowStatus =
-      reqDoc.remainingQty === 0
-        ? MaterialRequestStatus.CLOSED
-        : MaterialRequestStatus.PARTIALLY_USED;
-    await reqDoc.save();
+      reqDoc.usedQty += usedQtyDelta;
+      reqDoc.remainingQty = Math.max(0, reqDoc.receivedQty - reqDoc.usedQty);
+      reqDoc.workflowStatus =
+        reqDoc.remainingQty === 0
+          ? MaterialRequestStatus.CLOSED
+          : MaterialRequestStatus.PARTIALLY_USED;
+      await reqDoc.save({ session });
 
-    await this.txModel.create({
-      materialId: reqDoc.materialId,
-      materialRequestId: reqDoc._id,
-      projectId: reqDoc.projectId,
-      siteId: reqDoc.siteId,
-      transactionType: InventoryTransactionType.USAGE,
-      quantityDelta: -usedQtyDelta,
-      balanceAfter: reqDoc.remainingQty,
-      performedBy: new Types.ObjectId(actorUserId),
-      remarks: `Site material usage logged for ${reqDoc.requestCode}`,
+      await this.txModel.create(
+        [
+          {
+            materialId: reqDoc.materialId,
+            materialRequestId: reqDoc._id,
+            projectId: reqDoc.projectId,
+            siteId: reqDoc.siteId,
+            transactionType: InventoryTransactionType.USAGE,
+            quantityDelta: -usedQtyDelta,
+            balanceAfter: reqDoc.remainingQty,
+            performedBy: new Types.ObjectId(actor.userId),
+            remarks: `Site material usage logged for ${reqDoc.requestCode}`,
+          },
+        ],
+        { session },
+      );
+
+      return reqDoc;
     });
-
-    return reqDoc;
   }
 
   async listInventoryTransactions(query: {

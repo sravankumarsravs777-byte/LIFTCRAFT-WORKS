@@ -16,6 +16,7 @@ import {
   AuthenticatedUser,
   CurrentUser,
   RequirePermissions,
+  RequireVerifiedTechnician,
 } from '../common/decorators/auth.decorators';
 import { MaterialsService } from './materials.service';
 
@@ -150,6 +151,7 @@ export class MaterialsController {
   }
 
   @Post('material-requests')
+  @RequireVerifiedTechnician()
   createRequest(
     @Body() dto: CreateMaterialRequestDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -207,21 +209,29 @@ export class MaterialsController {
   }
 
   @Post('material-requests/:id/receive')
+  @RequireVerifiedTechnician()
   receive(
     @Param('id') id: string,
     @Body() dto: ReceiveMaterialDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.materialsService.confirmReceipt(id, dto.receivedQty, user.userId);
+    return this.materialsService.confirmReceipt(id, dto.receivedQty, {
+      userId: user.userId,
+      technicianId: user.technicianId,
+    });
   }
 
   @Post('material-requests/:id/usage')
+  @RequireVerifiedTechnician()
   logUsage(
     @Param('id') id: string,
     @Body() dto: UsageMaterialDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.materialsService.logUsage(id, dto.usedQty, user.userId);
+    return this.materialsService.logUsage(id, dto.usedQty, {
+      userId: user.userId,
+      technicianId: user.technicianId,
+    });
   }
 
   @Get('inventory/transactions')

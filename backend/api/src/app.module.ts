@@ -11,7 +11,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { VerifiedTechnicianGuard } from './common/guards/verified-technician.guard';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
-import { getAppConfig } from './config/env.config';
+import { getAppConfig, validateEnv } from './config/env.config';
 import { CustomersModule } from './customers/customers.module';
 import { DatabaseModule } from './database/database.module';
 import { EnquiriesModule } from './enquiries/enquiries.module';
@@ -34,6 +34,7 @@ import { VerificationModule } from './verification/verification.module';
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: ['.env', '../../.env'],
+      validate: validateEnv,
     }),
     ThrottlerModule.forRoot([
       {

@@ -4,8 +4,11 @@ const ACCESS_TOKEN_KEY = 'lcw_tech_access_token';
 const REFRESH_TOKEN_KEY = 'lcw_tech_refresh_token';
 const API_URL_KEY = 'lcw_tech_api_url';
 
-// Default Android emulator host loopback; configurable in Profile settings
-const DEFAULT_API_BASE = 'http://10.0.2.2:4000/api/v1';
+// Debug builds target the Android emulator host loopback; release builds default
+// to the HTTPS production API and can still be overridden in Profile settings.
+const DEFAULT_API_BASE = __DEV__
+  ? 'http://10.0.2.2:4000/api/v1'
+  : 'https://api.liftcraftworks.com/api/v1';
 
 export async function getMobileApiBaseUrl(): Promise<string> {
   const custom = await secureStorage.getItem(API_URL_KEY);

@@ -2,8 +2,12 @@
 
     <!-- Base application theme. -->
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <item name="android:windowBackground">@color/lcw_primary_navy</item>
+        <item name="android:statusBarColor">@color/lcw_primary_navy</item>
+        <item name="colorPrimary">@color/lcw_primary_navy</item>
+        <item name="colorPrimaryDark">@color/lcw_primary_navy</item>
+        <item name="colorAccent">@color/lcw_blue</item>
     </style>
 
 </resources>

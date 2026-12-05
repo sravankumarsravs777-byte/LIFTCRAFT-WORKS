@@ -325,6 +325,12 @@ export class AuthService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
+    if (
+      user.status === UserStatus.INACTIVE ||
+      user.status === UserStatus.SUSPENDED
+    ) {
+      throw new ForbiddenException('Account is inactive or suspended');
+    }
 
     const incomingHash = this.encryptionService.hashToken(refreshToken);
     const match = (user.refreshTokenHashes || []).find(

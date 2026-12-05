@@ -1,7 +1,8 @@
 import React from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { VerificationStatus } from '@lcw/shared';
+import { LCW_BRAND, VerificationStatus } from '@lcw/shared';
 import { colors } from '../components/LcwUi';
 import { useTechnicianAuth } from '../services/auth-context';
 import { DocumentUploadScreen } from '../screens/auth/DocumentUploadScreen';
@@ -32,6 +33,24 @@ const headerOptions = {
   headerTintColor: colors.WHITE,
   headerTitleStyle: { fontWeight: '700' as const },
 };
+
+function BrandHeaderTitle() {
+  return (
+    <View style={styles.brandHeader}>
+      <View style={styles.brandIconWrap}>
+        <Image
+          source={require('../assets/lcw-app-icon.png')}
+          style={styles.brandIcon}
+          resizeMode="contain"
+          accessibilityLabel={LCW_BRAND.COMPANY_NAME}
+        />
+      </View>
+      <Text style={styles.brandHeaderText}>{LCW_BRAND.COMPANY_NAME}</Text>
+    </View>
+  );
+}
+
+const renderBrandHeaderTitle = () => <BrandHeaderTitle />;
 
 export function RootNavigator() {
   const { session, initializing } = useTechnicianAuth();
@@ -65,7 +84,10 @@ export function RootNavigator() {
             <Stack.Screen
               name="VerificationStatus"
               component={VerificationStatusScreen}
-              options={{ title: 'Verification Status' }}
+              options={{
+                title: LCW_BRAND.COMPANY_NAME,
+                headerTitle: renderBrandHeaderTitle,
+              }}
             />
             <Stack.Screen
               name="ProfileDetails"
@@ -83,7 +105,10 @@ export function RootNavigator() {
             <Stack.Screen
               name="Dashboard"
               component={DashboardScreen}
-              options={{ title: 'LCW Technician' }}
+              options={{
+                title: LCW_BRAND.COMPANY_NAME,
+                headerTitle: renderBrandHeaderTitle,
+              }}
             />
             <Stack.Screen
               name="MyAssignedJobs"
@@ -156,3 +181,26 @@ export function RootNavigator() {
     </NavigationContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  brandHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  brandIconWrap: {
+    backgroundColor: colors.WHITE,
+    borderRadius: 6,
+    padding: 2,
+  },
+  brandIcon: {
+    width: 24,
+    height: 24,
+  },
+  brandHeaderText: {
+    color: colors.WHITE,
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+});

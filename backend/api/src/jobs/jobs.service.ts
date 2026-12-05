@@ -20,6 +20,7 @@ import {
 } from '../assignments/assignment.schema';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { CounterService } from '../database/counter.service';
+import { TransactionService } from '../database/transaction.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Site, SiteDocument } from '../sites/site.schema';
 import {
@@ -38,6 +39,7 @@ export class JobsService {
     @InjectModel(Technician.name)
     private readonly technicianModel: Model<TechnicianDocument>,
     private readonly counterService: CounterService,
+    private readonly transactionService: TransactionService,
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
   ) {}
@@ -261,94 +263,116 @@ export class JobsService {
       throw new BadRequestException('Invalid ID provided');
     }
 
-    const job = await this.jobModel.findById(jobId);
-    if (!job) throw new NotFoundException('Job not found');
+    const txResult = await this.transactionService.run(async (session) => {
+      const job = await this.jobModel.findById(jobId).session(session ?? null);
+      if (!job) throw new NotFoundException('Job not found');
 
-    const prevAssignment = await this.assignmentModel.findOne({
-      jobId: job._id,
-      technicianId: new Types.ObjectId(dto.previousTechnicianId),
-      status: AssignmentStatus.ACTIVE,
-    });
-    if (!prevAssignment) {
-      throw new NotFoundException(
-        'Active assignment for the previous technician was not found',
+      const prevAssignment = await this.assignmentModel
+        .findOne({
+          jobId: job._id,
+          technicianId: new Types.ObjectId(dto.previousTechnicianId),
+          status: AssignmentStatus.ACTIVE,
+        })
+        .session(session ?? null);
+      if (!prevAssignment) {
+        throw new NotFoundException(
+          'Active assignment for the previous technician was not found',
+        );
+      }
+
+      const newTech = await this.technicianModel
+        .findById(dto.newTechnicianId)
+        .session(session ?? null)
+        .lean();
+      if (!newTech) {
+        throw new NotFoundException('Replacement technician not found');
+      }
+      if (
+        newTech.verificationStatus !== VerificationStatus.VERIFIED ||
+        !newTech.isActive
+      ) {
+        throw new BadRequestException(
+          'Replacement technician must be verified and active',
+        );
+      }
+
+      prevAssignment.status = AssignmentStatus.REASSIGNED;
+      prevAssignment.endedAt = new Date();
+      prevAssignment.reassignedBy = new Types.ObjectId(actorId);
+      prevAssignment.reassignmentReason = dto.reason.trim();
+      if (dto.workSummary) {
+        prevAssignment.workSummary = dto.workSummary.trim();
+      }
+      await prevAssignment.save({ session });
+
+      const [newAssignment] = await this.assignmentModel.create(
+        [
+          {
+            jobId: job._id,
+            siteId: job.siteId,
+            technicianId: newTech._id,
+            status: AssignmentStatus.ACTIVE,
+            assignedAt: new Date(),
+            assignedBy: new Types.ObjectId(actorId),
+            replacedAssignmentId: prevAssignment._id,
+          },
+        ],
+        { session },
       );
-    }
 
-    const newTech = await this.technicianModel
-      .findById(dto.newTechnicianId)
-      .lean();
-    if (!newTech) throw new NotFoundException('Replacement technician not found');
-    if (
-      newTech.verificationStatus !== VerificationStatus.VERIFIED ||
-      !newTech.isActive
-    ) {
-      throw new BadRequestException(
-        'Replacement technician must be verified and active',
+      job.activeTechnicianIds = job.activeTechnicianIds.filter(
+        (id) => id.toString() !== dto.previousTechnicianId,
       );
-    }
+      if (
+        !job.activeTechnicianIds.some(
+          (id) => id.toString() === newTech._id.toString(),
+        )
+      ) {
+        job.activeTechnicianIds.push(newTech._id);
+      }
+      await job.save({ session });
 
-    prevAssignment.status = AssignmentStatus.REASSIGNED;
-    prevAssignment.endedAt = new Date();
-    prevAssignment.reassignedBy = new Types.ObjectId(actorId);
-    prevAssignment.reassignmentReason = dto.reason.trim();
-    if (dto.workSummary) {
-      prevAssignment.workSummary = dto.workSummary.trim();
-    }
-    await prevAssignment.save();
+      await this.auditLogsService.log(
+        {
+          actorUserId: actorId,
+          actorRole,
+          action: 'JOB_TECHNICIAN_REASSIGNED',
+          entityType: 'Job',
+          entityId: job._id.toString(),
+          beforeState: {
+            previousTechnicianId: dto.previousTechnicianId,
+            previousAssignmentId: prevAssignment._id.toString(),
+          },
+          afterState: {
+            newTechnicianId: dto.newTechnicianId,
+            newAssignmentId: newAssignment._id.toString(),
+            reason: dto.reason,
+          },
+        },
+        session,
+      );
 
-    const newAssignment = await this.assignmentModel.create({
-      jobId: job._id,
-      siteId: job.siteId,
-      technicianId: newTech._id,
-      status: AssignmentStatus.ACTIVE,
-      assignedAt: new Date(),
-      assignedBy: new Types.ObjectId(actorId),
-      replacedAssignmentId: prevAssignment._id,
-    });
-
-    job.activeTechnicianIds = job.activeTechnicianIds.filter(
-      (id) => id.toString() !== dto.previousTechnicianId,
-    );
-    if (
-      !job.activeTechnicianIds.some(
-        (id) => id.toString() === newTech._id.toString(),
-      )
-    ) {
-      job.activeTechnicianIds.push(newTech._id);
-    }
-    await job.save();
-
-    await this.auditLogsService.log({
-      actorUserId: actorId,
-      actorRole,
-      action: 'JOB_TECHNICIAN_REASSIGNED',
-      entityType: 'Job',
-      entityId: job._id.toString(),
-      beforeState: {
-        previousTechnicianId: dto.previousTechnicianId,
-        previousAssignmentId: prevAssignment._id.toString(),
-      },
-      afterState: {
-        newTechnicianId: dto.newTechnicianId,
-        newAssignmentId: newAssignment._id.toString(),
-        reason: dto.reason,
-      },
+      return {
+        previousAssignment: prevAssignment,
+        newAssignment,
+        job,
+        newTechUserId: newTech.userId.toString(),
+      };
     });
 
     await this.notificationsService.notifyUser({
-      recipientUserId: newTech.userId.toString(),
+      recipientUserId: txResult.newTechUserId,
       type: NotificationType.JOB_ASSIGNED,
-      title: `Job Reassigned to You (${job.jobCode})`,
-      message: `You have been assigned to ${job.title}.`,
+      title: `Job Reassigned to You (${txResult.job.jobCode})`,
+      message: `You have been assigned to ${txResult.job.title}.`,
       entityType: 'Job',
-      entityId: job._id.toString(),
+      entityId: txResult.job._id.toString(),
     });
 
     return {
-      previousAssignment: prevAssignment,
-      newAssignment,
-      job,
+      previousAssignment: txResult.previousAssignment,
+      newAssignment: txResult.newAssignment,
+      job: txResult.job,
     };
   }
 
