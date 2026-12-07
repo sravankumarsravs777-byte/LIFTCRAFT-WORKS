@@ -43,6 +43,22 @@ export function SiteDetailsScreen({
           </>
         )}
 
+        <LcwButton
+          title="Navigate to Site (Maps)"
+          onPress={() => {
+            const url =
+              site.lat !== null && site.lng !== null
+                ? `geo:${site.lat},${site.lng}?q=${site.lat},${site.lng}(${encodeURIComponent(
+                    site.site_name,
+                  )})`
+                : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                    site.registered_address,
+                  )}`;
+            Linking.openURL(url).catch(() => {});
+          }}
+          variant="navy"
+        />
+
         <Text style={styles.label}>Site Progress</Text>
         <Text style={styles.val}>{site.progress_percent}%</Text>
 

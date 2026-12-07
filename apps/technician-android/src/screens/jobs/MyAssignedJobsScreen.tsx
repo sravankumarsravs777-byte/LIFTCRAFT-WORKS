@@ -13,6 +13,7 @@ import { syncEngine } from '../../sync/sync-engine';
 
 export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
   const [jobs, setJobs] = useState<CachedJobRow[]>([]);
+  const [filterTab, setFilterTab] = useState<'ACTIVE' | 'HISTORY' | 'ALL'>('ACTIVE');
   const [refreshing, setRefreshing] = useState(false);
 
   const loadJobs = useCallback(async () => {
@@ -29,10 +30,46 @@ export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
     };
   }, [loadJobs]);
 
+  const filteredJobs = jobs.filter((item) => {
+    if (filterTab === 'HISTORY') return item.status === 'COMPLETED';
+    if (filterTab === 'ACTIVE') return item.status !== 'COMPLETED';
+    return true;
+  });
+
   return (
     <View style={styles.container}>
+      <View style={styles.tabRow}>
+        {(
+          [
+            ['ACTIVE', 'Active'],
+            ['HISTORY', 'Work History'],
+            ['ALL', 'All'],
+          ] as const
+        ).map(([key, label]) => (
+          <TouchableOpacity
+            key={key}
+            onPress={() => setFilterTab(key)}
+            style={[
+              styles.tabBtn,
+              filterTab === key ? styles.tabBtnActive : styles.tabBtnInactive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.tabLabel,
+                filterTab === key
+                  ? styles.tabLabelActive
+                  : styles.tabLabelInactive,
+              ]}
+            >
+              {label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       <FlatList
-        data={jobs}
+        data={filteredJobs}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         refreshControl={
@@ -79,6 +116,27 @@ export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.LIGHT_BACKGROUND },
+  tabRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  tabBtnActive: { backgroundColor: colors.PRIMARY_NAVY },
+  tabBtnInactive: {
+    backgroundColor: colors.WHITE,
+    borderWidth: 1,
+    borderColor: colors.BORDER_SUBTLE,
+  },
+  tabLabel: { fontSize: 12, fontWeight: '700' },
+  tabLabelActive: { color: colors.WHITE },
+  tabLabelInactive: { color: colors.PRIMARY_NAVY },
   list: { padding: 16 },
   rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   code: { fontSize: 12, fontWeight: '800', color: colors.SECONDARY_BLUE },

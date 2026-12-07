@@ -12,13 +12,28 @@ import {
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { CounterService } from '../database/counter.service';
-import { Customer, CustomerDocument } from './customer.schema';
+import { Invoice, InvoiceDocument } from '../finance/schemas/invoice.schema';
+import { Payment, PaymentDocument } from '../finance/schemas/payment.schema';
+import { Job, JobDocument } from '../jobs/job.schema';
+import { Project, ProjectDocument } from '../projects/project.schema';
+import { Quotation, QuotationDocument } from '../quotations/quotation.schema';
+import { Customer, CustomerDocument, CustomerLocation } from './customer.schema';
 
 @Injectable()
 export class CustomersService {
   constructor(
     @InjectModel(Customer.name)
     private readonly customerModel: Model<CustomerDocument>,
+    @InjectModel(Project.name)
+    private readonly projectModel: Model<ProjectDocument>,
+    @InjectModel(Quotation.name)
+    private readonly quotationModel: Model<QuotationDocument>,
+    @InjectModel(Invoice.name)
+    private readonly invoiceModel: Model<InvoiceDocument>,
+    @InjectModel(Payment.name)
+    private readonly paymentModel: Model<PaymentDocument>,
+    @InjectModel(Job.name)
+    private readonly jobModel: Model<JobDocument>,
     private readonly counterService: CounterService,
     private readonly auditLogsService: AuditLogsService,
   ) {}
@@ -31,6 +46,7 @@ export class CustomersService {
       alternateMobile?: string;
       email?: string;
       billingAddress?: string;
+      locations?: CustomerLocation[];
       gstNumber?: string;
     },
     actorId: string,
@@ -55,6 +71,7 @@ export class CustomersService {
       alternateMobile: dto.alternateMobile?.trim(),
       email: dto.email?.trim() ? dto.email.trim().toLowerCase() : undefined,
       billingAddress: dto.billingAddress?.trim(),
+      locations: dto.locations || [],
       gstNumber: dto.gstNumber?.trim(),
       createdBy: new Types.ObjectId(actorId),
     });
@@ -109,6 +126,49 @@ export class CustomersService {
     return customer;
   }
 
+  async getHistory(id: string) {
+    const customer = await this.findById(id);
+    const customerObjId = new Types.ObjectId(id);
+
+    const [projects, quotations, invoices, payments] = await Promise.all([
+      this.projectModel
+        .find({ customerId: customerObjId })
+        .sort({ createdAt: -1 })
+        .lean(),
+      this.quotationModel
+        .find({ customerId: customerObjId })
+        .sort({ createdAt: -1 })
+        .lean(),
+      this.invoiceModel
+        .find({ customerId: customerObjId })
+        .sort({ issueDate: -1 })
+        .lean(),
+      this.paymentModel
+        .find({ customerId: customerObjId })
+        .sort({ paidAt: -1 })
+        .lean(),
+    ]);
+
+    const projectIds = projects.map((p) => p._id);
+    const serviceJobs =
+      projectIds.length > 0
+        ? await this.jobModel
+            .find({ projectId: { $in: projectIds } })
+            .populate('siteId', 'siteCode siteName')
+            .sort({ createdAt: -1 })
+            .lean()
+        : [];
+
+    return {
+      customer,
+      projects,
+      quotations,
+      invoices,
+      payments,
+      serviceJobs,
+    };
+  }
+
   async update(
     id: string,
     dto: Partial<{
@@ -117,6 +177,7 @@ export class CustomersService {
       alternateMobile: string;
       email: string;
       billingAddress: string;
+      locations: CustomerLocation[];
       gstNumber: string;
     }>,
     actorId: string,

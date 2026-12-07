@@ -8,7 +8,16 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsEmail,
+  IsOptional,
+  IsString,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -16,6 +25,28 @@ import {
 } from '../common/decorators/auth.decorators';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
 import { CustomersService } from './customers.service';
+
+class CustomerLocationDto {
+  @IsString()
+  @MinLength(2)
+  label: string;
+
+  @IsString()
+  @MinLength(3)
+  address: string;
+
+  @IsOptional()
+  @IsString()
+  contactName?: string;
+
+  @IsOptional()
+  @IsString()
+  contactMobile?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isPrimary?: boolean;
+}
 
 class CreateCustomerDto {
   @IsString()
@@ -40,6 +71,12 @@ class CreateCustomerDto {
   @IsOptional()
   @IsString()
   billingAddress?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CustomerLocationDto)
+  locations?: CustomerLocationDto[];
 
   @IsOptional()
   @IsString()
@@ -68,6 +105,12 @@ class UpdateCustomerDto {
   billingAddress?: string;
 
   @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CustomerLocationDto)
+  locations?: CustomerLocationDto[];
+
+  @IsOptional()
   @IsString()
   gstNumber?: string;
 }
@@ -88,6 +131,12 @@ export class CustomersController {
   @RequirePermissions('customers.read')
   findOne(@Param('id') id: string) {
     return this.customersService.findById(id);
+  }
+
+  @Get(':id/history')
+  @RequirePermissions('customers.read')
+  getHistory(@Param('id') id: string) {
+    return this.customersService.getHistory(id);
   }
 
   @Post()

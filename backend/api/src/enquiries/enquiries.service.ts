@@ -12,6 +12,8 @@ import {
   normalizeIndianMobile,
   NotificationType,
   ServiceCategory,
+  UserStatus,
+  UserType,
 } from '@lcw/shared';
 import * as crypto from 'crypto';
 import { FilterQuery, Model, Types } from 'mongoose';
@@ -19,6 +21,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Customer, CustomerDocument } from '../customers/customer.schema';
 import { CounterService } from '../database/counter.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { User, UserDocument } from '../users/schemas/user.schema';
 import { Enquiry, EnquiryDocument } from './enquiry.schema';
 
 @Injectable()
@@ -28,6 +31,8 @@ export class EnquiriesService {
     private readonly enquiryModel: Model<EnquiryDocument>,
     @InjectModel(Customer.name)
     private readonly customerModel: Model<CustomerDocument>,
+    @InjectModel(User.name)
+    private readonly userModel: Model<UserDocument>,
     private readonly counterService: CounterService,
     private readonly notificationsService: NotificationsService,
     private readonly auditLogsService: AuditLogsService,
@@ -105,6 +110,7 @@ export class EnquiriesService {
       serviceCategory: ServiceCategory;
       location: string;
       projectDescription: string;
+      source?: EnquirySource;
     },
     actorId: string,
     actorRole: string,
@@ -115,6 +121,16 @@ export class EnquiriesService {
       throw new BadRequestException('Invalid email');
     }
 
+    const allowedManualSources = [
+      EnquirySource.MANUAL_CRM,
+      EnquirySource.PHONE,
+      EnquirySource.WHATSAPP,
+    ];
+    const source =
+      dto.source && allowedManualSources.includes(dto.source)
+        ? dto.source
+        : EnquirySource.MANUAL_CRM;
+
     const enquiryCode = await this.counterService.nextCode(
       'ENQ',
       LCW_ID_PREFIXES.ENQUIRY,
@@ -122,7 +138,7 @@ export class EnquiriesService {
 
     const created = await this.enquiryModel.create({
       enquiryCode,
-      source: EnquirySource.MANUAL_CRM,
+      source,
       customerName: dto.customerName.trim(),
       mobile,
       email: dto.email?.trim() ? dto.email.trim().toLowerCase() : undefined,
@@ -139,7 +155,7 @@ export class EnquiriesService {
       action: 'MANUAL_ENQUIRY_CREATED',
       entityType: 'Enquiry',
       entityId: created._id.toString(),
-      afterState: { enquiryCode },
+      afterState: { enquiryCode, source },
     });
 
     return created;
@@ -150,6 +166,8 @@ export class EnquiriesService {
     limit?: number;
     leadStatus?: LeadStatus;
     source?: EnquirySource;
+    assignedTo?: string;
+    followUpDue?: boolean;
     search?: string;
   }) {
     const page = Math.max(1, Number(query.page || 1));
@@ -157,6 +175,15 @@ export class EnquiriesService {
     const filter: FilterQuery<EnquiryDocument> = {};
     if (query.leadStatus) filter.leadStatus = query.leadStatus;
     if (query.source) filter.source = query.source;
+    if (query.assignedTo && Types.ObjectId.isValid(query.assignedTo)) {
+      filter.assignedTo = new Types.ObjectId(query.assignedTo);
+    }
+    if (query.followUpDue) {
+      filter['followUps.nextFollowUpAt'] = { $lte: new Date() };
+      if (!query.leadStatus) {
+        filter.leadStatus = { $nin: [LeadStatus.CONVERTED, LeadStatus.LOST] };
+      }
+    }
     if (query.search) {
       filter.$or = [
         { enquiryCode: { $regex: query.search, $options: 'i' } },
@@ -169,6 +196,7 @@ export class EnquiriesService {
     const [items, total] = await Promise.all([
       this.enquiryModel
         .find(filter)
+        .populate('assignedTo', 'fullName department')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -180,6 +208,63 @@ export class EnquiriesService {
       items,
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
     };
+  }
+
+  async assignEnquiry(
+    id: string,
+    assigneeUserId: string,
+    actorId: string,
+    actorRole: string,
+  ) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException('Enquiry not found');
+    }
+    if (!Types.ObjectId.isValid(assigneeUserId)) {
+      throw new BadRequestException('Invalid assignee user ID');
+    }
+
+    const [enq, assignee] = await Promise.all([
+      this.enquiryModel.findById(id),
+      this.userModel.findById(assigneeUserId).select('fullName userType status').lean(),
+    ]);
+    if (!enq) throw new NotFoundException('Enquiry not found');
+    if (
+      !assignee ||
+      assignee.userType !== UserType.CRM_STAFF ||
+      assignee.status !== UserStatus.ACTIVE
+    ) {
+      throw new BadRequestException(
+        'Enquiry assignee must be an active CRM staff member',
+      );
+    }
+
+    const prevAssignee = enq.assignedTo?.toString();
+    enq.assignedTo = new Types.ObjectId(assigneeUserId);
+    await enq.save();
+
+    await this.auditLogsService.log({
+      actorUserId: actorId,
+      actorRole,
+      action: 'ENQUIRY_ASSIGNED',
+      entityType: 'Enquiry',
+      entityId: enq._id.toString(),
+      beforeState: { assignedTo: prevAssignee },
+      afterState: { assignedTo: assigneeUserId, assigneeName: assignee.fullName },
+    });
+
+    await this.notificationsService.notifyUser({
+      recipientUserId: assigneeUserId,
+      type: NotificationType.NEW_ENQUIRY,
+      title: `Lead Assigned (${enq.enquiryCode})`,
+      message: `${enq.customerName} (${enq.serviceCategory}) was assigned to you.`,
+      entityType: 'Enquiry',
+      entityId: enq._id.toString(),
+    });
+
+    return this.enquiryModel
+      .findById(enq._id)
+      .populate('assignedTo', 'fullName department')
+      .lean();
   }
 
   async updateStatus(

@@ -16,6 +16,8 @@ import {
   IsDateString,
   IsEmail,
   IsEnum,
+  IsIn,
+  IsMongoId,
   IsOptional,
   IsString,
   MaxLength,
@@ -66,6 +68,17 @@ class SubmitPublicEnquiryDto {
   websiteHoneypot?: string;
 }
 
+class CreateManualEnquiryDto extends SubmitPublicEnquiryDto {
+  @IsOptional()
+  @IsIn([EnquirySource.MANUAL_CRM, EnquirySource.PHONE, EnquirySource.WHATSAPP])
+  source?: EnquirySource;
+}
+
+class AssignEnquiryDto {
+  @IsMongoId()
+  assignedTo: string;
+}
+
 class UpdateLeadStatusDto {
   @IsEnum(LeadStatus)
   leadStatus: LeadStatus;
@@ -101,6 +114,8 @@ export class EnquiriesController {
     @Query('limit') limit?: string,
     @Query('leadStatus') leadStatus?: LeadStatus,
     @Query('source') source?: EnquirySource,
+    @Query('assignedTo') assignedTo?: string,
+    @Query('followUpDue') followUpDue?: string,
     @Query('search') search?: string,
   ) {
     return this.enquiriesService.findAll({
@@ -108,6 +123,8 @@ export class EnquiriesController {
       limit: limit ? Number(limit) : 20,
       leadStatus,
       source,
+      assignedTo,
+      followUpDue: followUpDue === 'true',
       search,
     });
   }
@@ -116,11 +133,27 @@ export class EnquiriesController {
   @Post('enquiries')
   @RequirePermissions('enquiries.write')
   createManual(
-    @Body() dto: SubmitPublicEnquiryDto,
+    @Body() dto: CreateManualEnquiryDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.enquiriesService.createManualEnquiry(
       dto,
+      user.userId,
+      user.role,
+    );
+  }
+
+  @ApiBearerAuth()
+  @Patch('enquiries/:id/assign')
+  @RequirePermissions('enquiries.write')
+  assign(
+    @Param('id') id: string,
+    @Body() dto: AssignEnquiryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.enquiriesService.assignEnquiry(
+      id,
+      dto.assignedTo,
       user.userId,
       user.role,
     );

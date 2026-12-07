@@ -45,6 +45,24 @@ class CreateMaterialDto {
   reorderLevel?: number;
 }
 
+class RestockMaterialDto {
+  @IsNumber()
+  @Min(0.01)
+  quantity: number;
+
+  @IsOptional()
+  @IsString()
+  vendorName?: string;
+
+  @IsOptional()
+  @IsString()
+  invoiceReference?: string;
+
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+}
+
 class CreateMaterialRequestDto {
   @IsOptional()
   @IsString()
@@ -125,6 +143,12 @@ export class MaterialsController {
     return this.materialsService.listMaterials(search);
   }
 
+  @Get('materials/low-stock')
+  @RequirePermissions('materials.read')
+  listLowStock() {
+    return this.materialsService.listLowStock();
+  }
+
   @Post('materials')
   @RequirePermissions('materials.approve')
   createMaterial(
@@ -132,6 +156,21 @@ export class MaterialsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.materialsService.createMaterial(dto, user.userId, user.role);
+  }
+
+  @Post('materials/:id/restock')
+  @RequirePermissions('materials.approve')
+  restockMaterial(
+    @Param('id') id: string,
+    @Body() dto: RestockMaterialDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.materialsService.restockMaterial(
+      id,
+      dto,
+      user.userId,
+      user.role,
+    );
   }
 
   @Get('material-requests')

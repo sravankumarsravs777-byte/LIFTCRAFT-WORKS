@@ -42,6 +42,9 @@ export class User {
   @Prop({ type: String, required: true, trim: true })
   fullName: string;
 
+  @Prop({ type: String, trim: true, unique: true, sparse: true })
+  employeeCode?: string;
+
   @Prop({
     type: String,
     enum: Object.values(UserStatus),
@@ -60,6 +63,18 @@ export class User {
 
   @Prop({ type: Date, select: false })
   resetTokenExpiresAt?: Date;
+
+  @Prop({ type: Boolean, default: false })
+  mfaEnabled: boolean;
+
+  @Prop({ type: String, select: false })
+  mfaSecretEncrypted?: string;
+
+  @Prop({ type: String, select: false })
+  mfaPendingSecretEncrypted?: string;
+
+  @Prop({ type: [String], default: [], select: false })
+  mfaRecoveryCodeHashes: string[];
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

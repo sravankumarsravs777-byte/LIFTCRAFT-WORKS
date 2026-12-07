@@ -37,8 +37,52 @@ Before starting `backend/api`, `apps/website`, or `apps/crm`, set unique strong 
 - `MONGODB_URI` (Atlas SRV URI with replica set)
 - `JWT_ACCESS_SECRET` & `JWT_REFRESH_SECRET` (64+ random bytes each)
 - `KYC_ENCRYPTION_KEY` (32-byte / 64-hex-char secret — **back up securely in a password manager; losing it prevents decrypting stored KYC docs**)
-- `CORS_ORIGINS=https://liftcraftworks.com,https://crm.liftcraftworks.com`
-- `INITIAL_SUPER_ADMIN_*` (remove after initial Super Admin account is seeded and verified)
+- `CORS_ORIGINS` must include the deployed CRM origin (for Railway, `https://lcwcrm-production.up.railway.app`) while preserving any other required origins. The API also adds this exact production CRM origin to its allowlist; it does not enable wildcard CORS.
+- On the CRM Railway service, set `NEXT_PUBLIC_API_BASE_URL=https://lcwapi-production.up.railway.app/api/v1` before building. The production client falls back to this API URL if the variable is absent; local development continues to default to localhost.
+- For one-time initial account creation only when the database has no Super Admin, configure all four variables on the API service: `INITIAL_SUPER_ADMIN_NAME`, `INITIAL_SUPER_ADMIN_MOBILE`, `INITIAL_SUPER_ADMIN_EMAIL`, and `INITIAL_SUPER_ADMIN_PASSWORD`. Mobile must be a valid Indian mobile number, email must be valid, and password must contain at least 8 characters (the value is not trimmed). If a Super Admin already exists, remove all four bootstrap variables from the API service; bootstrap stays disabled and does not change existing users. Never set only a subset or leave empty-valued placeholders in the API service.
+- Railway injects `PORT`; do not set a fixed production port. The API defaults to `4000` only for local development and serves the `/api/v1` prefix by default.
+
+### Railway workspace deployment commands
+
+For the API service, use the repository root as the Railway **Root Directory** (not `backend/api`), allowing pnpm to resolve the workspace and shared package:
+
+| Railway setting | Value |
+| --- | --- |
+| Install Command (if configured manually) | `pnpm install --frozen-lockfile` |
+| Build Command | `pnpm run build:shared && pnpm run build:api` |
+| Start Command | `pnpm --filter @lcw/api run start` |
+
+Set `NODE_ENV=production`, `MONGODB_URI`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `KYC_ENCRYPTION_KEY` on the **API service** in the correct Railway environment. Verify every value is non-empty in the deployed service environment, then redeploy. If no first-admin bootstrap is required, unset all four `INITIAL_SUPER_ADMIN_*` variables there. A successful image build alone does not establish that the API started; verify `/api/v1/health`, `/api/v1/health/live`, and `/api/v1/health/ready` after deployment.
+
+For the CRM service, set `NEXT_PUBLIC_API_BASE_URL=https://lcwapi-production.up.railway.app/api/v1` on the **CRM service before its build**, then rebuild and deploy that service. The variable is embedded at build time by Next.js.
+
+### Super Admin credential recovery
+
+An authenticated active CRM Super Admin can recover an existing Super Admin account through `POST /api/v1/auth/super-admin/credentials/recover` using a bearer access token:
+
+```json
+{
+  "userId": "<existing Super Admin user ID>",
+  "newPassword": "<new secret>"
+}
+```
+
+The endpoint accepts only an existing `CRM_STAFF` user with the `SUPER_ADMIN` role, bcrypt-hashes the new password, revokes that account's refresh tokens and outstanding password-reset tokens, and writes a `SUPER_ADMIN_CREDENTIALS_RECOVERED` audit event. It does not expose a stored password or alter the target's identity, role, or status. Access JWTs already issued remain valid until their short expiry. Send the request only over HTTPS, and do not put the new password in tickets, chat, shell history, or request logs.
+
+This action is not public and cannot be invoked by an employee or technician. If no authorized Super Admin session is available, do not use bootstrap to replace the account and do not enable an unauthenticated reset path. Obtain project-owner approval, verify the operator's identity, and have an authorized database operator make a reviewed, auditable password-hash-only update to the existing Super Admin record, revoke its refresh/reset tokens, and record the recovery in the audit log. Preserve the existing user ID, role, and all unrelated records. This application does not implement production OTP/email delivery or a self-service break-glass tool.
+
+### Change an existing Super Admin mobile number
+
+An active Super Admin can update their own mobile number through `POST /api/v1/auth/super-admin/mobile` with a bearer access token and a reauthentication password:
+
+```json
+{
+  "currentPassword": "<current secret>",
+  "newMobile": "<new Indian mobile number>"
+}
+```
+
+The API normalizes the number using the shared Indian-mobile validator, checks for another user with that normalized number, and relies on the users collection's unique mobile index to reject concurrent conflicts. A conflict returns `409` without modifying the Super Admin. A successful update changes only the authenticated user's mobile and adds a `SUPER_ADMIN_MOBILE_UPDATED` audit event without recording the phone number. Verify the persisted number and test login by the new mobile before treating the operation as complete; the previous number should no longer match that account.
 
 ---
 

@@ -22,6 +22,19 @@ export class Assignment {
   })
   status: AssignmentStatus;
 
+  @Prop({
+    type: String,
+    enum: ['PENDING', 'ACCEPTED', 'REJECTED'],
+    default: 'PENDING',
+  })
+  responseStatus: 'PENDING' | 'ACCEPTED' | 'REJECTED';
+
+  @Prop({ type: Date })
+  respondedAt?: Date;
+
+  @Prop({ type: String, trim: true })
+  rejectionReason?: string;
+
   @Prop({ type: Date, required: true, default: () => new Date() })
   assignedAt: Date;
 

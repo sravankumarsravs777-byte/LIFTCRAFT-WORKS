@@ -13,7 +13,7 @@ import {
   apiFetch,
   clearStoredSession,
   CrmUserProfile,
-  getApiBaseUrl,
+  fetchApi,
   getStoredTokens,
   saveStoredSession,
 } from '../modules/api-client';
@@ -69,16 +69,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (identifier: string, password: string) => {
-      const res = await fetch(`${getApiBaseUrl()}/auth/crm/login`, {
+      const res = await fetchApi('/auth/crm/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, password }),
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        const msg = Array.isArray(json.message)
-          ? json.message.join(', ')
-          : json.message || 'Login failed';
+      const json = await res.json().catch(() => null);
+      if (res.status >= 500) {
+        throw new Error(
+          'The LCW authentication service is temporarily unavailable. Please try again later.',
+        );
+      }
+      if (!res.ok || !json?.success) {
+        const responseMessage = json?.message;
+        const msg = Array.isArray(responseMessage)
+          ? responseMessage.join(', ')
+          : responseMessage ||
+            'Unable to sign in. Check your details and try again.';
         throw new Error(msg);
       }
 

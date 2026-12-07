@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { BusinessDivision, JobPriority, JobStatus } from '@lcw/shared';
+import { BusinessDivision, JobPriority, JobStatus, JobType } from '@lcw/shared';
 import { HydratedDocument, Types } from 'mongoose';
 
 export type JobDocument = HydratedDocument<Job>;
@@ -49,6 +49,16 @@ export class Job {
 
   @Prop({
     type: String,
+    enum: Object.values(JobType),
+    default: JobType.INSTALLATION,
+  })
+  jobType: JobType;
+
+  @Prop({ type: Types.ObjectId, ref: 'AmcContract' })
+  amcContractId?: Types.ObjectId;
+
+  @Prop({
+    type: String,
     enum: Object.values(JobStatus),
     default: JobStatus.OPEN,
   })
@@ -62,6 +72,21 @@ export class Job {
 
   @Prop({ type: [{ type: Types.ObjectId, ref: 'Technician' }], default: [] })
   activeTechnicianIds: Types.ObjectId[];
+
+  @Prop({ type: String, trim: true })
+  serviceReportCode?: string;
+
+  @Prop({ type: Date })
+  serviceReportIssuedAt?: Date;
+
+  @Prop({ type: String, trim: true })
+  serviceReportFindings?: string;
+
+  @Prop({ type: Object })
+  serviceReportSnapshot?: Record<string, unknown>;
+
+  @Prop({ type: String })
+  serviceReportPdfKey?: string;
 
   @Prop({ type: Types.ObjectId, ref: 'User' })
   createdBy?: Types.ObjectId;

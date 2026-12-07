@@ -8,11 +8,19 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { UserRole, UserStatus } from '@lcw/shared';
+import {
+  AttendanceStatus,
+  LeaveStatus,
+  UserRole,
+  UserStatus,
+} from '@lcw/shared';
 import {
   IsArray,
+  IsDateString,
   IsEmail,
   IsEnum,
+  IsIn,
+  IsMongoId,
   IsOptional,
   IsString,
   MinLength,
@@ -41,8 +49,17 @@ class CreateEmployeeDto {
   @MinLength(8)
   password: string;
 
-  @IsEnum([UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.EMPLOYEE])
-  roleName: UserRole.SUPER_ADMIN | UserRole.ADMIN | UserRole.EMPLOYEE;
+  @IsEnum([
+    UserRole.SUPER_ADMIN,
+    UserRole.ADMIN,
+    UserRole.MANAGER,
+    UserRole.EMPLOYEE,
+  ])
+  roleName:
+    | UserRole.SUPER_ADMIN
+    | UserRole.ADMIN
+    | UserRole.MANAGER
+    | UserRole.EMPLOYEE;
 
   @IsString()
   department: string;
@@ -55,8 +72,17 @@ class CreateEmployeeDto {
 
 class UpdateEmployeeDto {
   @IsOptional()
-  @IsEnum([UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.EMPLOYEE])
-  roleName?: UserRole.SUPER_ADMIN | UserRole.ADMIN | UserRole.EMPLOYEE;
+  @IsEnum([
+    UserRole.SUPER_ADMIN,
+    UserRole.ADMIN,
+    UserRole.MANAGER,
+    UserRole.EMPLOYEE,
+  ])
+  roleName?:
+    | UserRole.SUPER_ADMIN
+    | UserRole.ADMIN
+    | UserRole.MANAGER
+    | UserRole.EMPLOYEE;
 
   @IsOptional()
   @IsString()
@@ -70,6 +96,42 @@ class UpdateEmployeeDto {
   @IsArray()
   @IsString({ each: true })
   extraPermissions?: string[];
+}
+
+class MarkAttendanceDto {
+  @IsMongoId()
+  userId: string;
+
+  @IsString()
+  date: string;
+
+  @IsEnum(AttendanceStatus)
+  status: AttendanceStatus;
+
+  @IsOptional()
+  @IsString()
+  checkInNote?: string;
+}
+
+class RequestLeaveDto {
+  @IsDateString()
+  startDate: string;
+
+  @IsDateString()
+  endDate: string;
+
+  @IsString()
+  @MinLength(3)
+  reason: string;
+}
+
+class DecideLeaveDto {
+  @IsIn([LeaveStatus.APPROVED, LeaveStatus.REJECTED])
+  status: LeaveStatus.APPROVED | LeaveStatus.REJECTED;
+
+  @IsOptional()
+  @IsString()
+  reviewNote?: string;
 }
 
 @ApiTags('Employees & RBAC')
@@ -94,6 +156,48 @@ export class EmployeesController {
   @RequirePermissions('employees.read')
   listEmployees(@Query() query: PaginationQueryDto) {
     return this.usersService.listEmployees(query);
+  }
+
+  @Get('employees/attendance')
+  @RequirePermissions('employees.read')
+  listAttendance(
+    @Query('date') date?: string,
+    @Query('userId') userId?: string,
+  ) {
+    return this.usersService.listAttendance({ date, userId });
+  }
+
+  @Post('employees/attendance')
+  @RequirePermissions('employees.write')
+  markAttendance(
+    @Body() dto: MarkAttendanceDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.markAttendance(dto, user.userId, user.role);
+  }
+
+  @Get('employees/leaves')
+  @RequirePermissions('employees.read')
+  listLeaves(@Query('status') status?: LeaveStatus) {
+    return this.usersService.listLeaves(status);
+  }
+
+  @Post('employees/leaves')
+  requestLeave(
+    @Body() dto: RequestLeaveDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.requestLeave(dto, user.userId);
+  }
+
+  @Patch('employees/leaves/:id/decision')
+  @RequirePermissions('employees.write')
+  decideLeave(
+    @Param('id') id: string,
+    @Body() dto: DecideLeaveDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.decideLeave(id, dto, user.userId, user.role);
   }
 
   @Post('employees')

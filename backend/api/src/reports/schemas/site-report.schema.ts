@@ -57,6 +57,18 @@ export class SiteReport {
   @Prop({ type: [String], default: [] })
   photoKeys: string[];
 
+  @Prop({ type: String, trim: true })
+  customerSignOffName?: string;
+
+  @Prop({ type: String, trim: true })
+  customerSignOffMobile?: string;
+
+  @Prop({ type: String, trim: true })
+  customerSignatureNote?: string;
+
+  @Prop({ type: Date })
+  customerSignedAt?: Date;
+
   @Prop({ type: Date, required: true })
   submittedAt: Date;
 }

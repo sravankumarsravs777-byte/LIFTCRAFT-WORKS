@@ -162,14 +162,14 @@ gradle.taskGraph.whenReady { taskGraph ->
             !releaseSigning.storePassword ||
             !releaseSigning.keyAlias ||
             !releaseSigning.keyPassword) {
-            throw new GradleException(
+            throw new IllegalStateException(
                 'Release signing is not configured. Provide LCW_UPLOAD_STORE_FILE, ' +
                 'LCW_UPLOAD_STORE_PASSWORD, LCW_UPLOAD_KEY_ALIAS, and LCW_UPLOAD_KEY_PASSWORD ' +
                 'via environment variables or an untracked apps/technician-android/android/keystore.properties file.'
             )
         }
         if (!store.exists()) {
-            throw new GradleException("Configured release keystore file does not exist: ${store.absolutePath}")
+            throw new IllegalStateException("Configured release keystore file does not exist: ${store.absolutePath}")
         }
     }
 }

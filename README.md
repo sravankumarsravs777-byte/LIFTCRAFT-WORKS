@@ -24,6 +24,9 @@ LIFTCRAFT-WORKS/
 
 ```bash
 pnpm install
+pnpm run start:dev    # Starts the NestJS API in watch mode
+pnpm run dev:website  # Starts the public website
+pnpm run dev:crm      # Starts the CRM
 pnpm run build        # Builds @lcw/shared, @lcw/api, @lcw/website, @lcw/crm
 pnpm run typecheck    # Runs TypeScript checks across all 5 workspaces
 pnpm run test         # Runs Jest suites across shared, backend, and Android app

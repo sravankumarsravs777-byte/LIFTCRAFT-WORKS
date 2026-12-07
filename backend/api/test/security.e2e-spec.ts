@@ -40,6 +40,9 @@ describe('LIFTCRAFT WORKS Security & RBAC Regression (e2e)', () => {
     process.env.INITIAL_SUPER_ADMIN_MOBILE = SUPER_ADMIN_MOBILE;
     process.env.INITIAL_SUPER_ADMIN_PASSWORD = SUPER_ADMIN_PASS;
 
+    process.env.INITIAL_SUPER_ADMIN_NAME = 'Security Super Admin';
+    process.env.INITIAL_SUPER_ADMIN_EMAIL = 'security-admin@liftcraftworks.test';
+
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();

@@ -1,12 +1,18 @@
 import {
+  amountInWordsInr,
+  EnquirySource,
   formatLcwCode,
+  formatMonthlyLcwCode,
   IdentityDocumentType,
   identityDocUsuallyHasAddress,
+  isValidIfsc,
   isValidOptionalEmail,
+  isValidUpiId,
   LCW_BRAND,
   LCW_ID_PREFIXES,
   maskDocumentNumber,
   normalizeIndianMobile,
+  UserRole,
 } from '../src';
 
 describe('@lcw/shared constants & validation', () => {
@@ -20,6 +26,17 @@ describe('@lcw/shared constants & validation', () => {
   it('formats business reference IDs accurately', () => {
     expect(formatLcwCode(LCW_ID_PREFIXES.CUSTOMER, 1)).toBe('LCW-CUS-0001');
     expect(formatLcwCode(LCW_ID_PREFIXES.TECHNICIAN, 42)).toBe('LCW-TECH-0042');
+    expect(formatLcwCode(LCW_ID_PREFIXES.QUOTATION, 7)).toBe('LCW-QUO-0007');
+    expect(formatLcwCode(LCW_ID_PREFIXES.INVOICE, 12)).toBe('LCW-INV-0012');
+    expect(
+      formatMonthlyLcwCode('QUO', 1, new Date('2026-12-07T06:00:00+05:30')),
+    ).toBe('LCW-QUO-DEC-2026-0001');
+    expect(
+      formatMonthlyLcwCode('RCP', 15, new Date('2026-11-30T19:00:00Z')),
+    ).toBe('LCW-RCP-DEC-2026-0015');
+    expect(UserRole.MANAGER).toBe('MANAGER');
+    expect(EnquirySource.WHATSAPP).toBe('WHATSAPP');
+    expect(EnquirySource.PHONE).toBe('PHONE');
     expect(() => formatLcwCode(LCW_ID_PREFIXES.JOB, 0)).toThrow();
   });
 
@@ -37,5 +54,13 @@ describe('@lcw/shared constants & validation', () => {
     expect(maskDocumentNumber('1234 5678 9012')).toBe('XXXXXXXX9012');
     expect(identityDocUsuallyHasAddress(IdentityDocumentType.PAN)).toBe(false);
     expect(identityDocUsuallyHasAddress(IdentityDocumentType.PASSPORT)).toBe(true);
+    expect(amountInWordsInr(548700)).toBe('Rupees Five Lakh Forty Eight Thousand Seven Hundred Only.');
+    expect(amountInWordsInr(10500000.5)).toBe(
+      'Rupees One Crore Five Lakh and Fifty Paise Only.',
+    );
+    expect(isValidUpiId('liftcraft@hdfcbank')).toBe(true);
+    expect(isValidUpiId('invalid-upi')).toBe(false);
+    expect(isValidIfsc('HDFC0001234')).toBe(true);
+    expect(isValidIfsc('INVALID123')).toBe(false);
   });
 });

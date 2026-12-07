@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   colors,
   LcwBadge,
@@ -11,6 +11,7 @@ import {
   CachedSiteRow,
   offlineDb,
 } from '../../database/sqlite';
+import { generateOperationId, syncEngine } from '../../sync/sync-engine';
 
 export function JobDetailsScreen({
   route,
@@ -59,6 +60,58 @@ export function JobDetailsScreen({
           </Text>
         )}
       </LcwCard>
+
+      {(job.status === 'ASSIGNED' || job.status === 'OPEN') && (
+        <View style={styles.responseRow}>
+          <View style={styles.responseCol}>
+            <LcwButton
+              title="Accept Job"
+              onPress={async () => {
+                await offlineDb.enqueueOperation({
+                  operationId: generateOperationId('resp'),
+                  entityType: 'JOB_RESPONSE',
+                  payload: { jobId: job.id, decision: 'ACCEPT' },
+                });
+                await syncEngine.syncNow().catch(() => {});
+                setJob({ ...job, status: 'IN_PROGRESS' });
+              }}
+              variant="blue"
+            />
+          </View>
+          <View style={styles.responseCol}>
+            <LcwButton
+              title="Decline Job"
+              onPress={() =>
+                Alert.alert(
+                  'Decline Job Assignment',
+                  'Decline this job assignment and notify CRM dispatch?',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Decline',
+                      style: 'destructive',
+                      onPress: async () => {
+                        await offlineDb.enqueueOperation({
+                          operationId: generateOperationId('resp'),
+                          entityType: 'JOB_RESPONSE',
+                          payload: {
+                            jobId: job.id,
+                            decision: 'REJECT',
+                            reason: 'Declined from technician mobile app',
+                          },
+                        });
+                        await syncEngine.syncNow().catch(() => {});
+                        navigation.goBack();
+                      },
+                    },
+                  ],
+                )
+              }
+              variant="outline"
+            />
+          </View>
+        </View>
+      )}
 
       {site && (
         <LcwButton
@@ -135,4 +188,6 @@ const styles = StyleSheet.create({
   },
   desc: { fontSize: 13, color: colors.TEXT_BODY, marginTop: 10, lineHeight: 19 },
   siteInfo: { fontSize: 13, fontWeight: '700', color: colors.PRIMARY_NAVY, marginTop: 10 },
+  responseRow: { flexDirection: 'row', gap: 10 },
+  responseCol: { flex: 1 },
 });

@@ -242,6 +242,7 @@ export const SERVICE_PAGES: ServiceDetail[] = [
     highlights: [
       'Main LT distribution panels, sub-DBs, and AMF/DG changeover panels',
       'Dedicated 3-phase elevator power risers, isolators, and surge arrestors',
+      'Panel maintenance, fault troubleshooting, and Electrical AMC contracts',
       'Chemical & copper plate earthing with earth-resistance verification',
       'Load balancing, wiring upgrades, and electrical safety inspections',
     ],

@@ -25,6 +25,7 @@ export interface ApiErrorResponse {
 export interface SyncOperationInput {
   operationId: string;
   entityType:
+    | 'JOB_RESPONSE'
     | 'GPS_CHECKIN'
     | 'GPS_CHECKOUT'
     | 'GPS_FAILURE'

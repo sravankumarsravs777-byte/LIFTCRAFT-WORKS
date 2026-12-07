@@ -5,6 +5,7 @@ import { BusinessDivision, JobPriority, JobStatus } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
+import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../hooks/useAuth';
 import { apiFetch } from '../../modules/api-client';
@@ -25,6 +26,7 @@ interface JobRecord {
   division: BusinessDivision;
   priority: JobPriority;
   status: JobStatus;
+  serviceReportCode?: string;
   siteId?: { _id: string; siteCode: string; siteName: string };
   activeTechnicianIds: TechRef[];
 }
@@ -47,7 +49,17 @@ export default function JobsPage() {
   const [sites, setSites] = useState<Array<{ _id: string; siteCode: string; siteName: string }>>([]);
   const [verifiedTechs, setVerifiedTechs] = useState<TechRef[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
+
+  useEffect(() => {
+    if (
+      new URLSearchParams(window.location.search).get('new') === '1' &&
+      hasPermission('jobs.write')
+    ) {
+      setCreateOpen(true);
+    }
+  }, [hasPermission]);
   const [selectedJob, setSelectedJob] = useState<JobRecord | null>(null);
+  const [reportPreview, setReportPreview] = useState<JobRecord | null>(null);
   const [history, setHistory] = useState<AssignmentHistoryRecord[]>([]);
   const [assignTechIds, setAssignTechIds] = useState<string[]>([]);
   const [reassignForm, setReassignForm] = useState({
@@ -204,13 +216,31 @@ export default function JobsPage() {
       key: 'actions',
       header: 'Manage',
       render: (r) => (
-        <button
-          type="button"
-          onClick={() => openManage(r)}
-          className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
-        >
-          Assign / History
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => openManage(r)}
+            className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
+          >
+            Assign / History
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              if (!r.serviceReportCode && hasPermission('jobs.write')) {
+                await apiFetch(`/jobs/${r._id}/service-report`, {
+                  method: 'POST',
+                  body: JSON.stringify({}),
+                }).catch(() => {});
+                await loadData();
+              }
+              setReportPreview(r);
+            }}
+            className="rounded-md border border-lcw-navy px-2.5 py-1 text-xs font-semibold text-lcw-navy"
+          >
+            {r.serviceReportCode ? 'Report PDF' : 'Service Report'}
+          </button>
+        </div>
       ),
     },
   ];
@@ -483,6 +513,14 @@ export default function JobsPage() {
           </div>
         )}
       </Modal>
+
+      <PdfPreviewModal
+        open={Boolean(reportPreview)}
+        title={reportPreview ? `Field Service Report — ${reportPreview.jobCode}` : ''}
+        fileName={`${reportPreview?.serviceReportCode || reportPreview?.jobCode || 'service-report'}.pdf`}
+        pdfPath={reportPreview ? `/jobs/${reportPreview._id}/service-report/pdf` : undefined}
+        onClose={() => setReportPreview(null)}
+      />
     </CrmShell>
   );
 }

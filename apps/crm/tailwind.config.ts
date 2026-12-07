@@ -10,11 +10,26 @@ const config: Config = {
     extend: {
       colors: {
         lcw: {
-          navy: '#1A2C43',
-          blue: '#1E95D0',
+          navy: '#071A32',
+          dark: '#102641',
+          orange: '#FF8A00',
+          blue: '#078BD0',
+          light: '#EAF4FC',
           white: '#FFFFFF',
-          bg: '#F5F7FA',
+          bg: '#F5F6F8',
         },
+      },
+      fontFamily: {
+        sans: [
+          'Inter',
+          'ui-sans-serif',
+          'system-ui',
+          '-apple-system',
+          'BlinkMacSystemFont',
+          'Segoe UI',
+          'Roboto',
+          'sans-serif',
+        ],
       },
     },
   },

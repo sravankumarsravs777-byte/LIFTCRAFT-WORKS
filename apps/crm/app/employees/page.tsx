@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { UserRole, UserStatus } from '@lcw/shared';
+import { AttendanceStatus, LeaveStatus, UserRole, UserStatus } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
@@ -11,6 +11,7 @@ import { apiFetch } from '../../modules/api-client';
 
 interface EmployeeRecord {
   _id: string;
+  employeeCode?: string;
   fullName: string;
   mobile: string;
   email?: string;
@@ -18,6 +19,23 @@ interface EmployeeRecord {
   status: UserStatus;
   extraPermissions: string[];
   roleId?: { name: string; permissionKeys: string[] };
+}
+
+interface AttendanceEntry {
+  _id: string;
+  date: string;
+  status: AttendanceStatus;
+  checkInNote?: string;
+  userId?: { fullName: string; employeeCode?: string; department?: string };
+}
+
+interface LeaveEntry {
+  _id: string;
+  startDate: string;
+  endDate: string;
+  reason: string;
+  status: LeaveStatus;
+  userId?: { fullName: string; employeeCode?: string; department?: string };
 }
 
 interface PermissionCatalogItem {
@@ -28,11 +46,35 @@ interface PermissionCatalogItem {
 
 export default function EmployeesPage() {
   const { hasPermission } = useAuth();
+  const [tab, setTab] = useState<'staff' | 'attendance' | 'leaves'>('staff');
+
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('tab');
+    if (requested === 'attendance' || requested === 'leaves' || requested === 'staff') {
+      setTab(requested);
+    }
+  }, []);
   const [rows, setRows] = useState<EmployeeRecord[]>([]);
+  const [attendanceRows, setAttendanceRows] = useState<AttendanceEntry[]>([]);
+  const [leaveRows, setLeaveRows] = useState<LeaveEntry[]>([]);
   const [permissionsCatalog, setPermissionsCatalog] = useState<
     PermissionCatalogItem[]
   >([]);
   const [createOpen, setCreateOpen] = useState(false);
+  const [attModalOpen, setAttModalOpen] = useState(false);
+  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const [attUserId, setAttUserId] = useState('');
+  const [attDate, setAttDate] = useState(new Date().toISOString().slice(0, 10));
+  const [attStatus, setAttStatus] = useState<AttendanceStatus>(
+    AttendanceStatus.PRESENT,
+  );
+  const [leaveStart, setLeaveStart] = useState(
+    new Date().toISOString().slice(0, 10),
+  );
+  const [leaveEnd, setLeaveEnd] = useState(
+    new Date().toISOString().slice(0, 10),
+  );
+  const [leaveReason, setLeaveReason] = useState('');
   const [editTarget, setEditTarget] = useState<EmployeeRecord | null>(null);
   const [editPerms, setEditPerms] = useState<string[]>([]);
   const [editStatus, setEditStatus] = useState<UserStatus>(UserStatus.ACTIVE);
@@ -46,6 +88,7 @@ export default function EmployeesPage() {
     roleName: UserRole.EMPLOYEE as
       | UserRole.SUPER_ADMIN
       | UserRole.ADMIN
+      | UserRole.MANAGER
       | UserRole.EMPLOYEE,
     department: 'Elevators',
   });
@@ -54,16 +97,77 @@ export default function EmployeesPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [empRes, permRes] = await Promise.all([
+      const [empRes, permRes, attRes, leaveRes] = await Promise.all([
         apiFetch<{ items: EmployeeRecord[] }>('/employees?limit=100'),
         apiFetch<PermissionCatalogItem[]>('/permissions'),
+        apiFetch<AttendanceEntry[]>('/employees/attendance'),
+        apiFetch<LeaveEntry[]>('/employees/leaves'),
       ]);
       setRows(empRes.items);
       setPermissionsCatalog(permRes);
+      setAttendanceRows(attRes);
+      setLeaveRows(leaveRes);
+      if (!attUserId && empRes.items[0]) {
+        setAttUserId(empRes.items[0]._id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load employees');
     }
-  }, []);
+  }, [attUserId]);
+
+  async function handleMarkAttendance(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch('/employees/attendance', {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: attUserId,
+          date: attDate,
+          status: attStatus,
+        }),
+      });
+      setAttModalOpen(false);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Attendance save failed');
+    }
+  }
+
+  async function handleRequestLeave(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch('/employees/leaves', {
+        method: 'POST',
+        body: JSON.stringify({
+          startDate: leaveStart,
+          endDate: leaveEnd,
+          reason: leaveReason,
+        }),
+      });
+      setLeaveModalOpen(false);
+      setLeaveReason('');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Leave request failed');
+    }
+  }
+
+  async function handleLeaveDecision(
+    id: string,
+    status: LeaveStatus.APPROVED | LeaveStatus.REJECTED,
+  ) {
+    try {
+      await apiFetch(`/employees/leaves/${id}/decision`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Decision failed');
+    }
+  }
 
   useEffect(() => {
     loadData();
@@ -119,7 +223,10 @@ export default function EmployeesPage() {
       header: 'Employee',
       render: (r) => (
         <div>
-          <p className="font-semibold text-lcw-navy">{r.fullName}</p>
+          <p className="font-semibold text-lcw-navy">
+            {r.employeeCode ? `${r.employeeCode} • ` : ''}
+            {r.fullName}
+          </p>
           <p className="text-xs text-slate-500">
             {r.mobile} {r.email ? `• ${r.email}` : ''}
           </p>
@@ -168,15 +275,33 @@ export default function EmployeesPage() {
       title="Employee Management & RBAC"
       subtitle="Manage Super Admin, Admin, and Employee accounts, departments, and granular permissions"
       actions={
-        canWrite && (
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
-            className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white"
+            onClick={() => setLeaveModalOpen(true)}
+            className="rounded-lg border border-lcw-navy px-3 py-2 text-xs font-bold text-lcw-navy"
           >
-            + Add Employee
+            + Request Leave
           </button>
-        )
+          {canWrite && (
+            <>
+              <button
+                type="button"
+                onClick={() => setAttModalOpen(true)}
+                className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue"
+              >
+                + Mark Attendance
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white"
+              >
+                + Add Employee
+              </button>
+            </>
+          )}
+        </div>
       }
     >
       {error && (
@@ -185,7 +310,119 @@ export default function EmployeesPage() {
         </div>
       )}
 
-      <DataTable columns={columns} rows={rows} rowKey={(r) => r._id} />
+      <div className="mb-4 flex flex-wrap gap-2">
+        {(
+          [
+            ['staff', `Staff Directory (${rows.length})`],
+            ['attendance', `Attendance (${attendanceRows.length})`],
+            ['leaves', `Leave Requests (${leaveRows.length})`],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            className={`rounded-lg px-4 py-2 text-xs font-bold ${
+              tab === key
+                ? 'bg-lcw-navy text-lcw-white'
+                : 'border border-slate-200 bg-lcw-white text-lcw-navy'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'staff' && (
+        <DataTable columns={columns} rows={rows} rowKey={(r) => r._id} />
+      )}
+      {tab === 'attendance' && (
+        <DataTable
+          rowKey={(r) => r._id}
+          rows={attendanceRows}
+          columns={[
+            {
+              key: 'date',
+              header: 'Date',
+              render: (r) => <span className="font-bold text-lcw-navy">{r.date}</span>,
+            },
+            {
+              key: 'emp',
+              header: 'Employee',
+              render: (r) =>
+                `${r.userId?.employeeCode ? `${r.userId.employeeCode} • ` : ''}${r.userId?.fullName || 'Staff'}`,
+            },
+            {
+              key: 'dept',
+              header: 'Department',
+              render: (r) => r.userId?.department || '-',
+            },
+            {
+              key: 'status',
+              header: 'Status',
+              render: (r) => <StatusBadge status={r.status} />,
+            },
+          ]}
+        />
+      )}
+      {tab === 'leaves' && (
+        <DataTable
+          rowKey={(r) => r._id}
+          rows={leaveRows}
+          columns={[
+            {
+              key: 'emp',
+              header: 'Employee',
+              render: (r) => r.userId?.fullName || 'Staff',
+            },
+            {
+              key: 'dates',
+              header: 'Period',
+              render: (r) =>
+                `${new Date(r.startDate).toLocaleDateString()} - ${new Date(r.endDate).toLocaleDateString()}`,
+            },
+            {
+              key: 'reason',
+              header: 'Reason',
+              render: (r) => <span className="text-xs">{r.reason}</span>,
+            },
+            {
+              key: 'status',
+              header: 'Status',
+              render: (r) => <StatusBadge status={r.status} />,
+            },
+            {
+              key: 'actions',
+              header: 'Actions',
+              render: (r) =>
+                canWrite && r.status === LeaveStatus.PENDING ? (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleLeaveDecision(r._id, LeaveStatus.APPROVED)
+                      }
+                      className="rounded bg-lcw-blue px-2.5 py-1 text-xs font-bold text-lcw-white"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleLeaveDecision(r._id, LeaveStatus.REJECTED)
+                      }
+                      className="rounded border border-lcw-navy px-2.5 py-1 text-xs font-bold text-lcw-navy"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-xs text-slate-400">-</span>
+                ),
+            },
+          ]}
+        />
+      )}
 
       <Modal
         open={createOpen}
@@ -238,12 +475,14 @@ export default function EmployeesPage() {
                   roleName: e.target.value as
                     | UserRole.SUPER_ADMIN
                     | UserRole.ADMIN
+                    | UserRole.MANAGER
                     | UserRole.EMPLOYEE,
                 }))
               }
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
               <option value={UserRole.EMPLOYEE}>Employee</option>
+              <option value={UserRole.MANAGER}>Manager</option>
               <option value={UserRole.ADMIN}>Admin</option>
               <option value={UserRole.SUPER_ADMIN}>Super Admin</option>
             </select>
@@ -327,6 +566,91 @@ export default function EmployeesPage() {
             </button>
           </form>
         )}
+      </Modal>
+
+      <Modal
+        open={attModalOpen}
+        title="Mark Employee Attendance"
+        onClose={() => setAttModalOpen(false)}
+      >
+        <form onSubmit={handleMarkAttendance} className="space-y-3 text-sm">
+          <select
+            required
+            value={attUserId}
+            onChange={(e) => setAttUserId(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          >
+            {rows.map((emp) => (
+              <option key={emp._id} value={emp._id}>
+                {emp.fullName} ({emp.department})
+              </option>
+            ))}
+          </select>
+          <input
+            type="date"
+            required
+            value={attDate}
+            onChange={(e) => setAttDate(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          />
+          <select
+            value={attStatus}
+            onChange={(e) => setAttStatus(e.target.value as AttendanceStatus)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          >
+            {Object.values(AttendanceStatus).map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-lcw-blue py-2.5 text-sm font-bold text-lcw-white"
+          >
+            Save Attendance
+          </button>
+        </form>
+      </Modal>
+
+      <Modal
+        open={leaveModalOpen}
+        title="Submit Leave Request"
+        onClose={() => setLeaveModalOpen(false)}
+      >
+        <form onSubmit={handleRequestLeave} className="space-y-3 text-sm">
+          <div className="grid grid-cols-2 gap-3">
+            <input
+              type="date"
+              required
+              value={leaveStart}
+              onChange={(e) => setLeaveStart(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2"
+            />
+            <input
+              type="date"
+              required
+              value={leaveEnd}
+              onChange={(e) => setLeaveEnd(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2"
+            />
+          </div>
+          <textarea
+            required
+            minLength={3}
+            rows={3}
+            value={leaveReason}
+            onChange={(e) => setLeaveReason(e.target.value)}
+            placeholder="Reason for leave..."
+            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          />
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-lcw-navy py-2.5 text-sm font-bold text-lcw-white"
+          >
+            Submit Leave Request
+          </button>
+        </form>
       </Modal>
     </CrmShell>
   );

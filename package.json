@@ -8,6 +8,7 @@
     "node": ">=22.11.0"
   },
   "scripts": {
+    "start:dev": "pnpm run dev:api",
     "dev:api": "pnpm --filter @lcw/api run start:dev",
     "dev:website": "pnpm --filter @lcw/website run dev",
     "dev:crm": "pnpm --filter @lcw/crm run dev",

@@ -38,6 +38,15 @@ export default function EnquiriesPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
+
+  useEffect(() => {
+    if (
+      new URLSearchParams(window.location.search).get('new') === '1' &&
+      hasPermission('enquiries.write')
+    ) {
+      setCreateOpen(true);
+    }
+  }, [hasPermission]);
   const [selected, setSelected] = useState<EnquiryRecord | null>(null);
   const [followUpNote, setFollowUpNote] = useState('');
   const [nextFollowUpAt, setNextFollowUpAt] = useState('');

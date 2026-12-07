@@ -20,6 +20,19 @@ export const LCW_BRAND = {
     TEXT_MUTED: '#64748B',
     BORDER_SUBTLE: '#E2E8F0',
   },
+  PDF_COLORS: {
+    NAVY: '#071A32',
+    PRIMARY_BLUE: '#078BD0',
+    LIGHT_BLUE: '#EAF4FC',
+    WHITE: '#FFFFFF',
+    GREY: '#667085',
+  },
+  CONTACT: {
+    MOBILE: '+91 9440409484',
+    EMAIL: 'contact@liftcraftworks.in',
+    WEBSITE: 'liftcraftworks.in',
+    DIVISIONS_TAGLINE: 'ELEVATORS | SECURITY | ELECTRICAL',
+  },
   DOMAINS: {
     WEBSITE: 'https://liftcraftworks.com',
     CRM: 'https://crm.liftcraftworks.com',

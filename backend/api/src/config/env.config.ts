@@ -5,6 +5,13 @@ const EPHEMERAL_DEV_KEY = crypto.randomBytes(32).toString('hex');
 const EPHEMERAL_JWT_ACCESS = crypto.randomBytes(32).toString('hex');
 const EPHEMERAL_JWT_REFRESH = crypto.randomBytes(32).toString('hex');
 
+export interface S3StorageConfig {
+  endpoint: string;
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
@@ -18,7 +25,23 @@ export interface AppConfig {
   corsOrigins: string[];
   storageDriver: 'local' | 's3';
   localStorageRoot: string;
+  s3?: S3StorageConfig;
 }
+
+export interface InitialSuperAdminBootstrap {
+  name: string;
+  mobile: string;
+  email: string;
+  password: string;
+}
+
+const INITIAL_SUPER_ADMIN_KEYS = [
+  'INITIAL_SUPER_ADMIN_NAME',
+  'INITIAL_SUPER_ADMIN_MOBILE',
+  'INITIAL_SUPER_ADMIN_EMAIL',
+  'INITIAL_SUPER_ADMIN_PASSWORD',
+] as const;
+const PRODUCTION_CRM_ORIGIN = 'https://lcwcrm-production.up.railway.app';
 
 function readString(
   source: Record<string, unknown>,
@@ -28,6 +51,53 @@ function readString(
   if (typeof val !== 'string') return undefined;
   const trimmed = val.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function getInitialSuperAdminBootstrap(
+  source: Record<string, unknown> = process.env,
+): InitialSuperAdminBootstrap | undefined {
+  const configured = INITIAL_SUPER_ADMIN_KEYS.some((key) =>
+    Object.prototype.hasOwnProperty.call(source, key),
+  );
+  if (!configured) return undefined;
+
+  const name = readString(source, 'INITIAL_SUPER_ADMIN_NAME');
+  const mobileInput = readString(source, 'INITIAL_SUPER_ADMIN_MOBILE');
+  const emailInput = readString(source, 'INITIAL_SUPER_ADMIN_EMAIL');
+  const rawPassword = source.INITIAL_SUPER_ADMIN_PASSWORD;
+  const password = typeof rawPassword === 'string' ? rawPassword : undefined;
+
+  const missingKeys = INITIAL_SUPER_ADMIN_KEYS.filter((key) => {
+    if (key === 'INITIAL_SUPER_ADMIN_PASSWORD') {
+      return password === undefined || password.trim().length === 0;
+    }
+    return !readString(source, key);
+  });
+  if (missingKeys.length > 0) {
+    throw new Error(
+      `Incomplete initial Super Admin bootstrap configuration; set all four variables. Missing: ${missingKeys.join(', ')}`,
+    );
+  }
+  if (!name || !mobileInput || !emailInput || password === undefined) {
+    throw new Error('Invalid initial Super Admin bootstrap configuration');
+  }
+
+  const mobile = normalizeIndianMobile(mobileInput);
+  if (!mobile) {
+    throw new Error('Invalid INITIAL_SUPER_ADMIN_MOBILE format');
+  }
+  if (password.length < 8) {
+    throw new Error(
+      'INITIAL_SUPER_ADMIN_PASSWORD must be at least 8 characters',
+    );
+  }
+
+  const email = emailInput.toLowerCase();
+  if (!isValidOptionalEmail(email)) {
+    throw new Error('Invalid INITIAL_SUPER_ADMIN_EMAIL format');
+  }
+
+  return { name, mobile, email, password };
 }
 
 export function validateEnv(
@@ -67,25 +137,17 @@ export function validateEnv(
   ) {
     throw new Error("Invalid STORAGE_DRIVER: expected 'local' or 's3'");
   }
+  if (rawStorageDriver === 's3') {
+    for (const key of ['S3_ENDPOINT', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) {
+      if (!readString(source, key)) {
+        throw new Error(`Missing required S3 storage environment variable: ${key}`);
+      }
+    }
+  }
 
-  const adminMobile = readString(source, 'INITIAL_SUPER_ADMIN_MOBILE');
-  const adminPassword = readString(source, 'INITIAL_SUPER_ADMIN_PASSWORD');
-  const adminEmail = readString(source, 'INITIAL_SUPER_ADMIN_EMAIL');
-  if ((adminMobile && !adminPassword) || (!adminMobile && adminPassword)) {
-    throw new Error(
-      'INITIAL_SUPER_ADMIN_MOBILE and INITIAL_SUPER_ADMIN_PASSWORD must both be set when configuring initial Super Admin bootstrap',
-    );
-  }
-  if (adminMobile && !normalizeIndianMobile(adminMobile)) {
-    throw new Error('Invalid INITIAL_SUPER_ADMIN_MOBILE format');
-  }
-  if (adminPassword && adminPassword.length < 8) {
-    throw new Error(
-      'INITIAL_SUPER_ADMIN_PASSWORD must be at least 8 characters',
-    );
-  }
-  if (adminEmail && !isValidOptionalEmail(adminEmail)) {
-    throw new Error('Invalid INITIAL_SUPER_ADMIN_EMAIL format');
+  getInitialSuperAdminBootstrap(source);
+  if (!rawMongoUri) {
+    throw new Error('Missing required environment variable: MONGODB_URI');
   }
 
   if (nodeEnv === 'production') {
@@ -132,14 +194,35 @@ export function getAppConfig(
   validateEnv(source);
   const nodeEnv = readString(source, 'NODE_ENV') || 'development';
   const rawPort = readString(source, 'PORT');
+  const mongodbUri = readString(source, 'MONGODB_URI');
+  if (!mongodbUri) {
+    throw new Error('Missing required environment variable: MONGODB_URI');
+  }
+  const corsOrigins = (
+    readString(source, 'CORS_ORIGINS') ||
+    (nodeEnv === 'production'
+      ? PRODUCTION_CRM_ORIGIN
+      : 'http://localhost:3000,http://localhost:3001')
+  )
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  if (
+    nodeEnv === 'production' &&
+    !corsOrigins.includes(PRODUCTION_CRM_ORIGIN)
+  ) {
+    corsOrigins.push(PRODUCTION_CRM_ORIGIN);
+  }
+
+  const storageDriver = (readString(source, 'STORAGE_DRIVER') === 's3'
+    ? 's3'
+    : 'local') as 'local' | 's3';
 
   return {
     nodeEnv,
     port: rawPort ? Number(rawPort) : 4000,
     apiPrefix: readString(source, 'API_PREFIX') || 'api/v1',
-    mongodbUri:
-      readString(source, 'MONGODB_URI') ||
-      'mongodb://127.0.0.1:27017/liftcraft_works',
+    mongodbUri,
     jwtAccessSecret:
       readString(source, 'JWT_ACCESS_SECRET') || EPHEMERAL_JWT_ACCESS,
     jwtAccessExpiresIn: readString(source, 'JWT_ACCESS_EXPIRES_IN') || '15m',
@@ -148,16 +231,18 @@ export function getAppConfig(
     jwtRefreshExpiresIn: readString(source, 'JWT_REFRESH_EXPIRES_IN') || '30d',
     kycEncryptionKey:
       readString(source, 'KYC_ENCRYPTION_KEY') || EPHEMERAL_DEV_KEY,
-    corsOrigins: (
-      readString(source, 'CORS_ORIGINS') ||
-      'http://localhost:3000,http://localhost:3001'
-    )
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean),
-    storageDriver: (readString(source, 'STORAGE_DRIVER') === 's3'
-      ? 's3'
-      : 'local') as 'local' | 's3',
+    corsOrigins,
+    storageDriver,
     localStorageRoot: readString(source, 'LOCAL_STORAGE_ROOT') || './storage',
+    ...(storageDriver === 's3'
+      ? {
+          s3: {
+            endpoint: readString(source, 'S3_ENDPOINT')!.replace(/\/+$/, ''),
+            region: readString(source, 'S3_REGION') || 'auto',
+            accessKeyId: readString(source, 'S3_ACCESS_KEY_ID')!,
+            secretAccessKey: readString(source, 'S3_SECRET_ACCESS_KEY')!,
+          },
+        }
+      : {}),
   };
 }

@@ -54,7 +54,13 @@ export default function MaterialsPage() {
   const [requests, setRequests] = useState<MaterialRequestRecord[]>([]);
   const [catalog, setCatalog] = useState<MaterialCatalogItem[]>([]);
   const [transactions, setTransactions] = useState<InventoryTx[]>([]);
+  const [lowStockItems, setLowStockItems] = useState<MaterialCatalogItem[]>([]);
   const [createMatOpen, setCreateMatOpen] = useState(false);
+  const [restockTarget, setRestockTarget] =
+    useState<MaterialCatalogItem | null>(null);
+  const [restockQty, setRestockQty] = useState(10);
+  const [restockVendor, setRestockVendor] = useState('');
+  const [restockRef, setRestockRef] = useState('');
   const [dispatchTarget, setDispatchTarget] =
     useState<MaterialRequestRecord | null>(null);
   const [dispatchQty, setDispatchQty] = useState(1);
@@ -74,18 +80,42 @@ export default function MaterialsPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [reqRes, catRes, txRes] = await Promise.all([
+      const [reqRes, catRes, txRes, lowRes] = await Promise.all([
         apiFetch<{ items: MaterialRequestRecord[] }>('/material-requests?limit=100'),
         apiFetch<MaterialCatalogItem[]>('/materials'),
         apiFetch<InventoryTx[]>('/inventory/transactions'),
+        apiFetch<MaterialCatalogItem[]>('/materials/low-stock'),
       ]);
       setRequests(reqRes.items);
       setCatalog(catRes);
       setTransactions(txRes);
+      setLowStockItems(lowRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load materials');
     }
   }, []);
+
+  async function handleRestock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!restockTarget) return;
+    setError(null);
+    try {
+      await apiFetch(`/materials/${restockTarget._id}/restock`, {
+        method: 'POST',
+        body: JSON.stringify({
+          quantity: Number(restockQty),
+          vendorName: restockVendor.trim() || undefined,
+          invoiceReference: restockRef.trim() || undefined,
+        }),
+      });
+      setRestockTarget(null);
+      setRestockVendor('');
+      setRestockRef('');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Restock failed');
+    }
+  }
 
   useEffect(() => {
     loadData();
@@ -277,6 +307,25 @@ export default function MaterialsPage() {
         </span>
       ),
     },
+    {
+      key: 'actions',
+      header: 'Purchase Restock',
+      render: (m) =>
+        canApprove ? (
+          <button
+            type="button"
+            onClick={() => {
+              setRestockTarget(m);
+              setRestockQty(10);
+            }}
+            className="rounded bg-lcw-blue px-2.5 py-1 text-xs font-bold text-lcw-white"
+          >
+            + Restock
+          </button>
+        ) : (
+          <span className="text-xs text-slate-400">-</span>
+        ),
+    },
   ];
 
   const txColumns: ColumnDef<InventoryTx>[] = [
@@ -343,6 +392,15 @@ export default function MaterialsPage() {
       {error && (
         <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">
           {error}
+        </div>
+      )}
+
+      {lowStockItems.length > 0 && (
+        <div className="mb-4 rounded-xl border border-lcw-navy/25 bg-lcw-white p-4 text-xs text-lcw-navy">
+          <strong>Low Stock Alert ({lowStockItems.length}):</strong>{' '}
+          {lowStockItems
+            .map((m) => `${m.sku} ${m.name} (${m.currentStock}/${m.reorderLevel} ${m.unit})`)
+            .join(', ')}
         </div>
       )}
 
@@ -512,6 +570,55 @@ export default function MaterialsPage() {
               className="rounded-lg bg-lcw-navy px-4 py-2 text-sm font-bold text-lcw-white"
             >
               Confirm Dispatch
+            </button>
+          </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(restockTarget)}
+        title={
+          restockTarget
+            ? `Record Purchase & Restock — ${restockTarget.sku}`
+            : ''
+        }
+        onClose={() => setRestockTarget(null)}
+      >
+        {restockTarget && (
+          <form onSubmit={handleRestock} className="space-y-3 text-sm">
+            <p className="text-xs text-slate-600">
+              {restockTarget.name} (Current: {restockTarget.currentStock}{' '}
+              {restockTarget.unit})
+            </p>
+            <input
+              type="number"
+              min={0.01}
+              step="any"
+              required
+              value={restockQty}
+              onChange={(e) => setRestockQty(Number(e.target.value))}
+              placeholder="Quantity Purchased"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+            <input
+              type="text"
+              value={restockVendor}
+              onChange={(e) => setRestockVendor(e.target.value)}
+              placeholder="Supplier / Vendor Name (optional)"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+            <input
+              type="text"
+              value={restockRef}
+              onChange={(e) => setRestockRef(e.target.value)}
+              placeholder="Purchase Invoice Reference (optional)"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-lcw-blue py-2.5 text-sm font-bold text-lcw-white"
+            >
+              Confirm Purchase & Add Stock
             </button>
           </form>
         )}

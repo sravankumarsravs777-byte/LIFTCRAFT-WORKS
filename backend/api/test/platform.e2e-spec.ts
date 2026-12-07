@@ -49,6 +49,7 @@ describe('LIFTCRAFT WORKS Central API (e2e)', () => {
     process.env.INITIAL_SUPER_ADMIN_PASSWORD = SUPER_ADMIN_PASS;
     process.env.INITIAL_SUPER_ADMIN_NAME = 'LCW Super Admin';
 
+    process.env.INITIAL_SUPER_ADMIN_EMAIL = 'platform-admin@liftcraftworks.test';
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -460,6 +461,8 @@ describe('LIFTCRAFT WORKS Central API (e2e)', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     expect(dashRes.body.data.totalCustomers).toBe(1);
+    expect(dashRes.body.data.totalEnquiries).toBe(1);
+    expect(dashRes.body.data.totalProjects).toBe(1);
     expect(dashRes.body.data.totalSites).toBe(1);
     expect(dashRes.body.data.activeTechnicians).toBe(2);
 

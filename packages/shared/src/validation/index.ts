@@ -41,3 +41,90 @@ export function maskDocumentNumber(raw: string): string {
 export function identityDocUsuallyHasAddress(docType: IdentityDocumentType): boolean {
   return docType !== IdentityDocumentType.PAN;
 }
+
+const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9.-]{2,64}$/;
+const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+
+export function isValidUpiId(input: string): boolean {
+  return UPI_ID_REGEX.test(input.trim());
+}
+
+export function isValidIfsc(input: string): boolean {
+  return IFSC_REGEX.test(input.trim().toUpperCase());
+}
+
+const ONES = [
+  '',
+  'One',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Ten',
+  'Eleven',
+  'Twelve',
+  'Thirteen',
+  'Fourteen',
+  'Fifteen',
+  'Sixteen',
+  'Seventeen',
+  'Eighteen',
+  'Nineteen',
+];
+const TENS = [
+  '',
+  '',
+  'Twenty',
+  'Thirty',
+  'Forty',
+  'Fifty',
+  'Sixty',
+  'Seventy',
+  'Eighty',
+  'Ninety',
+];
+
+function twoDigitsToWords(num: number): string {
+  if (num < 20) return ONES[num];
+  const ten = Math.floor(num / 10);
+  const one = num % 10;
+  return one ? `${TENS[ten]} ${ONES[one]}` : TENS[ten];
+}
+
+function integerToIndianWords(num: number): string {
+  if (num === 0) return 'Zero';
+  const parts: string[] = [];
+  const crore = Math.floor(num / 10000000);
+  const lakh = Math.floor((num % 10000000) / 100000);
+  const thousand = Math.floor((num % 100000) / 1000);
+  const hundred = Math.floor((num % 1000) / 100);
+  const remainder = num % 100;
+
+  if (crore > 0) parts.push(`${integerToIndianWords(crore)} Crore`);
+  if (lakh > 0) parts.push(`${twoDigitsToWords(lakh)} Lakh`);
+  if (thousand > 0) parts.push(`${twoDigitsToWords(thousand)} Thousand`);
+  if (hundred > 0) parts.push(`${ONES[hundred]} Hundred`);
+  if (remainder > 0) parts.push(twoDigitsToWords(remainder));
+
+  return parts.join(' ').trim();
+}
+
+/**
+ * Formats an INR monetary figure into words using the Indian numbering system
+ * (Crore / Lakh / Thousand / Hundred + Paise).
+ */
+export function amountInWordsInr(amount: number): string {
+  if (!Number.isFinite(amount) || amount < 0) return 'Rupees Zero Only.';
+  const rounded = Math.round(amount * 100) / 100;
+  const rupees = Math.floor(rounded);
+  const paise = Math.round((rounded - rupees) * 100);
+  const rupeeWords = `Rupees ${integerToIndianWords(rupees)}`;
+  if (paise > 0) {
+    return `${rupeeWords} and ${twoDigitsToWords(paise)} Paise Only.`;
+  }
+  return `${rupeeWords} Only.`;
+}

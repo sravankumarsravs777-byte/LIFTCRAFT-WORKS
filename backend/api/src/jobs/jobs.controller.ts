@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { BusinessDivision, JobPriority, JobStatus } from '@lcw/shared';
+import { BusinessDivision, JobPriority, JobStatus, JobType } from '@lcw/shared';
+import { Response } from 'express';
 import { Type } from 'class-transformer';
 import {
   IsArray,
@@ -51,6 +52,10 @@ class CreateJobDto {
   priority?: JobPriority;
 
   @IsOptional()
+  @IsEnum(JobType)
+  jobType?: JobType;
+
+  @IsOptional()
   @IsDateString()
   scheduledDate?: string;
 
@@ -81,6 +86,20 @@ class ReassignTechnicianDto {
   @IsOptional()
   @IsString()
   workSummary?: string;
+}
+
+class IssueServiceReportDto {
+  @IsOptional()
+  @IsString()
+  findings?: string;
+
+  @IsOptional()
+  @IsString()
+  customerSignoffName?: string;
+
+  @IsOptional()
+  @IsDateString()
+  issueDate?: string;
 }
 
 @ApiTags('Jobs & Assignments')
@@ -153,5 +172,31 @@ export class JobsController {
   @RequirePermissions('jobs.read')
   history(@Param('id') id: string) {
     return this.jobsService.getAssignmentHistory(id);
+  }
+
+  @Post(':id/service-report')
+  @RequirePermissions('jobs.write')
+  issueServiceReport(
+    @Param('id') id: string,
+    @Body() dto: IssueServiceReportDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.jobsService.issueServiceReport(
+      id,
+      dto,
+      user.userId,
+      user.role,
+    );
+  }
+
+  @Get(':id/service-report/pdf')
+  @RequirePermissions('jobs.read')
+  async downloadServiceReportPdf(@Param('id') id: string, @Res() res: Response) {
+    const { filename, buffer } =
+      await this.jobsService.generateServiceReportPdfBuffer(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buffer);
   }
 }

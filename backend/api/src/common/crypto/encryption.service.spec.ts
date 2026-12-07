@@ -1,6 +1,7 @@
 import { EncryptionService } from './encryption.service';
 
 describe('EncryptionService', () => {
+  process.env.MONGODB_URI ??= 'mongodb://unit-test.invalid:27017/lcw-unit';
   const service = new EncryptionService();
 
   it('encrypts and decrypts binary buffers cleanly with AES-256-GCM', () => {

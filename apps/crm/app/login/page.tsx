@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { LCW_BRAND } from '@lcw/shared';
 import { BrandLogo } from '../../components/BrandLogo';
 import { useAuth } from '../../hooks/useAuth';
-import { getApiBaseUrl } from '../../modules/api-client';
+import { fetchApi } from '../../modules/api-client';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -38,12 +38,18 @@ export default function LoginPage() {
     setError(null);
     setResetInfo(null);
     try {
-      const res = await fetch(`${getApiBaseUrl()}/auth/password-reset/request`, {
+      const res = await fetchApi('/auth/password-reset/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mobile: resetMobile.trim() }),
       });
-      if (!res.ok) throw new Error('Unable to initiate password reset');
+      if (!res.ok) {
+        throw new Error(
+          res.status >= 500
+            ? 'The LCW authentication service is temporarily unavailable. Please try again later.'
+            : 'Unable to initiate password reset.',
+        );
+      }
       setResetStage('confirm');
       setResetInfo(
         'If this mobile number is registered, a recovery code has been issued.',
@@ -57,7 +63,7 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
     try {
-      const res = await fetch(`${getApiBaseUrl()}/auth/password-reset/confirm`, {
+      const res = await fetchApi('/auth/password-reset/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -66,9 +72,14 @@ export default function LoginPage() {
           newPassword,
         }),
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.message || 'Invalid reset code');
+      const json = await res.json().catch(() => null);
+      if (res.status >= 500) {
+        throw new Error(
+          'The LCW authentication service is temporarily unavailable. Please try again later.',
+        );
+      }
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.message || 'Invalid reset code');
       }
       setResetMode(false);
       setResetStage('request');
@@ -82,9 +93,7 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-lcw-bg px-4 py-12">
       <div className="w-full max-w-md rounded-xl border border-slate-200 bg-lcw-white p-8 shadow-sm">
         <div className="flex flex-col items-center text-center">
-          <div className="rounded-lg bg-lcw-navy px-4 py-2.5">
-            <BrandLogo />
-          </div>
+          <BrandLogo />
           <p className="mt-4 text-xs font-bold uppercase tracking-widest text-lcw-blue">
             {LCW_BRAND.SHORT_NAME} Internal CRM
           </p>
@@ -119,7 +128,7 @@ export default function LoginPage() {
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="9876500001 or admin@liftcraftworks.com"
+                placeholder="9876500001 or admin@liftcraftworks.in"
                 className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
               />
             </div>

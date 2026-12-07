@@ -5,6 +5,7 @@ import { BusinessDivision, ProjectStatus } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
+import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../hooks/useAuth';
 import { apiFetch } from '../../modules/api-client';
@@ -15,6 +16,7 @@ interface ProjectRecord {
   title: string;
   division: BusinessDivision;
   status: ProjectStatus;
+  completionCertCode?: string;
   customerId?: { _id: string; customerCode: string; name: string };
   documents: Array<{ name: string; storageKey: string; uploadedAt: string }>;
 }
@@ -25,12 +27,46 @@ interface CustomerOption {
   name: string;
 }
 
+interface ProjectFinanceSummary {
+  project: ProjectRecord;
+  originalContractValue: number;
+  approvedAdditionalWork: number;
+  discounts: number;
+  taxAmount: number;
+  revisedContractValue: number;
+  advanceInvoiced: number;
+  advanceReceived: number;
+  progressInvoices: number;
+  finalInvoice: number;
+  totalInvoiced: number;
+  totalReceived: number;
+  outstandingReceivables: number;
+  contractBalanceRemaining: number;
+  overdueAmount: number;
+}
+
 export default function ProjectsPage() {
   const { hasPermission } = useAuth();
   const [rows, setRows] = useState<ProjectRecord[]>([]);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
+
+  useEffect(() => {
+    if (
+      new URLSearchParams(window.location.search).get('new') === '1' &&
+      hasPermission('projects.write')
+    ) {
+      setCreateOpen(true);
+    }
+  }, [hasPermission]);
   const [selected, setSelected] = useState<ProjectRecord | null>(null);
+  const [finSummary, setFinSummary] = useState<ProjectFinanceSummary | null>(null);
+  const [finProject, setFinProject] = useState<ProjectRecord | null>(null);
+  const [milestoneLabel, setMilestoneLabel] = useState('First Milestone Stage');
+  const [milestoneAmount, setMilestoneAmount] = useState('');
+  const [finalAdditional, setFinalAdditional] = useState('0');
+  const [finalMode, setFinalMode] = useState<'BALANCE_ONLY' | 'CUMULATIVE_SUMMARY'>('BALANCE_ONLY');
+  const [certPreview, setCertPreview] = useState<ProjectRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [docName, setDocName] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -102,6 +138,54 @@ export default function ProjectsPage() {
     }
   }
 
+  async function openFinancialSummary(proj: ProjectRecord) {
+    setError(null);
+    setFinProject(proj);
+    try {
+      const data = await apiFetch<ProjectFinanceSummary>(`/finance/projects/${proj._id}/summary`);
+      setFinSummary(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load financial summary');
+    }
+  }
+
+  async function handleQuickMilestone(e: React.FormEvent) {
+    e.preventDefault();
+    if (!finProject) return;
+    setError(null);
+    try {
+      await apiFetch(`/finance/projects/${finProject._id}/milestone-invoice`, {
+        method: 'POST',
+        body: JSON.stringify({
+          milestoneLabel: milestoneLabel.trim(),
+          amount: Number(milestoneAmount),
+        }),
+      });
+      setMilestoneAmount('');
+      await openFinancialSummary(finProject);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Milestone invoice failed');
+    }
+  }
+
+  async function handleQuickFinalInvoice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!finProject) return;
+    setError(null);
+    try {
+      await apiFetch(`/finance/projects/${finProject._id}/final-invoice`, {
+        method: 'POST',
+        body: JSON.stringify({
+          approvedAdditionalWork: Number(finalAdditional) || 0,
+          billingMode: finalMode,
+        }),
+      });
+      await openFinancialSummary(finProject);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Final invoice calculation failed');
+    }
+  }
+
   const columns: ColumnDef<ProjectRecord>[] = [
     {
       key: 'code',
@@ -140,15 +224,40 @@ export default function ProjectsPage() {
     },
     {
       key: 'docs',
-      header: 'Docs',
+      header: 'Actions',
       render: (r) => (
-        <button
-          type="button"
-          onClick={() => setSelected(r)}
-          className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
-        >
-          Docs ({r.documents?.length || 0})
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => openFinancialSummary(r)}
+            className="rounded-md bg-lcw-navy px-3 py-1 text-xs font-semibold text-lcw-white"
+          >
+            Financials
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              if (!r.completionCertCode && hasPermission('projects.write')) {
+                await apiFetch(`/projects/${r._id}/completion-certificate`, {
+                  method: 'POST',
+                  body: JSON.stringify({ markCompleted: false }),
+                }).catch(() => {});
+                await loadData();
+              }
+              setCertPreview(r);
+            }}
+            className="rounded-md border border-lcw-navy px-2.5 py-1 text-xs font-semibold text-lcw-navy"
+          >
+            {r.completionCertCode ? 'Completion PDF' : 'Completion Cert'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelected(r)}
+            className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
+          >
+            Docs ({r.documents?.length || 0})
+          </button>
+        </div>
       ),
     },
   ];
@@ -301,6 +410,162 @@ export default function ProjectsPage() {
           </div>
         )}
       </Modal>
+
+      <Modal
+        open={Boolean(finProject)}
+        title={finProject ? `${finProject.projectCode} — Financial Summary Dashboard` : ''}
+        onClose={() => {
+          setFinProject(null);
+          setFinSummary(null);
+        }}
+      >
+        {finSummary && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="rounded-lg bg-lcw-bg p-2.5">
+                <p className="text-slate-500">Original Contract</p>
+                <p className="text-sm font-bold text-lcw-navy">
+                  Rs. {finSummary.originalContractValue.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg bg-lcw-bg p-2.5">
+                <p className="text-slate-500">Approved Addl. Work</p>
+                <p className="text-sm font-bold text-lcw-navy">
+                  Rs. {finSummary.approvedAdditionalWork.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg bg-lcw-bg p-2.5">
+                <p className="text-slate-500">Revised Contract</p>
+                <p className="text-sm font-bold text-lcw-blue">
+                  Rs. {finSummary.revisedContractValue.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg bg-lcw-bg p-2.5">
+                <p className="text-slate-500">Discounts / Tax (GST)</p>
+                <p className="font-bold text-lcw-navy">
+                  -Rs. {finSummary.discounts.toLocaleString('en-IN')} / +Rs.{' '}
+                  {finSummary.taxAmount.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg bg-lcw-bg p-2.5">
+                <p className="text-slate-500">Advance Invoiced / Paid</p>
+                <p className="font-bold text-lcw-navy">
+                  Rs. {finSummary.advanceInvoiced.toLocaleString('en-IN')} / Rs.{' '}
+                  {finSummary.advanceReceived.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg bg-lcw-bg p-2.5">
+                <p className="text-slate-500">Progress / Final Invoiced</p>
+                <p className="font-bold text-lcw-navy">
+                  Rs. {finSummary.progressInvoices.toLocaleString('en-IN')} / Rs.{' '}
+                  {finSummary.finalInvoice.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-2.5">
+                <p className="text-slate-500">Total Official Invoiced</p>
+                <p className="text-sm font-bold text-lcw-navy">
+                  Rs. {finSummary.totalInvoiced.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-2.5">
+                <p className="text-slate-500">Total Actual Received</p>
+                <p className="text-sm font-bold text-lcw-blue">
+                  Rs. {finSummary.totalReceived.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="rounded-lg border border-lcw-navy/30 p-2.5">
+                <p className="text-slate-500">Outstanding / Overdue</p>
+                <p className="text-sm font-bold text-lcw-navy">
+                  Rs. {finSummary.contractBalanceRemaining.toLocaleString('en-IN')} (Overdue: Rs.{' '}
+                  {finSummary.overdueAmount.toLocaleString('en-IN')})
+                </p>
+              </div>
+            </div>
+
+            {hasPermission('finance.write') && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <form
+                  onSubmit={handleQuickMilestone}
+                  className="space-y-2 rounded-lg border border-slate-200 p-3"
+                >
+                  <p className="font-bold text-lcw-navy">Issue Milestone Invoice</p>
+                  <input
+                    required
+                    value={milestoneLabel}
+                    onChange={(e) => setMilestoneLabel(e.target.value)}
+                    placeholder="Milestone Label"
+                    className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+                  />
+                  <input
+                    required
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    value={milestoneAmount}
+                    onChange={(e) => setMilestoneAmount(e.target.value)}
+                    placeholder="Amount (INR)"
+                    className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded bg-lcw-blue py-1.5 font-bold text-lcw-white"
+                  >
+                    Create Milestone Invoice
+                  </button>
+                </form>
+
+                <form
+                  onSubmit={handleQuickFinalInvoice}
+                  className="space-y-2 rounded-lg border border-slate-200 p-3"
+                >
+                  <p className="font-bold text-lcw-navy">Generate Final Invoice</p>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={finalAdditional}
+                    onChange={(e) => setFinalAdditional(e.target.value)}
+                    placeholder="Approved Additional Work (INR)"
+                    className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+                  />
+                  <select
+                    value={finalMode}
+                    onChange={(e) =>
+                      setFinalMode(e.target.value as 'BALANCE_ONLY' | 'CUMULATIVE_SUMMARY')
+                    }
+                    className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+                  >
+                    <option value="BALANCE_ONLY">Balance-Only Final Invoice</option>
+                    <option value="CUMULATIVE_SUMMARY">Cumulative Contract Summary</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="w-full rounded bg-lcw-navy py-1.5 font-bold text-lcw-white"
+                  >
+                    Generate Final Settlement Invoice
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      <PdfPreviewModal
+        open={Boolean(certPreview)}
+        title={
+          certPreview
+            ? `Work Completion Certificate — ${certPreview.projectCode}`
+            : ''
+        }
+        fileName={`${certPreview?.completionCertCode || certPreview?.projectCode || 'completion'}.pdf`}
+        pdfPath={
+          certPreview
+            ? `/projects/${certPreview._id}/completion-certificate/pdf`
+            : undefined
+        }
+        onClose={() => setCertPreview(null)}
+      />
     </CrmShell>
   );
 }

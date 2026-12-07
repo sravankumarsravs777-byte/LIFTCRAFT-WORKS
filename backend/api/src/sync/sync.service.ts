@@ -51,6 +51,23 @@ export class SyncService {
         const payload = op.payload || {};
 
         switch (op.entityType) {
+          case 'JOB_RESPONSE': {
+            const saved = await this.reportsService.respondToAssignment(
+              technicianId,
+              userId,
+              String(payload.jobId || ''),
+              {
+                decision: payload.decision === 'REJECT' ? 'REJECT' : 'ACCEPT',
+                reason:
+                  typeof payload.reason === 'string'
+                    ? payload.reason
+                    : undefined,
+              },
+            );
+            serverId = String((saved.assignment as { _id: unknown })._id);
+            break;
+          }
+
           case 'GPS_CHECKIN':
           case 'GPS_CHECKOUT':
           case 'GPS_FAILURE': {
@@ -134,6 +151,18 @@ export class SyncService {
                 photoKeys: Array.isArray(payload.photoKeys)
                   ? (payload.photoKeys as string[])
                   : undefined,
+                customerSignOffName:
+                  typeof payload.customerSignOffName === 'string'
+                    ? payload.customerSignOffName
+                    : undefined,
+                customerSignOffMobile:
+                  typeof payload.customerSignOffMobile === 'string'
+                    ? payload.customerSignOffMobile
+                    : undefined,
+                customerSignatureNote:
+                  typeof payload.customerSignatureNote === 'string'
+                    ? payload.customerSignatureNote
+                    : undefined,
                 submittedAt: op.deviceTimestamp,
               },
             );

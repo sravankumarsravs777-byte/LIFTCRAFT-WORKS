@@ -7,8 +7,10 @@ import {
   IdentityDocumentType,
   UserRole,
   UserStatus,
+  UserType,
   VerificationStatus,
 } from '@lcw/shared';
+import * as bcrypt from 'bcryptjs';
 import * as fs from 'fs/promises';
 import { MongoMemoryReplSet, MongoMemoryServer } from 'mongodb-memory-server';
 import { Connection, Model } from 'mongoose';
@@ -21,6 +23,7 @@ import { getAppConfig, validateEnv } from '../src/config/env.config';
 import { TransactionService } from '../src/database/transaction.service';
 import { MaterialsService } from '../src/materials/materials.service';
 import { Material } from '../src/materials/schemas/material.schema';
+import { Role, RoleDocument } from '../src/users/schemas/role.schema';
 import { User, UserDocument } from '../src/users/schemas/user.schema';
 import { UsersService } from '../src/users/users.service';
 import {
@@ -39,6 +42,7 @@ describe('LIFTCRAFT WORKS Phase 3.1 Security, Bootstrap, Health, Retention & Tra
   let mongod: MongoMemoryServer;
   let storageDir: string;
   let userModel: Model<UserDocument>;
+  let roleModel: Model<RoleDocument>;
   let docModel: Model<VerificationDocumentDoc>;
   let auditModel: Model<AuditLogDocument>;
   let usersService: UsersService;
@@ -47,7 +51,10 @@ describe('LIFTCRAFT WORKS Phase 3.1 Security, Bootstrap, Health, Retention & Tra
   let connection: Connection;
 
   const SUPER_ADMIN_MOBILE = '9876500009';
-  const SUPER_ADMIN_PASS = 'LcwSuper@2026!';
+  const UPDATED_SUPER_ADMIN_MOBILE = '9440409484';
+  const SUPER_ADMIN_PASS = '  LcwSuper@2026!  ';
+  const RECOVERED_SUPER_ADMIN_PASS = '  RecoveredSuperAdminPassword1!  ';
+  const SUPER_ADMIN_EMAIL = 'superadmin@liftcraftworks.test';
 
   beforeAll(async () => {
     storageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lcw-remed-'));
@@ -81,6 +88,7 @@ describe('LIFTCRAFT WORKS Phase 3.1 Security, Bootstrap, Health, Retention & Tra
     await app.init();
 
     userModel = moduleRef.get<Model<UserDocument>>(getModelToken(User.name));
+    roleModel = moduleRef.get<Model<RoleDocument>>(getModelToken(Role.name));
     docModel = moduleRef.get<Model<VerificationDocumentDoc>>(
       getModelToken(VerificationDocument.name),
     );
@@ -137,6 +145,13 @@ describe('LIFTCRAFT WORKS Phase 3.1 Security, Bootstrap, Health, Retention & Tra
   });
 
   it('keeps Super Admin bootstrap idempotent across restarts and avoids duplicate Super Admins', async () => {
+    const original = await userModel
+      .findOne({ mobile: SUPER_ADMIN_MOBILE })
+      .select('+passwordHash');
+    expect(original).toBeTruthy();
+    expect(original?.email).toBe(SUPER_ADMIN_EMAIL);
+    const originalPasswordHash = original?.passwordHash;
+
     await usersService.seedDefaults();
     process.env.INITIAL_SUPER_ADMIN_MOBILE = '9876500099';
     await usersService.seedDefaults();
@@ -151,7 +166,339 @@ describe('LIFTCRAFT WORKS Phase 3.1 Security, Bootstrap, Health, Retention & Tra
     );
     expect(superAdmins.length).toBe(1);
     expect(superAdmins[0].mobile).toBe(SUPER_ADMIN_MOBILE);
+    const unchanged = await userModel
+      .findById(original?._id)
+      .select('+passwordHash');
+    expect(unchanged?.passwordHash).toBe(originalPasswordHash);
   });
+
+  it('authenticates CRM by mobile and email and rejects bad passwords, inactive, and non-CRM users', async () => {
+    const http = request(app.getHttpServer());
+
+    await http
+      .post('/api/v1/auth/crm/login')
+      .send({ password: SUPER_ADMIN_PASS })
+      .expect(400);
+
+    const mobileLogin = await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: `+91 ${SUPER_ADMIN_MOBILE}`,
+        password: SUPER_ADMIN_PASS,
+      })
+      .expect(201);
+    expect(mobileLogin.body.data.user.role).toBe(UserRole.SUPER_ADMIN);
+    expect(mobileLogin.body.data.user.permissions).toContain('*');
+
+    const emailLogin = await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: `  ${SUPER_ADMIN_EMAIL.toUpperCase()}  `,
+        password: SUPER_ADMIN_PASS,
+      })
+      .expect(201);
+    expect(emailLogin.body.data.user.email).toBe(SUPER_ADMIN_EMAIL);
+
+    await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: SUPER_ADMIN_MOBILE,
+        password: 'DefinitelyIncorrectPassword',
+      })
+      .expect(401);
+
+    const superAdmin = await userModel.findOne({
+      mobile: SUPER_ADMIN_MOBILE,
+    });
+    const superAdminRole = await roleModel.findOne({
+      name: UserRole.SUPER_ADMIN,
+    });
+    const technicianRole = await roleModel.findOne({
+      name: UserRole.TECHNICIAN,
+    });
+    expect(superAdmin).toBeTruthy();
+    expect(superAdminRole).toBeTruthy();
+    expect(technicianRole).toBeTruthy();
+
+    await userModel.create({
+      fullName: 'Inactive CRM User',
+      mobile: '9876500091',
+      email: 'inactive@liftcraftworks.test',
+      passwordHash: await bcrypt.hash('InactivePassword1!', 12),
+      userType: UserType.CRM_STAFF,
+      roleId: superAdminRole!._id,
+      department: 'Operations',
+      status: UserStatus.INACTIVE,
+    });
+    await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: 'inactive@liftcraftworks.test',
+        password: 'InactivePassword1!',
+      })
+      .expect(403);
+
+    await userModel.create({
+      fullName: 'Technician Login Rejection',
+      mobile: '9876500092',
+      passwordHash: await bcrypt.hash('TechnicianPassword1!', 12),
+      userType: UserType.TECHNICIAN,
+      roleId: technicianRole!._id,
+      department: 'Field Operations',
+      status: UserStatus.ACTIVE,
+    });
+    await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: '9876500092',
+        password: 'TechnicianPassword1!',
+      })
+      .expect(403);
+  }, 30000);
+
+  it('updates only the authenticated Super Admin mobile after reauthentication and checks conflicts', async () => {
+    const http = request(app.getHttpServer());
+    const original = await userModel
+      .findOne({ mobile: SUPER_ADMIN_MOBILE })
+      .select('+passwordHash');
+    const originalExtraPermissions = original?.extraPermissions;
+    const employeeRole = await roleModel.findOne({
+      name: UserRole.EMPLOYEE,
+    });
+    expect(original).toBeTruthy();
+    expect(employeeRole).toBeTruthy();
+
+    await userModel.create({
+      fullName: 'Mobile Conflict Employee',
+      mobile: '9440409485',
+      passwordHash: await bcrypt.hash('MobileConflictPass1!', 12),
+      userType: UserType.CRM_STAFF,
+      roleId: employeeRole!._id,
+      department: 'Operations',
+      status: UserStatus.ACTIVE,
+    });
+    const employeeLogin = await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: '9440409485',
+        password: 'MobileConflictPass1!',
+      })
+      .expect(201);
+
+    const updatePayload = {
+      currentPassword: SUPER_ADMIN_PASS,
+      newMobile: UPDATED_SUPER_ADMIN_MOBILE,
+    };
+    await http
+      .post('/api/v1/auth/super-admin/mobile')
+      .send(updatePayload)
+      .expect(401);
+    await http
+      .post('/api/v1/auth/super-admin/mobile')
+      .set(
+        'Authorization',
+        `Bearer ${employeeLogin.body.data.accessToken as string}`,
+      )
+      .send(updatePayload)
+      .expect(403);
+
+    const superLogin = await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: SUPER_ADMIN_MOBILE,
+        password: SUPER_ADMIN_PASS,
+      })
+      .expect(201);
+    const authorization = `Bearer ${
+      superLogin.body.data.accessToken as string
+    }`;
+
+    await http
+      .post('/api/v1/auth/super-admin/mobile')
+      .set('Authorization', authorization)
+      .send({ ...updatePayload, currentPassword: 'IncorrectPassword1!' })
+      .expect(401);
+    await http
+      .post('/api/v1/auth/super-admin/mobile')
+      .set('Authorization', authorization)
+      .send({ ...updatePayload, newMobile: '9440409485' })
+      .expect(409);
+
+    const unchanged = await userModel
+      .findById(original!._id)
+      .select('+passwordHash');
+    expect(unchanged?.mobile).toBe(SUPER_ADMIN_MOBILE);
+    expect(unchanged?.passwordHash).toBe(original?.passwordHash);
+    expect(await userModel.exists({ mobile: '9440409485' })).toBeTruthy();
+
+    const updated = await http
+      .post('/api/v1/auth/super-admin/mobile')
+      .set('Authorization', authorization)
+      .send(updatePayload)
+      .expect(201);
+    expect(updated.body.data).toEqual({
+      updated: true,
+      mobile: UPDATED_SUPER_ADMIN_MOBILE,
+    });
+
+    const persisted = await userModel
+      .findById(original!._id)
+      .select('+passwordHash');
+    expect(persisted?.mobile).toBe(UPDATED_SUPER_ADMIN_MOBILE);
+    expect(persisted?.email).toBe(SUPER_ADMIN_EMAIL);
+    expect(persisted?.roleId.toString()).toBe(original?.roleId.toString());
+    expect(persisted?.userType).toBe(UserType.CRM_STAFF);
+    expect(persisted?.status).toBe(UserStatus.ACTIVE);
+    expect(persisted?.passwordHash).toBe(original?.passwordHash);
+    expect(persisted?.extraPermissions).toEqual(originalExtraPermissions);
+    expect(await userModel.exists({ mobile: SUPER_ADMIN_MOBILE })).toBeNull();
+    expect(await userModel.exists({ mobile: '9440409485' })).toBeTruthy();
+
+    await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: UPDATED_SUPER_ADMIN_MOBILE,
+        password: SUPER_ADMIN_PASS,
+      })
+      .expect(201);
+    await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: SUPER_ADMIN_MOBILE,
+        password: SUPER_ADMIN_PASS,
+      })
+      .expect(401);
+
+    const mobileAudit = await auditModel
+      .findOne({
+        action: 'SUPER_ADMIN_MOBILE_UPDATED',
+        entityId: original!._id.toString(),
+      })
+      .lean();
+    expect(mobileAudit).toBeTruthy();
+    expect(JSON.stringify(mobileAudit)).not.toContain('9440409484');
+    expect(JSON.stringify(mobileAudit)).not.toContain(SUPER_ADMIN_MOBILE);
+  }, 30000);
+
+  it('restricts Super Admin recovery, revokes refresh sessions, and audits the password change', async () => {
+    const http = request(app.getHttpServer());
+    const superAdmin = await userModel.findOne({
+      email: SUPER_ADMIN_EMAIL,
+    });
+    expect(superAdmin).toBeTruthy();
+
+    const recoveryBody = {
+      userId: superAdmin!._id.toString(),
+      newPassword: RECOVERED_SUPER_ADMIN_PASS,
+    };
+
+    await http
+      .post('/api/v1/auth/super-admin/credentials/recover')
+      .send(recoveryBody)
+      .expect(401);
+
+    const employeeRole = await roleModel.findOne({
+      name: UserRole.EMPLOYEE,
+    });
+    expect(employeeRole).toBeTruthy();
+    await userModel.create({
+      fullName: 'Recovery Authorization Employee',
+      mobile: '9876500093',
+      passwordHash: await bcrypt.hash('RecoveryEmployeePassword1!', 12),
+      userType: UserType.CRM_STAFF,
+      roleId: employeeRole!._id,
+      department: 'Operations',
+      status: UserStatus.ACTIVE,
+    });
+    const employeeLogin = await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: '9876500093',
+        password: 'RecoveryEmployeePassword1!',
+      })
+      .expect(201);
+    await http
+      .post('/api/v1/auth/super-admin/credentials/recover')
+      .set(
+        'Authorization',
+        `Bearer ${employeeLogin.body.data.accessToken as string}`,
+      )
+      .send(recoveryBody)
+      .expect(403);
+
+    const superLogin = await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: UPDATED_SUPER_ADMIN_MOBILE,
+        password: SUPER_ADMIN_PASS,
+      })
+      .expect(201);
+    const oldRefreshToken = superLogin.body.data.refreshToken as string;
+    await http
+      .post('/api/v1/auth/super-admin/credentials/recover')
+      .set(
+        'Authorization',
+        `Bearer ${superLogin.body.data.accessToken as string}`,
+      )
+      .send({ ...recoveryBody, newPassword: 'short' })
+      .expect(400);
+
+    const recovery = await http
+      .post('/api/v1/auth/super-admin/credentials/recover')
+      .set(
+        'Authorization',
+        `Bearer ${superLogin.body.data.accessToken as string}`,
+      )
+      .send(recoveryBody)
+      .expect(201);
+    expect(recovery.body.data).toEqual({ updated: true });
+    expect(JSON.stringify(recovery.body)).not.toContain(
+      recoveryBody.newPassword,
+    );
+
+    const updatedUser = await userModel
+      .findById(superAdmin!._id)
+      .select('+passwordHash +refreshTokenHashes +resetTokenHash +resetTokenExpiresAt');
+    expect(updatedUser?.roleId.toString()).toBe(superAdmin?.roleId.toString());
+    expect(updatedUser?.status).toBe(UserStatus.ACTIVE);
+    expect(updatedUser?.mobile).toBe(UPDATED_SUPER_ADMIN_MOBILE);
+    expect(updatedUser?.email).toBe(SUPER_ADMIN_EMAIL);
+    expect(updatedUser?.refreshTokenHashes).toHaveLength(0);
+    expect(
+      await bcrypt.compare(recoveryBody.newPassword, updatedUser!.passwordHash),
+    ).toBe(true);
+
+    await http
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: oldRefreshToken })
+      .expect(401);
+    await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: SUPER_ADMIN_EMAIL,
+        password: RECOVERED_SUPER_ADMIN_PASS,
+      })
+      .expect(201);
+    await http
+      .post('/api/v1/auth/crm/login')
+      .send({
+        identifier: UPDATED_SUPER_ADMIN_MOBILE,
+        password: RECOVERED_SUPER_ADMIN_PASS,
+      })
+      .expect(201);
+
+    const recoveryAudit = await auditModel
+      .findOne({
+        action: 'SUPER_ADMIN_CREDENTIALS_RECOVERED',
+        entityId: superAdmin!._id.toString(),
+      })
+      .lean();
+    expect(recoveryAudit).toBeTruthy();
+    expect(JSON.stringify(recoveryAudit)).not.toContain(
+      recoveryBody.newPassword,
+    );
+    expect(JSON.stringify(recoveryAudit)).not.toContain(SUPER_ADMIN_PASS);
+  }, 30000);
 
   it('enforces uploads/materials authorization, assigned technician checks, and refresh rejection for INACTIVE/SUSPENDED users', async () => {
     const http = request(app.getHttpServer());
@@ -160,10 +507,15 @@ describe('LIFTCRAFT WORKS Phase 3.1 Security, Bootstrap, Health, Retention & Tra
     const readyRes = await http.get('/api/v1/health/ready').expect(200);
     expect(readyRes.body.data.status).toBe('ready');
     expect(readyRes.body.data.checks.database).toBe('up');
+    const liveRes = await http.get('/api/v1/health/live').expect(200);
+    expect(liveRes.body.data.status).toBe('ok');
 
     const superLogin = await http
       .post('/api/v1/auth/crm/login')
-      .send({ identifier: SUPER_ADMIN_MOBILE, password: SUPER_ADMIN_PASS })
+      .send({
+        identifier: UPDATED_SUPER_ADMIN_MOBILE,
+        password: RECOVERED_SUPER_ADMIN_PASS,
+      })
       .expect(201);
     const superToken = superLogin.body.data.accessToken as string;
 
@@ -395,7 +747,10 @@ describe('LIFTCRAFT WORKS Phase 3.1 Security, Bootstrap, Health, Retention & Tra
     const http = request(app.getHttpServer());
     const superLogin = await http
       .post('/api/v1/auth/crm/login')
-      .send({ identifier: SUPER_ADMIN_MOBILE, password: SUPER_ADMIN_PASS })
+      .send({
+        identifier: UPDATED_SUPER_ADMIN_MOBILE,
+        password: RECOVERED_SUPER_ADMIN_PASS,
+      })
       .expect(201);
     const superToken = superLogin.body.data.accessToken as string;
 
@@ -531,5 +886,7 @@ describe('LIFTCRAFT WORKS Phase 3.1 Security, Bootstrap, Health, Retention & Tra
     expect(res.body.statusCode).toBe(503);
     const live = await http.get('/api/v1/health').expect(200);
     expect(live.body.data.status).toBe('ok');
+    const liveEndpoint = await http.get('/api/v1/health/live').expect(200);
+    expect(liveEndpoint.body.data.status).toBe('ok');
   });
 });

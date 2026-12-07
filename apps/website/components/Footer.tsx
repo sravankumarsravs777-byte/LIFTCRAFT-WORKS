@@ -53,6 +53,22 @@ export function Footer() {
             </li>
             <li>
               <Link
+                href="/products"
+                className="transition-colors hover:text-[#1E95D0]"
+              >
+                Products &amp; Solutions
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/amc-services"
+                className="transition-colors hover:text-[#1E95D0]"
+              >
+                AMC Services
+              </Link>
+            </li>
+            <li>
+              <Link
                 href="/projects"
                 className="transition-colors hover:text-[#1E95D0]"
               >
@@ -169,7 +185,21 @@ export function Footer() {
             &copy; {new Date().getFullYear()} {LCW_CONTACT.companyName} (
             {LCW_CONTACT.shortName}). All rights reserved.
           </p>
-          <p>Lifts &amp; Elevators • CCTV &amp; Security • Electrical Services</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link
+              href="/privacy-policy"
+              className="transition-colors hover:text-[#1E95D0]"
+            >
+              Privacy Policy
+            </Link>
+            <Link
+              href="/terms-and-conditions"
+              className="transition-colors hover:text-[#1E95D0]"
+            >
+              Terms &amp; Conditions
+            </Link>
+            <span>Lifts &amp; Elevators • CCTV &amp; Security • Electrical</span>
+          </div>
         </div>
       </div>
     </footer>

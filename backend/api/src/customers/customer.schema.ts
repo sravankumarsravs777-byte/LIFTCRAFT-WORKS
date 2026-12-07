@@ -3,6 +3,24 @@ import { HydratedDocument, Types } from 'mongoose';
 
 export type CustomerDocument = HydratedDocument<Customer>;
 
+@Schema({ _id: false })
+export class CustomerLocation {
+  @Prop({ type: String, required: true, trim: true })
+  label: string;
+
+  @Prop({ type: String, required: true, trim: true })
+  address: string;
+
+  @Prop({ type: String, trim: true })
+  contactName?: string;
+
+  @Prop({ type: String, trim: true })
+  contactMobile?: string;
+
+  @Prop({ type: Boolean, default: false })
+  isPrimary?: boolean;
+}
+
 @Schema({ collection: 'customers', timestamps: true })
 export class Customer {
   @Prop({ type: String, required: true, unique: true })
@@ -25,6 +43,9 @@ export class Customer {
 
   @Prop({ type: String, trim: true })
   billingAddress?: string;
+
+  @Prop({ type: [CustomerLocation], default: [] })
+  locations: CustomerLocation[];
 
   @Prop({ type: String, trim: true })
   gstNumber?: string;

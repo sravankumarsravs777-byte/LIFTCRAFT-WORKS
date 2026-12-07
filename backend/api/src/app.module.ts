@@ -3,6 +3,8 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AmcModule } from './amc/amc.module';
+import { AgreementsModule } from './agreements/agreements.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { AuthModule } from './auth/auth.module';
 import { CommonModule } from './common/common.module';
@@ -15,13 +17,17 @@ import { getAppConfig, validateEnv } from './config/env.config';
 import { CustomersModule } from './customers/customers.module';
 import { DatabaseModule } from './database/database.module';
 import { EnquiriesModule } from './enquiries/enquiries.module';
+import { FinanceModule } from './finance/finance.module';
 import { GpsModule } from './gps/gps.module';
 import { HealthController } from './health.controller';
 import { JobsModule } from './jobs/jobs.module';
 import { MaterialsModule } from './materials/materials.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ProjectsModule } from './projects/projects.module';
+import { QuotationsModule } from './quotations/quotations.module';
 import { ReportsModule } from './reports/reports.module';
+import { SettingsModule } from './settings/settings.module';
+import { PdfModule } from './common/pdf/pdf.module';
 import { SitesModule } from './sites/sites.module';
 import { SyncModule } from './sync/sync.module';
 import { TechniciansModule } from './technicians/technicians.module';
@@ -53,12 +59,18 @@ import { VerificationModule } from './verification/verification.module';
     UsersModule,
     NotificationsModule,
     UploadsModule,
+    SettingsModule,
+    PdfModule,
     TechniciansModule,
     VerificationModule,
     AuthModule,
     CustomersModule,
     EnquiriesModule,
+    QuotationsModule,
     ProjectsModule,
+    AmcModule,
+    AgreementsModule,
+    FinanceModule,
     SitesModule,
     JobsModule,
     GpsModule,

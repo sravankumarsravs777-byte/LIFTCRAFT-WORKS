@@ -1,5 +1,10 @@
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+const DEFAULT_API_BASE =
+  process.env.NODE_ENV === 'production'
+    ? 'https://lcwapi-production.up.railway.app/api/v1'
+    : 'http://localhost:4000/api/v1';
+const API_BASE = (
+  process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || DEFAULT_API_BASE
+).replace(/\/+$/, '');
 
 const ACCESS_KEY = 'lcw_crm_access_token';
 const REFRESH_KEY = 'lcw_crm_refresh_token';
@@ -10,6 +15,7 @@ export interface CrmUserProfile {
   fullName: string;
   mobile: string;
   email?: string;
+  avatarUrl?: string;
   role: string;
   department: string;
   permissions: string[];
@@ -17,6 +23,19 @@ export interface CrmUserProfile {
 
 export function getApiBaseUrl(): string {
   return API_BASE;
+}
+
+export async function fetchApi(
+  path: string,
+  options: RequestInit = {},
+): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE}${path}`, options);
+  } catch {
+    throw new Error(
+      'Unable to reach the LCW API. Check API availability, CORS, or network access, then try again.',
+    );
+  }
 }
 
 export function getStoredTokens(): {
@@ -63,7 +82,7 @@ async function tryRefreshTokens(): Promise<string | null> {
   if (!refreshToken) return null;
 
   try {
-    const res = await fetch(`${API_BASE}/auth/refresh`, {
+    const res = await fetchApi('/auth/refresh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
@@ -97,22 +116,58 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
 
-  let res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  let res = await fetchApi(path, { ...options, headers });
 
   if (res.status === 401) {
     const nextToken = await tryRefreshTokens();
     if (nextToken) {
       headers.set('Authorization', `Bearer ${nextToken}`);
-      res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      res = await fetchApi(path, { ...options, headers });
     }
   }
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok || json.success === false) {
-    const message = Array.isArray(json.message)
-      ? json.message.join(', ')
-      : json.message || `Request failed (${res.status})`;
+    const message =
+      (Array.isArray(json.message)
+        ? json.message.join(', ')
+        : json.message) ||
+      (res.status >= 500
+        ? 'The LCW API is temporarily unavailable. Please try again later.'
+        : `Request failed (${res.status})`);
     throw new Error(message);
   }
   return json.data as T;
+}
+
+export async function downloadApiFile(
+  path: string,
+  filename: string,
+): Promise<void> {
+  const { accessToken } = getStoredTokens();
+  const headers = new Headers();
+  if (accessToken) {
+    headers.set('Authorization', `Bearer ${accessToken}`);
+  }
+
+  let res = await fetchApi(path, { headers });
+  if (res.status === 401) {
+    const nextToken = await tryRefreshTokens();
+    if (nextToken) {
+      headers.set('Authorization', `Bearer ${nextToken}`);
+      res = await fetchApi(path, { headers });
+    }
+  }
+  if (!res.ok) {
+    throw new Error(`Failed to download file (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }

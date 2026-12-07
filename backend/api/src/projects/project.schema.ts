@@ -19,6 +19,21 @@ export class ProjectFileRef {
   uploadedAt: Date;
 }
 
+@Schema({ _id: false })
+export class ProjectMilestone {
+  @Prop({ type: String, required: true, trim: true })
+  title: string;
+
+  @Prop({ type: Date })
+  dueDate?: Date;
+
+  @Prop({ type: Boolean, default: false })
+  completed: boolean;
+
+  @Prop({ type: Date })
+  completedAt?: Date;
+}
+
 @Schema({ collection: 'projects', timestamps: true })
 export class Project {
   @Prop({ type: String, required: true, unique: true })
@@ -44,14 +59,47 @@ export class Project {
   })
   status: ProjectStatus;
 
+  @Prop({ type: Number, min: 0 })
+  budget?: number;
+
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  projectManagerId?: Types.ObjectId;
+
+  @Prop({ type: [ProjectMilestone], default: [] })
+  milestones: ProjectMilestone[];
+
   @Prop({ type: Date })
   startDate?: Date;
 
   @Prop({ type: Date })
   targetEndDate?: Date;
 
+  @Prop({ type: Date })
+  completedAt?: Date;
+
+  @Prop({ type: String, trim: true })
+  completionSummary?: string;
+
   @Prop({ type: [ProjectFileRef], default: [] })
   documents: ProjectFileRef[];
+
+  @Prop({ type: String, trim: true })
+  completionCertCode?: string;
+
+  @Prop({ type: Date })
+  completionCertIssuedAt?: Date;
+
+  @Prop({ type: String, trim: true })
+  completionCertNotes?: string;
+
+  @Prop({ type: String, trim: true })
+  completionSignoffCustomer?: string;
+
+  @Prop({ type: Object })
+  completionCertSnapshot?: Record<string, unknown>;
+
+  @Prop({ type: String })
+  completionCertPdfKey?: string;
 
   @Prop({ type: Types.ObjectId, ref: 'User' })
   createdBy?: Types.ObjectId;

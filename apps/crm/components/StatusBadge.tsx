@@ -6,36 +6,63 @@ interface StatusBadgeProps {
 
 export function StatusBadge({ status }: StatusBadgeProps) {
   const normalized = status.toUpperCase();
-  const isAccent = [
+  const isSuccess = [
     'VERIFIED',
     'COMPLETED',
     'WORK_COMPLETED',
     'ACTIVE',
     'APPROVED',
-    'DISPATCHED',
+    'ACCEPTED',
+    'SIGNED',
+    'PAID',
+    'ISSUED',
     'RECEIVED',
     'CONVERTED',
-    'IN_PROGRESS',
   ].includes(normalized);
 
-  const isStrong = [
+  const isWarningOrProgress = [
+    'NEW',
+    'CONTACTED',
+    'SITE_INSPECTION',
+    'QUOTATION_SENT',
+    'SENT',
+    'VIEWED',
+    'PARTIALLY_PAID',
+    'DISPATCHED',
+    'IN_PROGRESS',
+    'PENDING',
+    'REQUESTED',
+    'ASSIGNED',
+    'PAUSED',
+    'WAITING_MATERIAL',
+    'PROFORMA',
+    'DRAFT',
+  ].includes(normalized);
+
+  const isDanger = [
     'REJECTED',
     'CRITICAL',
     'HIGH',
+    'OVERDUE',
     'MATERIAL_EXHAUSTED',
     'CANCELLED',
     'LOST',
+    'EXPIRED',
+    'TERMINATED',
+    'REFUNDED',
   ].includes(normalized);
 
-  const cls = isAccent
-    ? 'border-lcw-blue/40 bg-lcw-blue/10 text-lcw-blue'
-    : isStrong
-      ? 'border-lcw-navy bg-lcw-navy text-lcw-white'
-      : 'border-slate-300 bg-lcw-bg text-lcw-navy';
+  const cls = isSuccess
+    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+    : isWarningOrProgress
+      ? 'border-[#FF8A00]/30 bg-[#FF8A00]/10 text-[#B85D00]'
+      : isDanger
+        ? 'border-rose-200 bg-rose-50 text-rose-700'
+        : 'border-slate-200 bg-lcw-bg text-lcw-navy';
 
   return (
     <span
-      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${cls}`}
+      className={`inline-flex items-center rounded-lg border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${cls}`}
     >
       {status.replace(/_/g, ' ')}
     </span>

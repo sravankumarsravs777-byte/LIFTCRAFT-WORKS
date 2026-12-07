@@ -19,6 +19,30 @@ interface CustomerRecord {
   gstNumber?: string;
 }
 
+interface CustomerHistoryPayload {
+  projects: ProjectSummary[];
+  quotations: Array<{
+    _id: string;
+    quotationCode: string;
+    title: string;
+    grandTotal: number;
+    status: string;
+  }>;
+  invoices: Array<{
+    _id: string;
+    invoiceCode: string;
+    grandTotal: number;
+    balanceDue: number;
+    status: string;
+  }>;
+  serviceJobs: Array<{
+    _id: string;
+    jobCode: string;
+    title: string;
+    status: string;
+  }>;
+}
+
 interface ProjectSummary {
   _id: string;
   projectCode: string;
@@ -32,8 +56,19 @@ export default function CustomersPage() {
   const [rows, setRows] = useState<CustomerRecord[]>([]);
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+
+  useEffect(() => {
+    if (
+      new URLSearchParams(window.location.search).get('new') === '1' &&
+      hasPermission('customers.write')
+    ) {
+      setCreateOpen(true);
+    }
+  }, [hasPermission]);
   const [selected, setSelected] = useState<CustomerRecord | null>(null);
   const [customerProjects, setCustomerProjects] = useState<ProjectSummary[]>([]);
+  const [customerHistory, setCustomerHistory] =
+    useState<CustomerHistoryPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [form, setForm] = useState({
@@ -63,11 +98,13 @@ export default function CustomersPage() {
 
   async function openDetails(customer: CustomerRecord) {
     setSelected(customer);
+    setCustomerHistory(null);
     try {
-      const res = await apiFetch<{ items: ProjectSummary[] }>(
-        `/projects?customerId=${customer._id}`,
+      const res = await apiFetch<CustomerHistoryPayload>(
+        `/customers/${customer._id}/history`,
       );
-      setCustomerProjects(res.items);
+      setCustomerProjects(res.projects);
+      setCustomerHistory(res);
     } catch {
       setCustomerProjects([]);
     }
@@ -311,6 +348,43 @@ export default function CustomersPage() {
                 </ul>
               )}
             </div>
+
+            {customerHistory && (
+              <div className="grid gap-3 border-t border-slate-200 pt-3 text-xs sm:grid-cols-3">
+                <div className="rounded-lg bg-lcw-bg p-3">
+                  <p className="font-bold text-lcw-navy">
+                    Quotations ({customerHistory.quotations.length})
+                  </p>
+                  {customerHistory.quotations.slice(0, 3).map((q) => (
+                    <p key={q._id} className="mt-1 text-slate-600">
+                      {q.quotationCode} &bull; Rs.{' '}
+                      {q.grandTotal.toLocaleString('en-IN')} ({q.status})
+                    </p>
+                  ))}
+                </div>
+                <div className="rounded-lg bg-lcw-bg p-3">
+                  <p className="font-bold text-lcw-navy">
+                    Invoices ({customerHistory.invoices.length})
+                  </p>
+                  {customerHistory.invoices.slice(0, 3).map((inv) => (
+                    <p key={inv._id} className="mt-1 text-slate-600">
+                      {inv.invoiceCode} &bull; Due Rs.{' '}
+                      {inv.balanceDue.toLocaleString('en-IN')} ({inv.status})
+                    </p>
+                  ))}
+                </div>
+                <div className="rounded-lg bg-lcw-bg p-3">
+                  <p className="font-bold text-lcw-navy">
+                    Service Jobs ({customerHistory.serviceJobs.length})
+                  </p>
+                  {customerHistory.serviceJobs.slice(0, 3).map((j) => (
+                    <p key={j._id} className="mt-1 text-slate-600">
+                      {j.jobCode} &bull; {j.status}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Modal>

@@ -105,6 +105,70 @@ export class MaterialsService {
     return this.materialModel.find(filter).sort({ name: 1 }).lean();
   }
 
+  async listLowStock() {
+    return this.materialModel
+      .find({ $expr: { $lte: ['$currentStock', '$reorderLevel'] } })
+      .sort({ currentStock: 1 })
+      .lean();
+  }
+
+  async restockMaterial(
+    id: string,
+    dto: {
+      quantity: number;
+      vendorName?: string;
+      invoiceReference?: string;
+      remarks?: string;
+    },
+    actorId: string,
+    actorRole: string,
+  ) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException('Material not found');
+    }
+    const qty = Number(dto.quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      throw new BadRequestException('Restock quantity must be positive');
+    }
+
+    const updated = await this.materialModel.findByIdAndUpdate(
+      id,
+      { $inc: { currentStock: qty } },
+      { new: true },
+    );
+    if (!updated) throw new NotFoundException('Material not found');
+
+    const noteParts = [
+      dto.vendorName ? `Vendor: ${dto.vendorName.trim()}` : '',
+      dto.invoiceReference ? `Ref: ${dto.invoiceReference.trim()}` : '',
+      dto.remarks?.trim() || '',
+    ].filter(Boolean);
+
+    await this.txModel.create({
+      materialId: updated._id,
+      transactionType: InventoryTransactionType.RESTOCK,
+      quantityDelta: qty,
+      balanceAfter: updated.currentStock,
+      performedBy: new Types.ObjectId(actorId),
+      remarks: noteParts.join(' | ') || 'Purchase restock',
+    });
+
+    await this.auditLogsService.log({
+      actorUserId: actorId,
+      actorRole,
+      action: 'MATERIAL_RESTOCKED',
+      entityType: 'Material',
+      entityId: updated._id.toString(),
+      afterState: {
+        sku: updated.sku,
+        addedQty: qty,
+        currentStock: updated.currentStock,
+      },
+    });
+
+    return updated;
+  }
+
   async createRequest(
     dto: {
       operationId?: string;
@@ -324,6 +388,15 @@ export class MaterialsService {
         }
         balanceAfter = updatedMaterial.currentStock;
         reqDoc.materialId = linkedMaterialId;
+        if (updatedMaterial.currentStock <= updatedMaterial.reorderLevel) {
+          await this.notificationsService.notifyCrmAdmins({
+            type: NotificationType.MATERIAL_REQUEST,
+            title: `Low Stock Alert: ${updatedMaterial.name}`,
+            message: `SKU ${updatedMaterial.sku} dropped to ${updatedMaterial.currentStock} ${updatedMaterial.unit} (reorder level ${updatedMaterial.reorderLevel}).`,
+            entityType: 'Material',
+            entityId: updatedMaterial._id.toString(),
+          });
+        }
       }
 
       reqDoc.dispatchedQty = dispatchedQty;

@@ -21,6 +21,9 @@ export function SiteReportScreen({
   const [reportType, setReportType] =
     useState<(typeof REPORT_TYPES)[number]>('PROGRESS_REPORT');
   const [summary, setSummary] = useState('');
+  const [customerSignOffName, setCustomerSignOffName] = useState('');
+  const [customerSignOffMobile, setCustomerSignOffMobile] = useState('');
+  const [customerSignatureNote, setCustomerSignatureNote] = useState('');
   const [saving, setSaving] = useState(false);
 
   async function handleSubmit() {
@@ -33,6 +36,9 @@ export function SiteReportScreen({
         jobId,
         reportType,
         summary: summary.trim(),
+        customerSignOffName: customerSignOffName.trim() || undefined,
+        customerSignOffMobile: customerSignOffMobile.trim() || undefined,
+        customerSignatureNote: customerSignatureNote.trim() || undefined,
       },
     });
     await syncEngine.syncNow().catch(() => {});
@@ -80,6 +86,28 @@ export function SiteReportScreen({
           value={summary}
           onChangeText={setSummary}
           placeholder="Work completed, client remarks, or additional work details..."
+        />
+
+        <LcwInput
+          label="Customer Signatory Name (Optional)"
+          value={customerSignOffName}
+          onChangeText={setCustomerSignOffName}
+          placeholder="Name of site representative confirming work"
+        />
+
+        <LcwInput
+          label="Customer Signatory Mobile (Optional)"
+          keyboardType="phone-pad"
+          value={customerSignOffMobile}
+          onChangeText={setCustomerSignOffMobile}
+          placeholder="10-digit mobile number"
+        />
+
+        <LcwInput
+          label="Customer Confirmation / Signature Note"
+          value={customerSignatureNote}
+          onChangeText={setCustomerSignatureNote}
+          placeholder="e.g., Inspected & verified satisfied by site supervisor"
         />
 
         <LcwButton

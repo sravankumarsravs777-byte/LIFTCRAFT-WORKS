@@ -2,19 +2,33 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import {
+  AttendanceStatus,
+  LCW_ID_PREFIXES,
+  LeaveStatus,
   normalizeIndianMobile,
   UserRole,
   UserStatus,
   UserType,
 } from '@lcw/shared';
 import * as bcrypt from 'bcryptjs';
-import { Model, Types } from 'mongoose';
+import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { getInitialSuperAdminBootstrap } from '../config/env.config';
+import { CounterService } from '../database/counter.service';
+import {
+  AttendanceDocument,
+  AttendanceRecord,
+} from './schemas/attendance.schema';
+import {
+  LeaveRequest,
+  LeaveRequestDocument,
+} from './schemas/leave-request.schema';
 import { Permission, PermissionDocument } from './schemas/permission.schema';
 import { Role, RoleDocument } from './schemas/role.schema';
 import { User, UserDocument } from './schemas/user.schema';
@@ -27,6 +41,11 @@ export const DEFAULT_PERMISSIONS: Array<{
   { key: 'dashboard.read', module: 'Dashboard', description: 'View CRM dashboard metrics' },
   { key: 'enquiries.read', module: 'Enquiries', description: 'View enquiries' },
   { key: 'enquiries.write', module: 'Enquiries', description: 'Create/update enquiries and follow-ups' },
+  { key: 'quotations.read', module: 'Quotations', description: 'View quotations & PDF exports' },
+  { key: 'quotations.write', module: 'Quotations', description: 'Create, edit & send quotations' },
+  { key: 'quotations.approve', module: 'Quotations', description: 'Approve or reject quotations' },
+  { key: 'finance.read', module: 'Finance', description: 'View invoices, payments, expenses & GST reports' },
+  { key: 'finance.write', module: 'Finance', description: 'Issue invoices, record payments & expenses' },
   { key: 'customers.read', module: 'Customers', description: 'View customers' },
   { key: 'customers.write', module: 'Customers', description: 'Create/update customers' },
   { key: 'projects.read', module: 'Projects', description: 'View projects' },
@@ -44,6 +63,11 @@ export const DEFAULT_PERMISSIONS: Array<{
   { key: 'employees.read', module: 'Employees', description: 'View employees & roles' },
   { key: 'employees.write', module: 'Employees', description: 'Manage employees & permissions' },
   { key: 'audit.read', module: 'Audit Logs', description: 'View audit logs' },
+  {
+    key: 'settings.payment.manage',
+    module: 'Settings',
+    description: 'Configure Payment Settings, UPI QR, Bank Details & PDF Signatures',
+  },
 ];
 
 const ROLE_DEFAULTS: Record<string, { description: string; permissions: string[] }> = {
@@ -53,9 +77,36 @@ const ROLE_DEFAULTS: Record<string, { description: string; permissions: string[]
   },
   [UserRole.ADMIN]: {
     description: 'Operations administrator',
-    permissions: DEFAULT_PERMISSIONS.filter((p) => p.key !== 'employees.write').map(
-      (p) => p.key,
-    ),
+    permissions: DEFAULT_PERMISSIONS.filter(
+      (p) => p.key !== 'employees.write' && p.key !== 'settings.payment.manage',
+    ).map((p) => p.key),
+  },
+  [UserRole.MANAGER]: {
+    description:
+      'Department manager with operational management and technician assignment access',
+    permissions: [
+      'dashboard.read',
+      'enquiries.read',
+      'enquiries.write',
+      'quotations.read',
+      'quotations.write',
+      'quotations.approve',
+      'finance.read',
+      'customers.read',
+      'customers.write',
+      'projects.read',
+      'projects.write',
+      'sites.read',
+      'sites.write',
+      'jobs.read',
+      'jobs.write',
+      'jobs.assign',
+      'technicians.read',
+      'materials.read',
+      'materials.approve',
+      'reports.read',
+      'employees.read',
+    ],
   },
   [UserRole.EMPLOYEE]: {
     description: 'Standard CRM employee with configurable department permissions',
@@ -63,6 +114,8 @@ const ROLE_DEFAULTS: Record<string, { description: string; permissions: string[]
       'dashboard.read',
       'enquiries.read',
       'enquiries.write',
+      'quotations.read',
+      'quotations.write',
       'customers.read',
       'projects.read',
       'sites.read',
@@ -79,11 +132,18 @@ const ROLE_DEFAULTS: Record<string, { description: string; permissions: string[]
 
 @Injectable()
 export class UsersService implements OnModuleInit {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(Role.name) private readonly roleModel: Model<RoleDocument>,
     @InjectModel(Permission.name)
     private readonly permissionModel: Model<PermissionDocument>,
+    @InjectModel(AttendanceRecord.name)
+    private readonly attendanceModel: Model<AttendanceDocument>,
+    @InjectModel(LeaveRequest.name)
+    private readonly leaveModel: Model<LeaveRequestDocument>,
+    private readonly counterService: CounterService,
     private readonly auditLogsService: AuditLogsService,
   ) {}
 
@@ -112,79 +172,86 @@ export class UsersService implements OnModuleInit {
         },
         { upsert: true },
       );
-    }
-
-    // Optional initial Super Admin bootstrap ONLY when explicitly configured via env
-    const bootstrapMobile = process.env.INITIAL_SUPER_ADMIN_MOBILE?.trim();
-    const bootstrapPassword = process.env.INITIAL_SUPER_ADMIN_PASSWORD?.trim();
-    if (Boolean(bootstrapMobile) !== Boolean(bootstrapPassword)) {
-      throw new Error(
-        'INITIAL_SUPER_ADMIN_MOBILE and INITIAL_SUPER_ADMIN_PASSWORD must both be configured together',
-      );
-    }
-    if (bootstrapMobile && bootstrapPassword) {
-      const normalized = normalizeIndianMobile(bootstrapMobile);
-      if (!normalized) {
-        throw new Error('Invalid INITIAL_SUPER_ADMIN_MOBILE format');
-      }
-      if (bootstrapPassword.length < 8) {
-        throw new Error(
-          'INITIAL_SUPER_ADMIN_PASSWORD must be at least 8 characters',
+      if (name !== UserRole.SUPER_ADMIN && name !== UserRole.TECHNICIAN) {
+        const upgradeKeys = def.permissions.filter(
+          (k) => k.startsWith('quotations.') || k.startsWith('finance.'),
         );
-      }
-
-      const superRole = await this.roleModel.findOne({
-        name: UserRole.SUPER_ADMIN,
-      });
-      if (!superRole) {
-        return;
-      }
-
-      const emailNormalized = process.env.INITIAL_SUPER_ADMIN_EMAIL?.trim()
-        ? process.env.INITIAL_SUPER_ADMIN_EMAIL.trim().toLowerCase()
-        : undefined;
-
-      const existingSuperAdmin = await this.userModel.exists({
-        roleId: superRole._id,
-      });
-      const existingByIdentity = await this.userModel.exists({
-        $or: [
-          { mobile: normalized },
-          ...(emailNormalized ? [{ email: emailNormalized }] : []),
-        ],
-      });
-
-      if (!existingSuperAdmin && !existingByIdentity) {
-        const passwordHash = await bcrypt.hash(bootstrapPassword, 12);
-        try {
-          const created = await this.userModel.create({
-            fullName:
-              process.env.INITIAL_SUPER_ADMIN_NAME?.trim() || 'Super Admin',
-            mobile: normalized,
-            email: emailNormalized,
-            passwordHash,
-            userType: UserType.CRM_STAFF,
-            roleId: superRole._id,
-            department: 'Executive',
-            status: UserStatus.ACTIVE,
-          });
-          await this.auditLogsService.log({
-            actorUserId: created._id.toString(),
-            actorRole: UserRole.SUPER_ADMIN,
-            action: 'INITIAL_SUPER_ADMIN_BOOTSTRAPPED',
-            entityType: 'User',
-            entityId: created._id.toString(),
-            afterState: {
-              role: UserRole.SUPER_ADMIN,
-              department: 'Executive',
-            },
-          });
-        } catch (err: unknown) {
-          // Idempotent against concurrent initialization races on unique indexes
-          if ((err as { code?: number })?.code !== 11000) {
-            throw err;
-          }
+        if (upgradeKeys.length > 0) {
+          await this.roleModel.updateOne(
+            { name, isSystem: true, permissionKeys: { $nin: ['quotations.read'] } },
+            { $addToSet: { permissionKeys: { $each: upgradeKeys } } },
+          );
         }
+      }
+    }
+
+    const bootstrap = getInitialSuperAdminBootstrap(process.env);
+    if (!bootstrap) {
+      this.logger.log(
+        'Initial Super Admin bootstrap is not configured; no account was created.',
+      );
+      return;
+    }
+
+    const superRole = await this.roleModel.findOne({
+      name: UserRole.SUPER_ADMIN,
+    });
+    if (!superRole) {
+      throw new Error('Super Admin role missing during initial bootstrap');
+    }
+
+    const existingSuperAdmin = await this.userModel.exists({
+      roleId: superRole._id,
+    });
+    const existingByIdentity = await this.userModel.exists({
+      $or: [{ mobile: bootstrap.mobile }, { email: bootstrap.email }],
+    });
+
+    if (existingSuperAdmin) {
+      this.logger.warn(
+        'Initial Super Admin bootstrap skipped because a Super Admin already exists; no user records were changed.',
+      );
+      return;
+    }
+    if (existingByIdentity) {
+      this.logger.warn(
+        'Initial Super Admin bootstrap skipped because the configured identity already exists; no user records were changed.',
+      );
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(bootstrap.password, 12);
+    try {
+      const created = await this.userModel.create({
+        fullName: bootstrap.name,
+        mobile: bootstrap.mobile,
+        email: bootstrap.email,
+        passwordHash,
+        userType: UserType.CRM_STAFF,
+        roleId: superRole._id,
+        department: 'Executive',
+        status: UserStatus.ACTIVE,
+      });
+      await this.auditLogsService.log({
+        actorUserId: created._id.toString(),
+        actorRole: UserRole.SUPER_ADMIN,
+        action: 'INITIAL_SUPER_ADMIN_BOOTSTRAPPED',
+        entityType: 'User',
+        entityId: created._id.toString(),
+        afterState: {
+          role: UserRole.SUPER_ADMIN,
+          department: 'Executive',
+        },
+      });
+      this.logger.log('Initial Super Admin bootstrap created one account.');
+    } catch (err: unknown) {
+      // Idempotent against concurrent initialization races on unique indexes
+      if ((err as { code?: number })?.code === 11000) {
+        this.logger.warn(
+          'Initial Super Admin bootstrap skipped after a conflicting account was created concurrently.',
+        );
+      } else {
+        throw err;
       }
     }
   }
@@ -237,7 +304,11 @@ export class UsersService implements OnModuleInit {
       mobile: string;
       email?: string;
       password: string;
-      roleName: UserRole.SUPER_ADMIN | UserRole.ADMIN | UserRole.EMPLOYEE;
+      roleName:
+        | UserRole.SUPER_ADMIN
+        | UserRole.ADMIN
+        | UserRole.MANAGER
+        | UserRole.EMPLOYEE;
       department: string;
       extraPermissions?: string[];
     },
@@ -264,9 +335,14 @@ export class UsersService implements OnModuleInit {
       throw new ConflictException('Mobile or email is already registered');
     }
 
+    const employeeCode = await this.counterService.nextCode(
+      'EMP',
+      LCW_ID_PREFIXES.EMPLOYEE,
+    );
     const passwordHash = await bcrypt.hash(dto.password, 12);
     const created = await this.userModel.create({
       fullName: dto.fullName.trim(),
+      employeeCode,
       mobile: normalizedMobile,
       email: dto.email ? dto.email.toLowerCase().trim() : undefined,
       passwordHash,
@@ -300,7 +376,11 @@ export class UsersService implements OnModuleInit {
   async updateEmployeePermissions(
     id: string,
     dto: {
-      roleName?: UserRole.SUPER_ADMIN | UserRole.ADMIN | UserRole.EMPLOYEE;
+      roleName?:
+        | UserRole.SUPER_ADMIN
+        | UserRole.ADMIN
+        | UserRole.MANAGER
+        | UserRole.EMPLOYEE;
       department?: string;
       status?: UserStatus;
       extraPermissions?: string[];
@@ -354,6 +434,134 @@ export class UsersService implements OnModuleInit {
     return this.userModel
       .findById(user._id)
       .populate('roleId', 'name permissionKeys')
+      .lean();
+  }
+
+  async markAttendance(
+    dto: {
+      userId: string;
+      date: string;
+      status: AttendanceStatus;
+      checkInNote?: string;
+    },
+    actorId: string,
+    actorRole: string,
+  ) {
+    if (!Types.ObjectId.isValid(dto.userId)) {
+      throw new NotFoundException('Employee not found');
+    }
+    const staff = await this.userModel
+      .findOne({ _id: dto.userId, userType: UserType.CRM_STAFF })
+      .lean();
+    if (!staff) throw new NotFoundException('Employee not found');
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dto.date)) {
+      throw new BadRequestException('Date must follow YYYY-MM-DD format');
+    }
+
+    const record = await this.attendanceModel
+      .findOneAndUpdate(
+        { userId: new Types.ObjectId(dto.userId), date: dto.date },
+        {
+          $set: {
+            status: dto.status,
+            checkInNote: dto.checkInNote?.trim(),
+            markedBy: new Types.ObjectId(actorId),
+          },
+        },
+        { upsert: true, new: true },
+      )
+      .populate('userId', 'fullName employeeCode department')
+      .lean();
+
+    await this.auditLogsService.log({
+      actorUserId: actorId,
+      actorRole,
+      action: 'ATTENDANCE_MARKED',
+      entityType: 'AttendanceRecord',
+      entityId: String(record._id),
+      afterState: { userId: dto.userId, date: dto.date, status: dto.status },
+    });
+
+    return record;
+  }
+
+  async listAttendance(query: { date?: string; userId?: string }) {
+    const filter: FilterQuery<AttendanceDocument> = {};
+    if (query.date) filter.date = query.date;
+    if (query.userId && Types.ObjectId.isValid(query.userId)) {
+      filter.userId = new Types.ObjectId(query.userId);
+    }
+    return this.attendanceModel
+      .find(filter)
+      .populate('userId', 'fullName employeeCode department')
+      .sort({ date: -1, createdAt: -1 })
+      .limit(100)
+      .lean();
+  }
+
+  async requestLeave(
+    dto: { startDate: string; endDate: string; reason: string },
+    actorId: string,
+  ) {
+    const start = new Date(dto.startDate);
+    const end = new Date(dto.endDate);
+    if (end < start) {
+      throw new BadRequestException('Leave endDate cannot precede startDate');
+    }
+
+    return this.leaveModel.create({
+      userId: new Types.ObjectId(actorId),
+      startDate: start,
+      endDate: end,
+      reason: dto.reason.trim(),
+      status: LeaveStatus.PENDING,
+    });
+  }
+
+  async listLeaves(status?: LeaveStatus) {
+    const filter: FilterQuery<LeaveRequestDocument> = {};
+    if (status) filter.status = status;
+    return this.leaveModel
+      .find(filter)
+      .populate('userId', 'fullName employeeCode department')
+      .populate('reviewedBy', 'fullName')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+  }
+
+  async decideLeave(
+    id: string,
+    dto: { status: LeaveStatus.APPROVED | LeaveStatus.REJECTED; reviewNote?: string },
+    actorId: string,
+    actorRole: string,
+  ) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException('Leave request not found');
+    }
+    const leave = await this.leaveModel.findById(id);
+    if (!leave) throw new NotFoundException('Leave request not found');
+
+    leave.status = dto.status;
+    leave.reviewedBy = new Types.ObjectId(actorId);
+    leave.reviewedAt = new Date();
+    if (dto.reviewNote !== undefined) leave.reviewNote = dto.reviewNote.trim();
+    await leave.save();
+
+    await this.auditLogsService.log({
+      actorUserId: actorId,
+      actorRole,
+      action: 'LEAVE_DECISION_RECORDED',
+      entityType: 'LeaveRequest',
+      entityId: leave._id.toString(),
+      afterState: { status: dto.status },
+    });
+
+    return this.leaveModel
+      .findById(leave._id)
+      .populate('userId', 'fullName employeeCode department')
+      .populate('reviewedBy', 'fullName')
       .lean();
   }
 }

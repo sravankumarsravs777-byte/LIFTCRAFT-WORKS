@@ -50,12 +50,24 @@ interface MaterialReportRow {
   siteId?: { siteCode: string; siteName: string };
 }
 
+interface AmcExpiryReportRow {
+  _id: string;
+  contractCode: string;
+  title: string;
+  frequency: string;
+  endDate: string;
+  status: string;
+  customerId?: { customerCode: string; name: string };
+  siteId?: { siteCode: string; siteName: string };
+}
+
 export default function ReportsPage() {
-  const [tab, setTab] = useState<'sites' | 'technicians' | 'jobs' | 'materials'>('sites');
+  const [tab, setTab] = useState<'sites' | 'technicians' | 'jobs' | 'materials' | 'amc'>('sites');
   const [siteReports, setSiteReports] = useState<SiteReportRow[]>([]);
   const [techReports, setTechReports] = useState<TechReportRow[]>([]);
   const [jobReports, setJobReports] = useState<JobReportRow[]>([]);
   const [matReports, setMatReports] = useState<MaterialReportRow[]>([]);
+  const [amcReports, setAmcReports] = useState<AmcExpiryReportRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -64,12 +76,14 @@ export default function ReportsPage() {
       apiFetch<TechReportRow[]>('/reports/technicians'),
       apiFetch<JobReportRow[]>('/reports/jobs'),
       apiFetch<MaterialReportRow[]>('/reports/materials'),
+      apiFetch<AmcExpiryReportRow[]>('/reports/amc-expiry?days=60'),
     ])
-      .then(([s, t, j, m]) => {
+      .then(([s, t, j, m, a]) => {
         setSiteReports(s);
         setTechReports(t);
         setJobReports(j);
         setMatReports(m);
+        setAmcReports(a);
       })
       .catch((err) =>
         setError(err instanceof Error ? err.message : 'Failed to load reports'),
@@ -94,6 +108,7 @@ export default function ReportsPage() {
             ['technicians', `Technician Reports (${techReports.length})`],
             ['jobs', `Job Reports (${jobReports.length})`],
             ['materials', `Material Reports (${matReports.length})`],
+            ['amc', `AMC Expiry (${amcReports.length})`],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -279,6 +294,53 @@ export default function ReportsPage() {
               key: 'status',
               header: 'Status',
               render: (r) => <StatusBadge status={r.workflowStatus} />,
+            },
+          ]}
+        />
+      )}
+
+      {tab === 'amc' && (
+        <DataTable
+          rowKey={(r) => r._id}
+          rows={amcReports}
+          columns={[
+            {
+              key: 'code',
+              header: 'Contract ID',
+              render: (r) => (
+                <span className="font-bold text-lcw-navy">{r.contractCode}</span>
+              ),
+            },
+            {
+              key: 'title',
+              header: 'Contract / Customer',
+              render: (r) => (
+                <div className="text-xs">
+                  <p className="font-semibold text-lcw-navy">{r.title}</p>
+                  <p className="text-slate-500">
+                    {r.customerId?.name} &bull; {r.siteId?.siteCode}
+                  </p>
+                </div>
+              ),
+            },
+            {
+              key: 'freq',
+              header: 'Frequency',
+              render: (r) => <span className="text-xs">{r.frequency}</span>,
+            },
+            {
+              key: 'endDate',
+              header: 'Expiry Date',
+              render: (r) => (
+                <span className="text-xs font-bold text-lcw-blue">
+                  {new Date(r.endDate).toLocaleDateString()}
+                </span>
+              ),
+            },
+            {
+              key: 'status',
+              header: 'Status',
+              render: (r) => <StatusBadge status={r.status} />,
             },
           ]}
         />

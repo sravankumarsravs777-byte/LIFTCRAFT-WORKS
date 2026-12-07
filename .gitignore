@@ -1,16 +1,20 @@
 # Dependencies
 node_modules/
 .pnpm-store/
+package-lock.json
 
 # Environment & Secrets (NEVER commit .env files)
 .env
 .env.*
 !.env.example
+*.p12
+*.pem
 
 # Build outputs
 dist/
 build/
 .next/
+apps/crm/.next-dev/
 out/
 *.tsbuildinfo
 

@@ -22,6 +22,7 @@
 | **06. Public Website Spec** | Required 13 routes, 10 homepage sections, quote enquiry fields, spam protection, and CRM intake flow | [06-public-website-spec.md](./06-public-website-spec.md) |
 | **07. CRM Application Spec** | CRM RBAC roles (Super Admin, Admin, Employees) and full specifications for all 12 CRM modules (A–L) | [07-crm-application-spec.md](./07-crm-application-spec.md) |
 | **08. Android Technician Spec** | Technician KYC/approval, all 20 Android screens, GPS, partial progress, and field material workflows | [08-technician-android-spec.md](./08-technician-android-spec.md) |
+| **09. Complete PDF Engine & Payment Settings** | A4 dynamic PDF templates, Indian GST/amount-in-words, Payment Settings toggles, and immutable snapshots | [pdf-and-payment-settings.md](./pdf-and-payment-settings.md) |
 
 ## Brand Identity Guardrails
 - **Logo:** Original LIFTCRAFT WORKS (`LW`) supplied logo — preserved without redrawing or replacement.

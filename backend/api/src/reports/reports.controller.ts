@@ -126,8 +126,29 @@ class SubmitReportDto {
   photoKeys?: string[];
 
   @IsOptional()
+  @IsString()
+  customerSignOffName?: string;
+
+  @IsOptional()
+  @IsString()
+  customerSignOffMobile?: string;
+
+  @IsOptional()
+  @IsString()
+  customerSignatureNote?: string;
+
+  @IsOptional()
   @IsDateString()
   submittedAt?: string;
+}
+
+class RespondAssignmentDto {
+  @IsIn(['ACCEPT', 'REJECT'])
+  decision: 'ACCEPT' | 'REJECT';
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
 }
 
 @ApiTags('Dashboard, Reports & Mobile Field Work')
@@ -178,6 +199,12 @@ export class ReportsController {
     return this.reportsService.getMaterialSummaryReport();
   }
 
+  @Get('reports/amc-expiry')
+  @RequirePermissions('reports.read')
+  getAmcExpiryReports(@Query('days') days?: string) {
+    return this.reportsService.getAmcExpiryReport(days ? Number(days) : 30);
+  }
+
   @Get('mobile/dashboard')
   @RequireVerifiedTechnician()
   getMobileDashboard(@CurrentUser() user: AuthenticatedUser) {
@@ -197,6 +224,21 @@ export class ReportsController {
     @Param('jobId') jobId: string,
   ) {
     return this.reportsService.getMobileJobById(user.technicianId!, jobId);
+  }
+
+  @Post('mobile/jobs/:jobId/respond')
+  @RequireVerifiedTechnician()
+  respondToAssignment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('jobId') jobId: string,
+    @Body() dto: RespondAssignmentDto,
+  ) {
+    return this.reportsService.respondToAssignment(
+      user.technicianId!,
+      user.userId,
+      jobId,
+      dto,
+    );
   }
 
   @Post('mobile/progress')

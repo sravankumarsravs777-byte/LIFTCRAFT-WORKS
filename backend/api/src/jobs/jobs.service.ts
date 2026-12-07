@@ -7,10 +7,13 @@ import { InjectModel } from '@nestjs/mongoose';
 import {
   AssignmentStatus,
   BusinessDivision,
+  DocumentTypeCode,
   JobPriority,
   JobStatus,
+  JobType,
   LCW_ID_PREFIXES,
   NotificationType,
+  PdfTemplateType,
   VerificationStatus,
 } from '@lcw/shared';
 import { FilterQuery, Model, Types } from 'mongoose';
@@ -19,14 +22,22 @@ import {
   AssignmentDocument,
 } from '../assignments/assignment.schema';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { LcwPdfService } from '../common/pdf/lcw-pdf.service';
+import { Customer, CustomerDocument } from '../customers/customer.schema';
 import { CounterService } from '../database/counter.service';
 import { TransactionService } from '../database/transaction.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { Project, ProjectDocument } from '../projects/project.schema';
+import {
+  ResolvedPdfPaymentSnapshot,
+  SettingsService,
+} from '../settings/settings.service';
 import { Site, SiteDocument } from '../sites/site.schema';
 import {
   Technician,
   TechnicianDocument,
 } from '../technicians/technician.schema';
+import { UploadsService } from '../uploads/uploads.service';
 import { Job, JobDocument } from './job.schema';
 
 @Injectable()
@@ -34,6 +45,10 @@ export class JobsService {
   constructor(
     @InjectModel(Job.name) private readonly jobModel: Model<JobDocument>,
     @InjectModel(Site.name) private readonly siteModel: Model<SiteDocument>,
+    @InjectModel(Project.name)
+    private readonly projectModel: Model<ProjectDocument>,
+    @InjectModel(Customer.name)
+    private readonly customerModel: Model<CustomerDocument>,
     @InjectModel(Assignment.name)
     private readonly assignmentModel: Model<AssignmentDocument>,
     @InjectModel(Technician.name)
@@ -42,6 +57,9 @@ export class JobsService {
     private readonly transactionService: TransactionService,
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
+    private readonly uploadsService: UploadsService,
+    private readonly settingsService: SettingsService,
+    private readonly lcwPdfService: LcwPdfService,
   ) {}
 
   async create(
@@ -51,6 +69,8 @@ export class JobsService {
       description?: string;
       division: BusinessDivision;
       priority?: JobPriority;
+      jobType?: JobType;
+      amcContractId?: string;
       scheduledDate?: string;
       checklistTemplate?: Array<{
         itemId: string;
@@ -80,6 +100,11 @@ export class JobsService {
       description: dto.description?.trim(),
       division: dto.division,
       priority: dto.priority || JobPriority.MEDIUM,
+      jobType: dto.jobType || JobType.INSTALLATION,
+      amcContractId:
+        dto.amcContractId && Types.ObjectId.isValid(dto.amcContractId)
+          ? new Types.ObjectId(dto.amcContractId)
+          : undefined,
       status: JobStatus.OPEN,
       scheduledDate: dto.scheduledDate ? new Date(dto.scheduledDate) : undefined,
       checklistTemplate: (dto.checklistTemplate || []).map((c) => ({
@@ -385,5 +410,172 @@ export class JobsService {
       .populate('reassignedBy', 'fullName')
       .sort({ assignedAt: -1 })
       .lean();
+  }
+
+  async issueServiceReport(
+    jobId: string,
+    dto: {
+      findings?: string;
+      customerSignoffName?: string;
+      issueDate?: string;
+    },
+    actorId: string,
+    actorRole: string,
+  ) {
+    if (!Types.ObjectId.isValid(jobId)) throw new NotFoundException('Job not found');
+    const job = await this.jobModel.findById(jobId);
+    if (!job) throw new NotFoundException('Job not found');
+
+    const issueDate = dto.issueDate ? new Date(dto.issueDate) : new Date();
+    if (!job.serviceReportCode) {
+      const allocated = await this.counterService.nextMonthlyDocumentNumber(
+        DocumentTypeCode.SRV,
+        issueDate,
+      );
+      job.serviceReportCode = allocated.documentNumber;
+      job.serviceReportIssuedAt = issueDate;
+    }
+    if (dto.findings !== undefined) {
+      job.serviceReportFindings = dto.findings.trim();
+    }
+    const snapshot = await this.settingsService.capturePaymentSnapshot(
+      PdfTemplateType.SERVICE_REPORT,
+    );
+    job.serviceReportSnapshot = snapshot as unknown as Record<string, unknown>;
+
+    const pdfBuffer = await this.renderServiceReportBuffer(
+      job,
+      snapshot,
+      dto.customerSignoffName,
+    );
+    const stored = await this.uploadsService.storeBuffer({
+      buffer: pdfBuffer,
+      bucket: 'lcw-operations-media',
+      folder: `service-reports/${job.jobCode}`,
+      fileName: `${job.serviceReportCode}.pdf`,
+      mimeType: 'application/pdf',
+      encrypt: false,
+    });
+    job.serviceReportPdfKey = stored.storageKey;
+    await job.save();
+
+    await this.auditLogsService.log({
+      actorUserId: actorId,
+      actorRole,
+      action: 'SERVICE_REPORT_ISSUED',
+      entityType: 'Job',
+      entityId: job._id.toString(),
+      afterState: { serviceReportCode: job.serviceReportCode },
+    });
+
+    return this.findById(jobId);
+  }
+
+  private async renderServiceReportBuffer(
+    job: JobDocument,
+    snapshot?: ResolvedPdfPaymentSnapshot,
+    customerSignoffName?: string,
+  ): Promise<Buffer> {
+    const site = await this.siteModel.findById(job.siteId).lean();
+    const project =
+      job.projectId || site?.projectId
+        ? await this.projectModel
+            .findById(job.projectId || site?.projectId)
+            .lean()
+        : null;
+    const customer = project?.customerId
+      ? await this.customerModel.findById(project.customerId).lean()
+      : null;
+    const techs = job.activeTechnicianIds.length
+      ? await this.technicianModel
+          .find({ _id: { $in: job.activeTechnicianIds } })
+          .lean()
+      : [];
+
+    const reportNumber = job.serviceReportCode || `DRAFT-SRV-${job.jobCode}`;
+    const techNames = techs
+      .map((t) => `${t.firstName} ${t.lastName} (${t.technicianCode})`)
+      .join(', ');
+
+    return this.lcwPdfService.generateDocumentPdf({
+      templateType: PdfTemplateType.SERVICE_REPORT,
+      documentTitle: 'FIELD SERVICE REPORT',
+      documentBadge: job.jobType.replace(/_/g, ' '),
+      documentNumber: reportNumber,
+      issueDate: job.serviceReportIssuedAt || new Date(),
+      customer: {
+        name: customer?.name || 'Site Customer',
+        companyName: customer?.companyName,
+        customerCode: customer?.customerCode,
+        billingAddress: customer?.billingAddress,
+        phone: customer?.primaryMobile,
+        email: customer?.email,
+      },
+      project: {
+        projectCode: job.jobCode,
+        projectName: job.title,
+        division: job.division,
+        projectLocation: site?.registeredAddress || site?.siteName,
+      },
+      sections: [
+        {
+          title: 'Service Visit Summary & Technical Findings',
+          rows: [
+            { label: 'Work Order / Job', value: `${job.jobCode} - ${job.title}` },
+            {
+              label: 'Site',
+              value: site ? `${site.siteCode} (${site.siteName})` : 'N/A',
+            },
+            { label: 'Job Type / Status', value: `${job.jobType} / ${job.status}` },
+            { label: 'Assigned Technician(s)', value: techNames || 'Unassigned' },
+            {
+              label: 'Findings & Action Taken',
+              value:
+                job.serviceReportFindings ||
+                job.description ||
+                'Standard inspection, preventive lubrication, and operational test performed.',
+            },
+          ],
+        },
+      ],
+      checklist: (job.checklistTemplate || []).map((c) => ({
+        label: c.label,
+        status: job.status === JobStatus.COMPLETED ? 'PASSED' : 'CHECKED',
+        remarks: c.required ? 'Mandatory check' : 'Optional',
+      })),
+      terms: [
+        'All service safety procedures and interlock inspections were verified before equipment handover.',
+      ],
+      preparedBy: techNames || undefined,
+      showCustomerSignature: true,
+      customerSignatureName: customerSignoffName,
+      paymentSnapshot: snapshot,
+    });
+  }
+
+  async generateServiceReportPdfBuffer(
+    id: string,
+  ): Promise<{ filename: string; buffer: Buffer }> {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Job not found');
+    const job = await this.jobModel.findById(id);
+    if (!job) throw new NotFoundException('Job not found');
+
+    if (job.serviceReportPdfKey && job.serviceReportCode) {
+      const buffer = await this.uploadsService.readFileBuffer(
+        'lcw-operations-media',
+        job.serviceReportPdfKey,
+        false,
+      );
+      return { filename: `${job.serviceReportCode}.pdf`, buffer };
+    }
+
+    const buffer = await this.renderServiceReportBuffer(
+      job,
+      job.serviceReportSnapshot as ResolvedPdfPaymentSnapshot | undefined,
+    );
+    return {
+      filename: `${job.serviceReportCode || job.jobCode}-service-report.pdf`,
+      buffer,
+    };
   }
 }

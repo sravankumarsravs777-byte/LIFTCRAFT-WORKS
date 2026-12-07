@@ -33,7 +33,7 @@ export function Navbar() {
 
         {/* Centre: Horizontal Primary Navigation */}
         <nav
-          className="hidden items-center gap-6 lg:flex"
+          className="hidden items-center gap-5 lg:flex"
           aria-label="Primary"
         >
           <Link href="/" className={navLinkClass(isActive('/'))}>
@@ -99,11 +99,17 @@ export function Navbar() {
             )}
           </div>
 
+          <Link href="/products" className={navLinkClass(isActive('/products'))}>
+            Solutions
+          </Link>
+          <Link href="/amc-services" className={navLinkClass(isActive('/amc-services'))}>
+            AMC
+          </Link>
           <Link href="/projects" className={navLinkClass(isActive('/projects'))}>
             Projects
           </Link>
           <Link href="/#process" className={navLinkClass(false)}>
-            Our Process
+            Process
           </Link>
           <Link href="/contact" className={navLinkClass(isActive('/contact'))}>
             Contact
@@ -185,6 +191,28 @@ export function Navbar() {
                 ))}
               </div>
             </div>
+            <Link
+              href="/products"
+              onClick={() => setMobileOpen(false)}
+              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
+                isActive('/products')
+                  ? 'bg-lcw-bg text-lcw-blue'
+                  : 'text-lcw-navy hover:bg-lcw-bg'
+              }`}
+            >
+              Products &amp; Solutions
+            </Link>
+            <Link
+              href="/amc-services"
+              onClick={() => setMobileOpen(false)}
+              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
+                isActive('/amc-services')
+                  ? 'bg-lcw-bg text-lcw-blue'
+                  : 'text-lcw-navy hover:bg-lcw-bg'
+              }`}
+            >
+              AMC Services
+            </Link>
             <Link
               href="/projects"
               onClick={() => setMobileOpen(false)}

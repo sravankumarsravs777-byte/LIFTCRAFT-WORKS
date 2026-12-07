@@ -22,6 +22,7 @@ class SyncOpDto implements SyncOperationInput {
   operationId: string;
 
   @IsIn([
+    'JOB_RESPONSE',
     'GPS_CHECKIN',
     'GPS_CHECKOUT',
     'GPS_FAILURE',

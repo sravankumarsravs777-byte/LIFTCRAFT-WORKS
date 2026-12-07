@@ -3,15 +3,31 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
+  Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { BusinessDivision, ProjectStatus, UPLOAD_LIMITS } from '@lcw/shared';
-import { IsDateString, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
+import { Response } from 'express';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsMongoId,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
 import { memoryStorage } from 'multer';
 import {
   AuthenticatedUser,
@@ -19,6 +35,20 @@ import {
   RequirePermissions,
 } from '../common/decorators/auth.decorators';
 import { ProjectsService } from './projects.service';
+
+class MilestoneDto {
+  @IsString()
+  @MinLength(2)
+  title: string;
+
+  @IsOptional()
+  @IsDateString()
+  dueDate?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  completed?: boolean;
+}
 
 class CreateProjectDto {
   @IsString()
@@ -36,12 +66,79 @@ class CreateProjectDto {
   status?: ProjectStatus;
 
   @IsOptional()
+  @IsNumber()
+  @Min(0)
+  budget?: number;
+
+  @IsOptional()
+  @IsMongoId()
+  projectManagerId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MilestoneDto)
+  milestones?: MilestoneDto[];
+
+  @IsOptional()
   @IsDateString()
   startDate?: string;
 
   @IsOptional()
   @IsDateString()
   targetEndDate?: string;
+}
+
+class UpdateProjectDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  title?: string;
+
+  @IsOptional()
+  @IsEnum(ProjectStatus)
+  status?: ProjectStatus;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  budget?: number;
+
+  @IsOptional()
+  @IsMongoId()
+  projectManagerId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MilestoneDto)
+  milestones?: MilestoneDto[];
+
+  @IsOptional()
+  @IsDateString()
+  targetEndDate?: string;
+
+  @IsOptional()
+  @IsString()
+  completionSummary?: string;
+}
+
+class IssueCompletionCertDto {
+  @IsOptional()
+  @IsString()
+  completionSummary?: string;
+
+  @IsOptional()
+  @IsString()
+  customerSignoffName?: string;
+
+  @IsOptional()
+  @IsDateString()
+  issueDate?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  markCompleted?: boolean;
 }
 
 @ApiTags('Projects')
@@ -74,6 +171,41 @@ export class ProjectsController {
     return this.projectsService.findById(id);
   }
 
+  @Get(':id/completion-report')
+  @RequirePermissions('projects.read')
+  getCompletionReport(@Param('id') id: string) {
+    return this.projectsService.getCompletionReport(id);
+  }
+
+  @Post(':id/completion-certificate')
+  @RequirePermissions('projects.write')
+  issueCompletionCertificate(
+    @Param('id') id: string,
+    @Body() dto: IssueCompletionCertDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.projectsService.issueCompletionCertificate(
+      id,
+      dto,
+      user.userId,
+      user.role,
+    );
+  }
+
+  @Get(':id/completion-certificate/pdf')
+  @RequirePermissions('projects.read')
+  async downloadCompletionCertificatePdf(
+    @Param('id') id: string,
+    @Res() res: Response,
+  ) {
+    const { filename, buffer } =
+      await this.projectsService.generateCompletionCertificatePdfBuffer(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buffer);
+  }
+
   @Post()
   @RequirePermissions('projects.write')
   create(
@@ -81,6 +213,16 @@ export class ProjectsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.projectsService.create(dto, user.userId, user.role);
+  }
+
+  @Patch(':id')
+  @RequirePermissions('projects.write')
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateProjectDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.projectsService.update(id, dto, user.userId, user.role);
   }
 
   @Post(':id/documents')

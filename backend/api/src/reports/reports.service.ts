@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import {
+  AssignmentStatus,
   JobStatus,
   LeadStatus,
   MaterialRequestStatus,
@@ -14,9 +15,15 @@ import {
   SiteStatus,
 } from '@lcw/shared';
 import { Model, Types } from 'mongoose';
+import { AmcService } from '../amc/amc.service';
+import {
+  Assignment,
+  AssignmentDocument,
+} from '../assignments/assignment.schema';
 import { AuditLog, AuditLogDocument } from '../audit-logs/audit-log.schema';
 import { Customer, CustomerDocument } from '../customers/customer.schema';
 import { Enquiry, EnquiryDocument } from '../enquiries/enquiry.schema';
+import { FinanceService } from '../finance/finance.service';
 import { GpsCheckin, GpsCheckinDocument } from '../gps/gps-checkin.schema';
 import { Job, JobDocument } from '../jobs/job.schema';
 import {
@@ -43,6 +50,8 @@ export class ReportsService {
     private readonly progressModel: Model<SiteProgressDocument>,
     @InjectModel(SiteReport.name)
     private readonly reportModel: Model<SiteReportDocument>,
+    @InjectModel(Assignment.name)
+    private readonly assignmentModel: Model<AssignmentDocument>,
     @InjectModel(Job.name) private readonly jobModel: Model<JobDocument>,
     @InjectModel(Site.name) private readonly siteModel: Model<SiteDocument>,
     @InjectModel(Project.name)
@@ -60,6 +69,8 @@ export class ReportsService {
     @InjectModel(AuditLog.name)
     private readonly auditModel: Model<AuditLogDocument>,
     private readonly notificationsService: NotificationsService,
+    private readonly financeService: FinanceService,
+    private readonly amcService: AmcService,
   ) {}
 
   private mapProgressToJobStatus(progress: ProgressStatus): JobStatus | null {
@@ -191,6 +202,9 @@ export class ReportsService {
         remarks?: string;
       }>;
       photoKeys?: string[];
+      customerSignOffName?: string;
+      customerSignOffMobile?: string;
+      customerSignatureNote?: string;
       submittedAt?: string;
     },
   ) {
@@ -204,7 +218,7 @@ export class ReportsService {
     if (!Types.ObjectId.isValid(dto.jobId)) {
       throw new NotFoundException('Job not found');
     }
-    const job = await this.jobModel.findById(dto.jobId).lean();
+    const job = await this.jobModel.findById(dto.jobId);
     if (!job) throw new NotFoundException('Job not found');
 
     if (
@@ -213,7 +227,7 @@ export class ReportsService {
       throw new ForbiddenException('You are not assigned to this job');
     }
 
-    return this.reportModel.create({
+    const report = await this.reportModel.create({
       operationId: dto.operationId,
       jobId: job._id,
       siteId: job.siteId,
@@ -222,8 +236,123 @@ export class ReportsService {
       summary: dto.summary.trim(),
       checklistResponses: dto.checklistResponses || [],
       photoKeys: dto.photoKeys || [],
+      customerSignOffName: dto.customerSignOffName?.trim() || undefined,
+      customerSignOffMobile: dto.customerSignOffMobile?.trim() || undefined,
+      customerSignatureNote: dto.customerSignatureNote?.trim() || undefined,
+      customerSignedAt: dto.customerSignOffName?.trim() ? new Date() : undefined,
       submittedAt: dto.submittedAt ? new Date(dto.submittedAt) : new Date(),
     });
+
+    if (
+      dto.reportType === 'COMPLETION_REPORT' &&
+      job.status !== JobStatus.COMPLETED
+    ) {
+      job.status = JobStatus.COMPLETED;
+      await job.save();
+      await this.assignmentModel.updateMany(
+        {
+          jobId: job._id,
+          technicianId: new Types.ObjectId(technicianId),
+          status: AssignmentStatus.ACTIVE,
+        },
+        { $set: { status: AssignmentStatus.COMPLETED, endedAt: new Date() } },
+      );
+    }
+
+    return report;
+  }
+
+  async respondToAssignment(
+    technicianId: string,
+    userId: string,
+    jobId: string,
+    dto: { decision: 'ACCEPT' | 'REJECT'; reason?: string },
+  ) {
+    if (!Types.ObjectId.isValid(jobId)) {
+      throw new NotFoundException('Job not found');
+    }
+    const job = await this.jobModel.findById(jobId);
+    if (!job) throw new NotFoundException('Job not found');
+
+    const techObjId = new Types.ObjectId(technicianId);
+    if (!job.activeTechnicianIds.some((id) => id.toString() === technicianId)) {
+      throw new ForbiddenException('You are not actively assigned to this job');
+    }
+
+    const assignment = await this.assignmentModel.findOne({
+      jobId: job._id,
+      technicianId: techObjId,
+      status: AssignmentStatus.ACTIVE,
+    });
+    if (!assignment) {
+      throw new NotFoundException('Active assignment record not found');
+    }
+
+    if (dto.decision === 'ACCEPT') {
+      assignment.responseStatus = 'ACCEPTED';
+      assignment.respondedAt = new Date();
+      await assignment.save();
+
+      if (
+        job.status === JobStatus.OPEN ||
+        job.status === JobStatus.ASSIGNED
+      ) {
+        job.status = JobStatus.IN_PROGRESS;
+        await job.save();
+      }
+
+      await this.auditModel.create({
+        actorUserId: new Types.ObjectId(userId),
+        actorRole: 'TECHNICIAN',
+        action: 'ASSIGNMENT_ACCEPTED',
+        entityType: 'Job',
+        entityId: job._id.toString(),
+        afterState: { technicianId, jobCode: job.jobCode },
+      });
+
+      return { job, assignment, decision: 'ACCEPTED' };
+    }
+
+    assignment.status = AssignmentStatus.REJECTED;
+    assignment.responseStatus = 'REJECTED';
+    assignment.respondedAt = new Date();
+    assignment.endedAt = new Date();
+    assignment.rejectionReason = dto.reason?.trim() || 'Technician declined assignment';
+    await assignment.save();
+
+    job.activeTechnicianIds = job.activeTechnicianIds.filter(
+      (id) => id.toString() !== technicianId,
+    );
+    if (
+      job.activeTechnicianIds.length === 0 &&
+      job.status === JobStatus.ASSIGNED
+    ) {
+      job.status = JobStatus.OPEN;
+    }
+    await job.save();
+
+    await this.auditModel.create({
+      actorUserId: new Types.ObjectId(userId),
+      actorRole: 'TECHNICIAN',
+      action: 'ASSIGNMENT_REJECTED',
+      entityType: 'Job',
+      entityId: job._id.toString(),
+      afterState: {
+        technicianId,
+        jobCode: job.jobCode,
+        reason: assignment.rejectionReason,
+      },
+    });
+
+    await this.notificationsService.notifyCrmAdmins({
+      type: NotificationType.JOB_ASSIGNED,
+      title: `Assignment Rejected (${job.jobCode})`,
+      message: `Technician declined ${job.title}: ${assignment.rejectionReason}`,
+      entityType: 'Job',
+      entityId: job._id.toString(),
+    });
+
+    return { job, assignment, decision: 'REJECTED' };
   }
 
   async getMobileDashboard(technicianId: string) {
@@ -328,7 +457,9 @@ export class ReportsService {
   async getDashboardSummary() {
     const [
       totalCustomers,
+      totalEnquiries,
       newEnquiries,
+      totalProjects,
       activeProjects,
       totalSites,
       activeTechnicians,
@@ -336,9 +467,12 @@ export class ReportsService {
       pendingMaterialRequests,
       completedJobs,
       recentActivities,
+      financeSummary,
     ] = await Promise.all([
       this.customerModel.countDocuments(),
+      this.enquiryModel.countDocuments(),
       this.enquiryModel.countDocuments({ leadStatus: LeadStatus.NEW }),
+      this.projectModel.countDocuments(),
       this.projectModel.countDocuments({ status: ProjectStatus.IN_PROGRESS }),
       this.siteModel.countDocuments(),
       this.technicianModel.countDocuments({ isActive: true }),
@@ -362,17 +496,26 @@ export class ReportsService {
         .limit(10)
         .populate('actorUserId', 'fullName')
         .lean(),
+      this.financeService.getSummaryAndMonthlyAnalytics(),
     ]);
 
     return {
       totalCustomers,
+      totalEnquiries,
       newEnquiries,
+      totalProjects,
       activeProjects,
       totalSites,
       activeTechnicians,
       assignedJobs,
       pendingMaterialRequests,
       completedJobs,
+      pendingQuotations: financeSummary.pendingQuotations,
+      totalInvoiced: financeSummary.totalInvoiced,
+      totalCollected: financeSummary.totalCollected,
+      outstandingBalance: financeSummary.outstandingBalance,
+      totalExpenses: financeSummary.totalExpenses,
+      monthlyAnalytics: financeSummary.monthlyAnalytics,
       recentActivities,
     };
   }
@@ -471,5 +614,9 @@ export class ReportsService {
       .sort({ createdAt: -1 })
       .limit(200)
       .lean();
+  }
+
+  async getAmcExpiryReport(days = 30) {
+    return this.amcService.findExpiring(days);
   }
 }
