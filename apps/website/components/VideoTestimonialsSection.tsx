@@ -179,7 +179,9 @@ export function VideoTestimonialsSection({
   );
 
   useEffect(() => {
-    if (liveTestimonials !== undefined) return;
+    if (liveTestimonials !== undefined) {
+      setCmsRows(liveTestimonials);
+    }
     getPublishedTestimonials()
       .then((rows) => {
         if (rows.length > 0) setCmsRows(rows);

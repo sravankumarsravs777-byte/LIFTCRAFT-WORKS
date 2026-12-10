@@ -7,13 +7,13 @@ const WHATSAPP_PREFILL_MESSAGE =
   'Hello LIFTCRAFT WORKS, I would like to enquire about your Elevator, CCTV Security or Electrical services. Please share more details.';
 
 const configuredEmail =
-  process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || 'info@liftcraftworks.com';
+  process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || 'contact@liftcraftworks.in';
 
 const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
 const websiteUrl =
   configuredSiteUrl && !configuredSiteUrl.includes('localhost')
     ? configuredSiteUrl.replace(/\/+$/, '')
-    : 'https://liftcraftworks.com';
+    : 'https://liftcraftworks.in';
 
 export const LCW_CONTACT = {
   companyName: LCW_BRAND.COMPANY_NAME,

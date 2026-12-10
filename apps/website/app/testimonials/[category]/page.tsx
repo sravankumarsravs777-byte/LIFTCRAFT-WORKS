@@ -9,7 +9,7 @@ import { getPublishedTestimonials } from '../../../lib/cms-api';
 import { LCW_CONTACT } from '../../../lib/contact-config';
 import { MediaDivision } from '../../../lib/testimonials-data';
 
-export const revalidate = 60;
+export const dynamic = 'force-static';
 export const dynamicParams = false;
 
 const CATEGORY_MAP: Record<

@@ -67,11 +67,12 @@ export function ImageGallerySection({
   useEffect(() => {
     if (liveProjects !== undefined) {
       setCmsProjects(liveProjects);
-      return;
     }
     getPublishedPortfolio()
       .then((rows) => {
-        if (Array.isArray(rows)) setCmsProjects(rows);
+        if (Array.isArray(rows) && rows.length > 0) {
+          setCmsProjects(rows);
+        }
       })
       .catch(() => {});
   }, [liveProjects]);

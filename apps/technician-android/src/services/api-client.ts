@@ -8,7 +8,7 @@ const API_URL_KEY = 'lcw_tech_api_url';
 // to the HTTPS production API and can still be overridden in Profile settings.
 const DEFAULT_API_BASE = __DEV__
   ? 'http://10.0.2.2:4000/api/v1'
-  : 'https://api.liftcraftworks.com/api/v1';
+  : 'https://api.liftcraftworks.in/api/v1';
 
 export async function getMobileApiBaseUrl(): Promise<string> {
   const custom = await secureStorage.getItem(API_URL_KEY);

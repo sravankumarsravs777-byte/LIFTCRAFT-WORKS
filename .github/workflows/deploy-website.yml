@@ -1,0 +1,71 @@
+name: Deploy Website to Cloudflare Pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+          - staging
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Validate required Cloudflare secrets and environment variables
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          STAGING_API_URL: ${{ vars.STAGING_API_BASE_URL }}
+        run: |
+          if [ -z "$CF_API_TOKEN" ] || [ -z "$CF_ACCOUNT_ID" ]; then
+            echo "Missing required secrets CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID"
+            exit 1
+          fi
+          if [ "${{ inputs.environment }}" = "staging" ] && [ -z "$STAGING_API_URL" ]; then
+            echo "Missing required GitHub Actions variable STAGING_API_BASE_URL for staging deployment"
+            exit 1
+          fi
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:shared
+      - run: pnpm --filter @lcw/shared run test
+      - run: pnpm --filter @lcw/website run typecheck
+      - name: Build static website for Cloudflare Pages
+        env:
+          NODE_ENV: production
+          NEXT_PUBLIC_API_BASE_URL: ${{ inputs.environment == 'staging' && vars.STAGING_API_BASE_URL || 'https://api.liftcraftworks.in/api/v1' }}
+          NEXT_PUBLIC_SITE_URL: ${{ inputs.environment == 'staging' && (vars.STAGING_SITE_URL || 'https://staging.lcw-website.pages.dev') || 'https://liftcraftworks.in' }}
+          NEXT_PUBLIC_CONTACT_EMAIL: contact@liftcraftworks.in
+        run: pnpm run build:website
+      - name: Verify static export and no localhost URLs in website output
+        run: |
+          if [ ! -f apps/website/out/index.html ]; then
+            echo "Missing apps/website/out/index.html static export"
+            exit 1
+          fi
+          if grep -rnE "http://localhost|http://127\.0\.0\.1" apps/website/out; then
+            echo "Found localhost URL in website build output"
+            exit 1
+          fi
+      - name: Deploy Website to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy apps/website/out --project-name=lcw-website --branch=${{ inputs.environment == 'production' && 'main' || 'staging' }}

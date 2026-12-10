@@ -1,0 +1,24 @@
+# ==================================================
+# LIFTCRAFT WORKS — CLOUDFLARE WORKER LOCAL SECRETS
+# Copy to backend/worker/.dev.vars for `wrangler dev`.
+# NEVER commit .dev.vars. In production, set these via `wrangler secret put <NAME>`.
+# ==================================================
+
+# Local development only: use a staging-only Atlas user scoped to lcw_staging.
+MONGODB_URI=mongodb+srv://lcw_staging_user:<URL_ENCODED_PASSWORD>@lcw.iv2o7e5.mongodb.net/lcw_staging?retryWrites=true&w=majority
+
+# JWT Secrets (generate 64-character random hex strings; MUST match across auth & refresh)
+JWT_ACCESS_SECRET=replace-with-strong-64-char-random-access-secret
+JWT_REFRESH_SECRET=replace-with-strong-64-char-random-refresh-secret
+
+# Optional legacy aliases supported by Worker env resolver
+# JWT_SECRET=
+
+# Application-level AES-256-GCM key for KYC & MFA secret decryption (64 hex chars)
+KYC_ENCRYPTION_KEY=replace-with-64-character-hexadecimal-aes-256-gcm-key
+
+# Optional R2 S3-API credentials (only needed if using signed HTTP S3 calls instead of Worker R2 bindings)
+# R2_ACCOUNT_ID=
+# R2_ACCESS_KEY_ID=
+# R2_SECRET_ACCESS_KEY=
+# R2_BUCKET_NAME=lcw-public-website

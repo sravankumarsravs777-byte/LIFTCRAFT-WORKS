@@ -1,0 +1,70 @@
+name = "lcw-api"
+main = "src/index.ts"
+compatibility_date = "2026-03-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1
+
+[vars]
+NODE_ENV = "production"
+API_PREFIX = "api/v1"
+MONGODB_DB_NAME = "lcw_production"
+CORS_ORIGINS = "https://liftcraftworks.in,https://crm.liftcraftworks.in"
+WEBSITE_URL = "https://liftcraftworks.in"
+CRM_URL = "https://crm.liftcraftworks.in"
+STORAGE_DRIVER = "r2"
+JWT_ACCESS_EXPIRES_IN = "15m"
+JWT_REFRESH_EXPIRES_IN = "30d"
+
+[durable_objects]
+bindings = [
+  { name = "MONGO_POOL", class_name = "MongoPoolDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MongoPoolDO"]
+
+# Cloudflare R2 bucket bindings (₹0/month within Free Tier: 10 GB, 1M Class A, 10M Class B).
+# Note: Cloudflare requires a payment method on file before creating/attaching R2 buckets.
+# Uncomment these bindings once buckets exist in your Cloudflare dashboard:
+# [[r2_buckets]]
+# binding = "R2_PUBLIC"
+# bucket_name = "lcw-public-website"
+#
+# [[r2_buckets]]
+# binding = "R2_MEDIA"
+# bucket_name = "lcw-operations-media"
+#
+# [[r2_buckets]]
+# binding = "R2_KYC"
+# bucket_name = "lcw-private-kyc"
+
+# Custom domain route (uncomment when attaching api.liftcraftworks.in via Wrangler or Cloudflare Dashboard):
+# routes = [
+#   { pattern = "api.liftcraftworks.in", custom_domain = true }
+# ]
+
+[env.staging]
+name = "lcw-api-worker-staging"
+[env.staging.vars]
+NODE_ENV = "staging"
+API_PREFIX = "api/v1"
+MONGODB_DB_NAME = "lcw_staging"
+CORS_ORIGINS = "https://staging.lcw-website.pages.dev,https://staging.lcw-crm.pages.dev"
+WEBSITE_URL = "https://staging.lcw-website.pages.dev"
+CRM_URL = "https://staging.lcw-crm.pages.dev"
+STORAGE_DRIVER = "r2"
+JWT_ACCESS_EXPIRES_IN = "15m"
+JWT_REFRESH_EXPIRES_IN = "30d"
+
+[env.staging.durable_objects]
+bindings = [
+  { name = "MONGO_POOL", class_name = "MongoPoolDO" }
+]

@@ -1,6 +1,6 @@
 const DEFAULT_API_BASE =
   process.env.NODE_ENV === 'production'
-    ? 'https://lcwapi-production.up.railway.app/api/v1'
+    ? 'https://api.liftcraftworks.in/api/v1'
     : 'http://localhost:4000/api/v1';
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || DEFAULT_API_BASE

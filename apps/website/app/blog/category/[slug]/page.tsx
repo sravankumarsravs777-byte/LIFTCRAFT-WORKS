@@ -14,8 +14,8 @@ import {
 } from '../../../../lib/cms-api';
 import { LCW_CONTACT } from '../../../../lib/contact-config';
 
-export const revalidate = 60;
-export const dynamicParams = true;
+export const dynamic = 'force-static';
+export const dynamicParams = false;
 
 export function generateStaticParams(): Array<{ slug: string }> {
   return BLOG_CATEGORIES.map((c) => ({ slug: c.slug }));

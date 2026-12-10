@@ -1,7 +1,7 @@
 import { ServiceCategory } from '@lcw/shared';
+import { API_BASE_URL } from './api-config';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+const API_BASE = API_BASE_URL;
 
 export interface UploadedImageRef {
   storageKey: string;

@@ -8,6 +8,8 @@ import {
 import { LCW_CONTACT } from '../lib/contact-config';
 import { SERVICE_PAGES } from '../lib/services-data';
 
+export const dynamic = 'force-static';
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = LCW_CONTACT.website;
   const now = new Date();

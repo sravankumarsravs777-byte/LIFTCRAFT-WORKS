@@ -1,0 +1,404 @@
+import { normalizeIndianMobile, UserStatus, UserType } from '@lcw/shared';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { recordAuditLog } from '../lib/audit';
+import {
+  decryptTextCompat,
+  sha256Hex,
+  signJwtHs256,
+  signShortLivedToken,
+  verifyJwtHs256,
+  verifyPasswordHash,
+  verifyShortLivedToken,
+  verifyTotpCode,
+} from '../lib/crypto';
+import { COLLECTIONS, toObjectId, WorkerDb } from '../lib/db';
+import {
+  fail,
+  getJwtAccessSecret,
+  ok,
+  parseExpiresInSeconds,
+} from '../lib/http';
+import { rateLimit, requireAuth } from '../middleware/auth';
+import type { AppVariables, WorkerEnv } from '../types';
+
+interface UserRecord {
+  _id: unknown;
+  fullName: string;
+  mobile: string;
+  email?: string;
+  department?: string;
+  passwordHash: string;
+  userType: string;
+  status: string;
+  roleId?: unknown;
+  extraPermissions?: string[];
+  mfaEnabled?: boolean;
+  mfaSecretEncrypted?: string;
+  mfaRecoveryCodeHashes?: string[];
+  refreshTokenHashes?: Array<{
+    tokenHash: string;
+    deviceId: string;
+    expiresAt: Date | string;
+  }>;
+}
+
+interface RoleRecord {
+  _id: unknown;
+  name: string;
+  permissionKeys?: string[];
+}
+
+const crmLoginSchema = z.object({
+  identifier: z.string().trim().min(1),
+  password: z.string().min(1),
+  mfaCode: z.string().optional(),
+});
+
+const mfaChallengeSchema = z.object({
+  mfaChallengeToken: z.string().min(1),
+  code: z.string().min(1),
+});
+
+const refreshSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+
+const logoutSchema = z.object({
+  refreshToken: z.string().optional(),
+});
+
+async function issueTokens(
+  db: WorkerDb,
+  env: WorkerEnv,
+  user: UserRecord,
+  deviceId = 'default',
+  rotateTokenHash?: string,
+) {
+  const accessSecret = getJwtAccessSecret(env);
+  const refreshSecret = env.JWT_REFRESH_SECRET?.trim();
+  if (!refreshSecret) {
+    throw new Error('JWT_REFRESH_SECRET is not configured');
+  }
+
+  const accessTtl = parseExpiresInSeconds(env.JWT_ACCESS_EXPIRES_IN, 900);
+  const refreshTtl = parseExpiresInSeconds(env.JWT_REFRESH_EXPIRES_IN, 30 * 86400);
+  const payload = { sub: String(user._id), userType: user.userType };
+
+  const accessToken = await signJwtHs256(payload, accessSecret, accessTtl);
+  const refreshToken = await signJwtHs256(
+    { ...payload, jti: crypto.randomUUID() },
+    refreshSecret,
+    refreshTtl,
+  );
+
+  const tokenHash = await sha256Hex(refreshToken);
+  const expiresAt = new Date(Date.now() + refreshTtl * 1000);
+  const tokenRecord = { tokenHash, deviceId, expiresAt };
+
+  if (rotateTokenHash) {
+    const existing = user.refreshTokenHashes || [];
+    const nextRefreshTokens = [
+      ...existing.filter((token) => token.tokenHash !== rotateTokenHash),
+      tokenRecord,
+    ].slice(-5);
+    const rotated = await db.updateOne(
+      COLLECTIONS.USERS,
+      { _id: user._id, refreshTokenHashes: existing },
+      {
+        $set: { refreshTokenHashes: nextRefreshTokens, lastLoginAt: new Date() },
+      },
+    );
+    if (rotated.matchedCount !== 1) return null;
+  } else {
+    await db.updateOne(
+      COLLECTIONS.USERS,
+      { _id: user._id },
+      {
+        $push: {
+          refreshTokenHashes: {
+            $each: [tokenRecord],
+            $slice: -5,
+          },
+        },
+        $set: { lastLoginAt: new Date() },
+      },
+    );
+  }
+
+  return { accessToken, refreshToken };
+}
+
+function buildCrmUserPayload(user: UserRecord, roleDoc: RoleRecord | null) {
+  return {
+    id: String(user._id),
+    fullName: user.fullName,
+    mobile: user.mobile,
+    email: user.email,
+    role: roleDoc?.name,
+    department: user.department,
+    mfaEnabled: Boolean(user.mfaEnabled),
+    permissions: Array.from(
+      new Set([
+        ...(roleDoc?.permissionKeys || []),
+        ...(user.extraPermissions || []),
+      ]),
+    ),
+  };
+}
+
+async function verifyAndConsumeMfaCode(
+  db: WorkerDb,
+  env: WorkerEnv,
+  user: UserRecord,
+  rawCode: string,
+): Promise<boolean> {
+  const code = rawCode.trim();
+  if (!code) return false;
+
+  if (user.mfaSecretEncrypted && env.KYC_ENCRYPTION_KEY) {
+    const secret = await decryptTextCompat(
+      user.mfaSecretEncrypted,
+      env.KYC_ENCRYPTION_KEY,
+    );
+    if (await verifyTotpCode(secret, code)) {
+      return true;
+    }
+  }
+
+  const candidateHash = await sha256Hex(code.toUpperCase());
+  const hashes = user.mfaRecoveryCodeHashes || [];
+  if (hashes.includes(candidateHash)) {
+    const consumed = await db.updateOne(
+      COLLECTIONS.USERS,
+      { _id: user._id, mfaRecoveryCodeHashes: candidateHash },
+      { $pull: { mfaRecoveryCodeHashes: candidateHash } },
+    );
+    return consumed.matchedCount === 1;
+  }
+
+  return false;
+}
+
+export const authRoutes = new Hono<{
+  Bindings: WorkerEnv;
+  Variables: AppVariables;
+}>();
+
+authRoutes.post('/crm/login', rateLimit('auth-crm-login', 20, 60_000), async (c) => {
+  const rawBody = await c.req.json().catch(() => null);
+  const parsed = crmLoginSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return fail(c, 400, 'Identifier and password are required', 'BadRequestException');
+  }
+
+  const { identifier, password, mfaCode } = parsed.data;
+  const normalizedMobile = normalizeIndianMobile(identifier);
+  const emailCandidate = identifier.trim().toLowerCase();
+  const db = new WorkerDb(c.env);
+
+  const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
+    $or: [
+      ...(normalizedMobile ? [{ mobile: normalizedMobile }] : []),
+      { email: emailCandidate },
+    ],
+  });
+
+  if (!user) {
+    return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
+  }
+  if (user.userType !== UserType.CRM_STAFF) {
+    return fail(
+      c,
+      403,
+      'Technicians must sign in through the Technician Android App',
+      'ForbiddenException',
+    );
+  }
+  if (user.status !== UserStatus.ACTIVE) {
+    return fail(c, 403, 'Account is inactive or suspended', 'ForbiddenException');
+  }
+
+  const validPassword = await verifyPasswordHash(password, user.passwordHash);
+  if (!validPassword) {
+    return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
+  }
+
+  if (user.mfaEnabled) {
+    if (!mfaCode) {
+      const mfaChallengeToken = await signShortLivedToken(
+        { purpose: 'mfa_challenge', userId: String(user._id) },
+        getJwtAccessSecret(c.env),
+        300,
+      );
+      return ok(c, { mfaRequired: true, mfaChallengeToken }, 201);
+    }
+    const mfaOk = await verifyAndConsumeMfaCode(db, c.env, user, mfaCode);
+    if (!mfaOk) {
+      return fail(c, 401, 'Invalid MFA verification code', 'UnauthorizedException');
+    }
+  }
+
+  const roleDoc = user.roleId
+    ? await db.findOne<RoleRecord>(COLLECTIONS.ROLES, { _id: user.roleId })
+    : null;
+  const tokens = await issueTokens(db, c.env, user, 'crm-web');
+
+  await recordAuditLog(db, {
+    actorUserId: String(user._id),
+    actorRole: roleDoc?.name,
+    action: user.mfaEnabled ? 'CRM_LOGIN_MFA' : 'CRM_LOGIN',
+    entityType: 'User',
+    entityId: String(user._id),
+  });
+
+  return ok(
+    c,
+    {
+      ...tokens,
+      user: buildCrmUserPayload(user, roleDoc),
+    },
+    201,
+  );
+});
+
+authRoutes.post('/crm/mfa-verify', rateLimit('auth-crm-mfa', 20, 60_000), async (c) => {
+  const rawBody = await c.req.json().catch(() => null);
+  const parsed = mfaChallengeSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return fail(c, 400, 'mfaChallengeToken and code are required', 'BadRequestException');
+  }
+
+  const challenge = await verifyShortLivedToken<{
+    purpose?: string;
+    userId?: string;
+  }>(parsed.data.mfaChallengeToken, getJwtAccessSecret(c.env));
+  if (!challenge || challenge.purpose !== 'mfa_challenge' || !challenge.userId) {
+    return fail(c, 401, 'Invalid or expired MFA challenge', 'UnauthorizedException');
+  }
+
+  const userOid = toObjectId(challenge.userId);
+  if (!userOid) {
+    return fail(c, 401, 'Invalid MFA challenge user', 'UnauthorizedException');
+  }
+
+  const db = new WorkerDb(c.env);
+  const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, { _id: userOid });
+  if (
+    !user ||
+    user.userType !== UserType.CRM_STAFF ||
+    user.status !== UserStatus.ACTIVE ||
+    !user.mfaEnabled
+  ) {
+    return fail(c, 401, 'MFA challenge cannot be completed', 'UnauthorizedException');
+  }
+
+  const mfaOk = await verifyAndConsumeMfaCode(db, c.env, user, parsed.data.code);
+  if (!mfaOk) {
+    return fail(c, 401, 'Invalid MFA verification code', 'UnauthorizedException');
+  }
+
+  const roleDoc = user.roleId
+    ? await db.findOne<RoleRecord>(COLLECTIONS.ROLES, { _id: user.roleId })
+    : null;
+  const tokens = await issueTokens(db, c.env, user, 'crm-web');
+
+  await recordAuditLog(db, {
+    actorUserId: String(user._id),
+    actorRole: roleDoc?.name,
+    action: 'CRM_LOGIN_MFA',
+    entityType: 'User',
+    entityId: String(user._id),
+  });
+
+  return ok(
+    c,
+    {
+      ...tokens,
+      user: buildCrmUserPayload(user, roleDoc),
+    },
+    201,
+  );
+});
+
+authRoutes.post('/refresh', rateLimit('auth-refresh', 20, 60_000), async (c) => {
+  const rawBody = await c.req.json().catch(() => null);
+  const parsed = refreshSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return fail(c, 400, 'refreshToken is required', 'BadRequestException');
+  }
+
+  const refreshSecret = c.env.JWT_REFRESH_SECRET?.trim();
+  if (!refreshSecret) {
+    return fail(c, 500, 'JWT_REFRESH_SECRET is not configured');
+  }
+
+  const decoded = await verifyJwtHs256<{ sub?: string }>(
+    parsed.data.refreshToken,
+    refreshSecret,
+  );
+  if (!decoded?.sub) {
+    return fail(c, 401, 'Invalid or expired refresh token', 'UnauthorizedException');
+  }
+
+  const userOid = toObjectId(decoded.sub);
+  if (!userOid) {
+    return fail(c, 401, 'Invalid user identifier', 'UnauthorizedException');
+  }
+
+  const db = new WorkerDb(c.env);
+  const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, { _id: userOid });
+  if (!user) {
+    return fail(c, 401, 'User not found', 'UnauthorizedException');
+  }
+  if (user.status !== UserStatus.ACTIVE) {
+    return fail(c, 403, 'Account is inactive or suspended', 'ForbiddenException');
+  }
+
+  const incomingHash = await sha256Hex(parsed.data.refreshToken);
+  const now = new Date();
+  const match = (user.refreshTokenHashes || []).find(
+    (t) => t.tokenHash === incomingHash && new Date(t.expiresAt) > now,
+  );
+  if (!match) {
+    return fail(c, 401, 'Refresh token revoked or expired', 'UnauthorizedException');
+  }
+
+  const tokens = await issueTokens(db, c.env, user, match.deviceId, incomingHash);
+  if (!tokens) {
+    return fail(c, 401, 'Refresh token revoked or expired', 'UnauthorizedException');
+  }
+  return ok(c, tokens, 201);
+});
+
+authRoutes.post('/logout', requireAuth, async (c) => {
+  const authUser = c.get('user')!;
+  const rawBody = await c.req.json().catch(() => ({}));
+  const parsed = logoutSchema.safeParse(rawBody);
+  const refreshToken = parsed.success ? parsed.data.refreshToken : undefined;
+
+  const userOid = toObjectId(authUser.userId);
+  if (userOid) {
+    const db = new WorkerDb(c.env);
+    if (refreshToken) {
+      const hash = await sha256Hex(refreshToken);
+      await db.updateOne(
+        COLLECTIONS.USERS,
+        { _id: userOid },
+        { $pull: { refreshTokenHashes: { tokenHash: hash } } },
+      );
+    } else {
+      await db.updateOne(
+        COLLECTIONS.USERS,
+        { _id: userOid },
+        { $set: { refreshTokenHashes: [] } },
+      );
+    }
+  }
+
+  return ok(c, { loggedOut: true }, 201);
+});
+
+authRoutes.get('/me', requireAuth, (c) => {
+  return ok(c, c.get('user')!);
+});

@@ -1,9 +1,8 @@
 import { BlogCategory, BusinessDivision, TestimonialCategory } from '@lcw/shared';
+import { API_BASE_URL, API_ORIGIN_URL } from './api-config';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
-
-const API_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, '');
+const API_BASE = API_BASE_URL;
+const API_ORIGIN = API_ORIGIN_URL;
 
 export function resolveCmsMediaUrl(url?: string): string | undefined {
   if (!url) return undefined;
@@ -139,7 +138,7 @@ async function fetchPublicCms<T>(path: string, fallback: T): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 2500);
     const res = await fetch(`${API_BASE}${path}`, {
-      cache: 'no-store',
+      ...(typeof window !== 'undefined' ? { cache: 'no-store' as RequestCache } : {}),
       signal: controller.signal,
     });
     clearTimeout(timer);

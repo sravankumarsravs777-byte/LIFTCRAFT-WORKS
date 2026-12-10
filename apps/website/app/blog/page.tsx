@@ -10,7 +10,7 @@ import {
 } from '../../lib/cms-api';
 import { LCW_CONTACT } from '../../lib/contact-config';
 
-export const revalidate = 60;
+export const dynamic = 'force-static';
 
 export const metadata: Metadata = {
   title: 'Engineering Blog & Technical Guides | LIFTCRAFT WORKS',

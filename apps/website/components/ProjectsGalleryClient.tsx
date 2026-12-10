@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BusinessDivision } from '@lcw/shared';
 import {
+  getPublishedPortfolio,
   PublicPortfolioProject,
   resolveCmsMediaUrl,
 } from '../lib/cms-api';
@@ -41,14 +42,26 @@ interface CombinedProjectCard {
 }
 
 export function ProjectsGalleryClient({
-  cmsProjects,
+  cmsProjects: initialCmsProjects,
 }: {
   cmsProjects: PublicPortfolioProject[];
 }) {
+  const [cmsProjects, setCmsProjects] =
+    useState<PublicPortfolioProject[]>(initialCmsProjects);
   const [selectedDivision, setSelectedDivision] = useState('All');
   const [activeProject, setActiveProject] = useState<CombinedProjectCard | null>(
     null,
   );
+
+  useEffect(() => {
+    getPublishedPortfolio()
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          setCmsProjects(rows);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const combinedItems = useMemo<CombinedProjectCard[]>(() => {
     return cmsProjects.map((p) => ({
