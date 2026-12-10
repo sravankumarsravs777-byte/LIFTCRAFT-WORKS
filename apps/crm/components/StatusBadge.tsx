@@ -18,12 +18,17 @@ export function StatusBadge({ status }: StatusBadgeProps) {
     'ISSUED',
     'RECEIVED',
     'CONVERTED',
+    'PUBLISHED',
+    'WON',
   ].includes(normalized);
 
   const isWarningOrProgress = [
     'NEW',
     'CONTACTED',
+    'QUALIFIED',
+    'NEGOTIATION',
     'SITE_INSPECTION',
+    'SITE_SURVEY',
     'QUOTATION_SENT',
     'SENT',
     'VIEWED',
@@ -37,6 +42,13 @@ export function StatusBadge({ status }: StatusBadgeProps) {
     'WAITING_MATERIAL',
     'PROFORMA',
     'DRAFT',
+    'UNDER_REVIEW',
+    'SENT_TO_CUSTOMER',
+    'AWAITING_SIGNATURE',
+    'REVIEW',
+    'SCHEDULED',
+    'DUE_SOON',
+    'OPEN',
   ].includes(normalized);
 
   const isDanger = [
@@ -50,14 +62,16 @@ export function StatusBadge({ status }: StatusBadgeProps) {
     'EXPIRED',
     'TERMINATED',
     'REFUNDED',
+    'UNPUBLISHED',
+    'ARCHIVED',
   ].includes(normalized);
 
   const cls = isSuccess
-    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+    ? 'border-emerald-200 bg-emerald-50 text-[#16A36A]'
     : isWarningOrProgress
-      ? 'border-[#FF8A00]/30 bg-[#FF8A00]/10 text-[#B85D00]'
+      ? 'border-amber-200 bg-amber-50 text-[#B85D00]'
       : isDanger
-        ? 'border-rose-200 bg-rose-50 text-rose-700'
+        ? 'border-rose-200 bg-rose-50 text-[#DC2626]'
         : 'border-slate-200 bg-lcw-bg text-lcw-navy';
 
   return (

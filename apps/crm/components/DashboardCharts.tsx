@@ -55,11 +55,11 @@ export function MonthlyRevenueChart({ data }: { data: MonthlyPoint[] }) {
         </div>
         <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-lcw-navy" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-lcw-blue" />
             Invoiced
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-lcw-orange" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-lcw-success" />
             Collected
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -80,12 +80,12 @@ export function MonthlyRevenueChart({ data }: { data: MonthlyPoint[] }) {
                 <div
                   title={`Invoiced: Rs. ${point.invoiced.toLocaleString('en-IN')}`}
                   style={{ height: `${point.invoiced > 0 ? invH : 4}px` }}
-                  className="w-2.5 rounded-t-md bg-lcw-navy transition-all sm:w-3.5"
+                  className="w-2.5 rounded-t-md bg-lcw-blue transition-all sm:w-3.5"
                 />
                 <div
                   title={`Collected: Rs. ${point.collected.toLocaleString('en-IN')}`}
                   style={{ height: `${point.collected > 0 ? colH : 4}px` }}
-                  className="w-2.5 rounded-t-md bg-lcw-orange transition-all sm:w-3.5"
+                  className="w-2.5 rounded-t-md bg-lcw-success transition-all sm:w-3.5"
                 />
                 <div
                   title={`Expenses: Rs. ${point.expenses.toLocaleString('en-IN')}`}

@@ -454,7 +454,12 @@ export class ReportsService {
     return { progress, reports, gps };
   }
 
-  async getDashboardSummary() {
+  async getDashboardSummary(): Promise<Record<string, unknown>> {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const endOfToday = new Date();
+    endOfToday.setHours(23, 59, 59, 999);
+
     const [
       totalCustomers,
       totalEnquiries,
@@ -468,6 +473,10 @@ export class ReportsService {
       completedJobs,
       recentActivities,
       financeSummary,
+      expiringAmcs,
+      todaysServiceJobsCount,
+      todaysServiceJobs,
+      activeProjectsDocs,
     ] = await Promise.all([
       this.customerModel.countDocuments(),
       this.enquiryModel.countDocuments(),
@@ -497,7 +506,66 @@ export class ReportsService {
         .populate('actorUserId', 'fullName')
         .lean(),
       this.financeService.getSummaryAndMonthlyAnalytics(),
+      this.amcService.findExpiring(30).catch(() => []),
+      this.jobModel.countDocuments({
+        $or: [
+          { scheduledDate: { $gte: startOfToday, $lte: endOfToday } },
+          {
+            status: {
+              $in: [JobStatus.OPEN, JobStatus.ASSIGNED, JobStatus.IN_PROGRESS],
+            },
+          },
+        ],
+      }),
+      this.jobModel
+        .find({
+          status: {
+            $in: [
+              JobStatus.OPEN,
+              JobStatus.ASSIGNED,
+              JobStatus.IN_PROGRESS,
+              JobStatus.WAITING_MATERIAL,
+              JobStatus.FOLLOW_UP_REQUIRED,
+            ],
+          },
+        })
+        .populate('siteId', 'siteName')
+        .populate('projectId', 'projectCode title')
+        .sort({ scheduledDate: 1, updatedAt: -1 })
+        .limit(6)
+        .lean(),
+      this.projectModel
+        .find({
+          status: { $in: [ProjectStatus.IN_PROGRESS, ProjectStatus.PLANNED] },
+        })
+        .populate('customerId', 'name companyName')
+        .sort({ updatedAt: -1 })
+        .limit(5)
+        .lean(),
     ]);
+
+    const activeProjectsList = activeProjectsDocs.map((proj) => {
+      const milestones = proj.milestones || [];
+      const completedMilestones = milestones.filter((m) => m.completed).length;
+      const progressPercent =
+        milestones.length > 0
+          ? Math.round((completedMilestones / milestones.length) * 100)
+          : proj.status === ProjectStatus.COMPLETED
+            ? 100
+            : proj.status === ProjectStatus.IN_PROGRESS
+              ? 50
+              : 15;
+      return {
+        _id: proj._id,
+        projectCode: proj.projectCode,
+        title: proj.title,
+        division: proj.division,
+        status: proj.status,
+        targetEndDate: proj.targetEndDate,
+        customerId: proj.customerId,
+        progressPercent,
+      };
+    });
 
     return {
       totalCustomers,
@@ -510,6 +578,10 @@ export class ReportsService {
       assignedJobs,
       pendingMaterialRequests,
       completedJobs,
+      amcRenewalsCount: Array.isArray(expiringAmcs) ? expiringAmcs.length : 0,
+      todaysServiceJobsCount,
+      todaysServiceJobs,
+      activeProjectsList,
       pendingQuotations: financeSummary.pendingQuotations,
       totalInvoiced: financeSummary.totalInvoiced,
       totalCollected: financeSummary.totalCollected,

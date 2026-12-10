@@ -76,6 +76,12 @@ export class Enquiry {
   @Prop({ type: [EnquiryFollowUp], default: [] })
   followUps: EnquiryFollowUp[];
 
+  @Prop({ type: String, trim: true })
+  sourcePage?: string;
+
+  @Prop({ type: Types.ObjectId, ref: 'Enquiry' })
+  duplicateOfEnquiryId?: Types.ObjectId;
+
   @Prop({ type: String })
   ipHash?: string;
 }

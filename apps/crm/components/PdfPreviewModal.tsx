@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { fetchApi, getStoredTokens } from '../modules/api-client';
+import { authorizedFetch } from '../modules/api-client';
 
 interface PdfPreviewModalProps {
   open: boolean;
@@ -9,8 +9,9 @@ interface PdfPreviewModalProps {
   fileName?: string;
   /** Either a GET endpoint path like /finance/invoices/123/pdf... */
   pdfPath?: string;
-  /** ...or a POST payload sent to /documents/preview-pdf for unsaved drafts */
+  /** ...or a POST payload sent to previewEndpoint (defaults to /documents/preview-pdf) */
   previewPayload?: Record<string, unknown>;
+  previewEndpoint?: string;
   onClose: () => void;
 }
 
@@ -20,6 +21,7 @@ export function PdfPreviewModal({
   fileName = 'document.pdf',
   pdfPath,
   previewPayload,
+  previewEndpoint = '/documents/preview-pdf',
   onClose,
 }: PdfPreviewModalProps) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -40,22 +42,15 @@ export function PdfPreviewModal({
       setLoading(true);
       setError(null);
       try {
-        const { accessToken } = getStoredTokens();
-        const headers = new Headers();
-        if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
         const options: RequestInit = previewPayload
           ? {
               method: 'POST',
-              headers: (() => {
-                headers.set('Content-Type', 'application/json');
-                return headers;
-              })(),
               body: JSON.stringify(previewPayload),
             }
-          : { method: 'GET', headers };
+          : { method: 'GET' };
 
-        const targetPath = previewPayload ? '/documents/preview-pdf' : pdfPath!;
-        const res = await fetchApi(targetPath, options);
+        const targetPath = previewPayload ? previewEndpoint : pdfPath!;
+        const res = await authorizedFetch(targetPath, options);
         if (!res.ok) {
           throw new Error(`Unable to render PDF preview (${res.status})`);
         }
@@ -80,7 +75,7 @@ export function PdfPreviewModal({
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [open, pdfPath, previewPayload]);
+  }, [open, pdfPath, previewPayload, previewEndpoint]);
 
   if (!open) return null;
 

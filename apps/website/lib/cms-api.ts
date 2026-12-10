@@ -1,0 +1,211 @@
+import { BlogCategory, BusinessDivision, TestimonialCategory } from '@lcw/shared';
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+
+const API_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, '');
+
+export function resolveCmsMediaUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  if (url.startsWith('/api/')) {
+    return `${API_ORIGIN}${url}`;
+  }
+  return url;
+}
+
+export interface PublicWebsiteSection {
+  key: string;
+  type: string;
+  heading?: string;
+  subheading?: string;
+  body?: string;
+  ctaLabel?: string;
+  ctaHref?: string;
+  mediaUrl?: string;
+  items?: Array<{ label: string; value?: string; href?: string; description?: string }>;
+}
+
+export interface PublicWebsitePage {
+  slug: string;
+  title: string;
+  pageType: string;
+  sections: PublicWebsiteSection[];
+  publishedAt?: string;
+  updatedAt?: string;
+}
+
+export interface PublicPortfolioProject {
+  projectCode: string;
+  title: string;
+  slug: string;
+  category: BusinessDivision;
+  description: string;
+  location: string;
+  completionDate?: string;
+  coverImageUrl?: string;
+  galleryItems: Array<{ url: string; caption: string; sortOrder: number }>;
+  videoItems: Array<{ url: string; thumbnailUrl?: string; caption: string }>;
+  beforeAfterPairs: Array<{ label: string; beforeUrl: string; afterUrl: string }>;
+  seoTitle?: string;
+  metaDescription?: string;
+  featured: boolean;
+  publishedAt?: string;
+}
+
+export interface PublicTestimonial {
+  testimonialCode: string;
+  category: TestimonialCategory;
+  customerDisplayName: string;
+  serviceCategory: string;
+  projectReference?: string;
+  projectLocation?: string;
+  quote: string;
+  videoUrl?: string;
+  thumbnailUrl?: string;
+  photoUrl?: string;
+  captionsVtt?: string;
+  featured: boolean;
+  publishedAt?: string;
+}
+
+export interface PublicBlogTocItem {
+  id: string;
+  text: string;
+  level: 2 | 3;
+}
+
+export interface PublicBlogCategory {
+  _id: string;
+  slug: string;
+  name: string;
+  enumKey?: BlogCategory;
+  description?: string;
+}
+
+export interface PublicBlogPost {
+  postCode: string;
+  title: string;
+  slug: string;
+  category: BlogCategory;
+  categorySlug?: string;
+  excerpt: string;
+  contentHtml?: string;
+  coverImageUrl?: string;
+  coverAlt?: string;
+  coverCaption?: string;
+  coverCredit?: string;
+  coverFocalPoint?: { x: number; y: number };
+  authorName: string;
+  authorRoleTitle?: string;
+  authorAvatarUrl?: string;
+  tags: string[];
+  relatedServiceSlugs?: string[];
+  downloadableResources?: Array<{ label: string; url: string }>;
+  tocItems?: PublicBlogTocItem[];
+  wordCount?: number;
+  readingTimeMinutes?: number;
+  featured?: boolean;
+  seoTitle?: string;
+  metaDescription?: string;
+  canonicalUrl?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImageUrl?: string;
+  noIndex?: boolean;
+  includeInSitemap?: boolean;
+  publishedAt?: string;
+  updatedAt?: string;
+}
+
+export interface PublicBlogDetail {
+  post: PublicBlogPost;
+  related: PublicBlogPost[];
+}
+
+export interface PublicSeoSetting {
+  routePath: string;
+  seoTitle: string;
+  metaDescription: string;
+  canonicalUrl?: string;
+  ogImageUrl?: string;
+  socialDescription?: string;
+  noIndex: boolean;
+  includeInSitemap: boolean;
+  updatedAt?: string;
+}
+
+async function fetchPublicCms<T>(path: string, fallback: T): Promise<T> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch(`${API_BASE}${path}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return fallback;
+    const json = await res.json();
+    if (!json?.success || json.data === undefined) return fallback;
+    return json.data as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function getPublishedWebsitePage(
+  slug: string,
+): Promise<PublicWebsitePage | null> {
+  return fetchPublicCms<PublicWebsitePage | null>(
+    `/public/cms/pages/${encodeURIComponent(slug)}`,
+    null,
+  );
+}
+
+export async function getPublishedPortfolio(
+  category?: BusinessDivision,
+): Promise<PublicPortfolioProject[]> {
+  const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+  return fetchPublicCms<PublicPortfolioProject[]>(
+    `/public/cms/portfolio${qs}`,
+    [],
+  );
+}
+
+export async function getPublishedTestimonials(
+  category?: TestimonialCategory,
+): Promise<PublicTestimonial[]> {
+  const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+  return fetchPublicCms<PublicTestimonial[]>(
+    `/public/cms/testimonials${qs}`,
+    [],
+  );
+}
+
+export async function getPublishedBlogCategories(): Promise<
+  PublicBlogCategory[]
+> {
+  return fetchPublicCms<PublicBlogCategory[]>(
+    '/public/cms/blog-categories',
+    [],
+  );
+}
+
+export async function getPublishedBlogPosts(
+  category?: BlogCategory | string,
+): Promise<PublicBlogPost[]> {
+  const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+  return fetchPublicCms<PublicBlogPost[]>(`/public/cms/blog${qs}`, []);
+}
+
+export async function getPublishedBlogPost(
+  slug: string,
+): Promise<PublicBlogDetail | null> {
+  return fetchPublicCms<PublicBlogDetail | null>(
+    `/public/cms/blog/${encodeURIComponent(slug)}`,
+    null,
+  );
+}
+
+export async function getPublishedSeoSettings(): Promise<PublicSeoSetting[]> {
+  return fetchPublicCms<PublicSeoSetting[]>('/public/cms/seo', []);
+}

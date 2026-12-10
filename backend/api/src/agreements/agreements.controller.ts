@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -26,8 +27,8 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
-  IsMongoId,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Min,
@@ -45,15 +46,43 @@ import { LcwPdfService } from '../common/pdf/lcw-pdf.service';
 import { AgreementsService } from './agreements.service';
 
 class CreateAgreementDto {
-  @IsMongoId()
-  customerId: string;
+  @IsOptional()
+  @IsString()
+  customerId?: string;
 
   @IsOptional()
-  @IsMongoId()
+  @IsObject()
+  createCustomer?: {
+    name: string;
+    companyName?: string;
+    primaryMobile: string;
+    email?: string;
+    billingAddress?: string;
+    gstNumber?: string;
+  };
+
+  @IsOptional()
+  @IsObject()
+  manualCustomer?: {
+    name: string;
+    companyName?: string;
+    mobile?: string;
+    email?: string;
+    gstNumber?: string;
+    billingAddress?: string;
+    installationAddress?: string;
+  };
+
+  @IsOptional()
+  @IsBoolean()
+  isManual?: boolean;
+
+  @IsOptional()
+  @IsString()
   projectId?: string;
 
   @IsOptional()
-  @IsMongoId()
+  @IsString()
   quotationId?: string;
 
   @IsEnum(AgreementType)
@@ -61,12 +90,15 @@ class CreateAgreementDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(2)
   title?: string;
 
   @IsOptional()
   @IsString()
   templateKey?: string;
+
+  @IsOptional()
+  @IsDateString()
+  agreementDate?: string;
 
   @IsOptional()
   @IsDateString()
@@ -77,9 +109,82 @@ class CreateAgreementDto {
   endDate?: string;
 
   @IsOptional()
+  @IsString()
+  installationAddress?: string;
+
+  @IsOptional()
+  @IsString()
+  projectDescription?: string;
+
+  @IsOptional()
+  @IsString()
+  scopeOfWork?: string;
+
+  @IsOptional()
+  @IsString()
+  warrantyPeriod?: string;
+
+  @IsOptional()
+  @IsString()
+  specialNotes?: string;
+
+  @IsOptional()
+  @IsArray()
+  items?: Array<{
+    description: string;
+    specification?: string;
+    hsnSac?: string;
+    quantity: number;
+    unit?: string;
+    unitPrice: number;
+    discountPercent?: number;
+    gstPercent?: number;
+  }>;
+
+  @IsOptional()
+  @IsEnum(GstSupplyType)
+  supplyType?: GstSupplyType;
+
+  @IsOptional()
+  @IsBoolean()
+  taxInclusive?: boolean;
+
+  @IsOptional()
   @IsNumber()
   @Min(0)
   contractValue?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  advanceAmount?: number;
+
+  @IsOptional()
+  @IsArray()
+  paymentSchedule?: Array<{
+    label: string;
+    percentage?: number;
+    amount?: number;
+    dueDate?: string;
+    status?: 'PENDING' | 'PAID';
+    notes?: string;
+  }>;
+
+  @IsOptional()
+  @IsObject()
+  cctvSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  liftSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  electricalSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  templateSnapshot?: Record<string, unknown>;
 
   @IsOptional()
   @IsString()
@@ -111,7 +216,23 @@ class CreateAgreementDto {
 
   @IsOptional()
   @IsString()
+  customerDesignation?: string;
+
+  @IsOptional()
+  @IsString()
+  customerSignatureMode?: 'MANUAL_PRINT' | 'IMAGE_UPLOAD' | 'VERIFIED_DIGITAL';
+
+  @IsOptional()
+  @IsString()
   companySignatoryName?: string;
+
+  @IsOptional()
+  @IsString()
+  companyDesignation?: string;
+
+  @IsOptional()
+  @IsEnum(AgreementStatus)
+  status?: AgreementStatus;
 
   @IsOptional()
   @IsBoolean()
@@ -125,7 +246,43 @@ class CreateAgreementDto {
 class UpdateAgreementDto {
   @IsOptional()
   @IsString()
+  customerId?: string;
+
+  @IsOptional()
+  @IsObject()
+  manualCustomer?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsBoolean()
+  clearLinkedCustomer?: boolean;
+
+  @IsOptional()
+  @IsString()
+  projectId?: string;
+
+  @IsOptional()
+  @IsString()
+  quotationId?: string;
+
+  @IsOptional()
+  @IsEnum(AgreementType)
+  agreementType?: AgreementType;
+
+  @IsOptional()
+  @IsString()
+  templateKey?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isManual?: boolean;
+
+  @IsOptional()
+  @IsString()
   title?: string;
+
+  @IsOptional()
+  @IsDateString()
+  agreementDate?: string;
 
   @IsOptional()
   @IsDateString()
@@ -136,9 +293,66 @@ class UpdateAgreementDto {
   endDate?: string;
 
   @IsOptional()
+  @IsString()
+  installationAddress?: string;
+
+  @IsOptional()
+  @IsString()
+  projectDescription?: string;
+
+  @IsOptional()
+  @IsString()
+  scopeOfWork?: string;
+
+  @IsOptional()
+  @IsString()
+  warrantyPeriod?: string;
+
+  @IsOptional()
+  @IsString()
+  specialNotes?: string;
+
+  @IsOptional()
+  @IsArray()
+  items?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsEnum(GstSupplyType)
+  supplyType?: GstSupplyType;
+
+  @IsOptional()
+  @IsBoolean()
+  taxInclusive?: boolean;
+
+  @IsOptional()
   @IsNumber()
   @Min(0)
   contractValue?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  advanceAmount?: number;
+
+  @IsOptional()
+  @IsArray()
+  paymentSchedule?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsObject()
+  cctvSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  liftSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  electricalSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  templateSnapshot?: Record<string, unknown>;
 
   @IsOptional()
   @IsString()
@@ -170,11 +384,250 @@ class UpdateAgreementDto {
 
   @IsOptional()
   @IsString()
+  customerDesignation?: string;
+
+  @IsOptional()
+  @IsString()
+  customerSignatureMode?: 'MANUAL_PRINT' | 'IMAGE_UPLOAD';
+
+  @IsOptional()
+  @IsString()
   companySignatoryName?: string;
+
+  @IsOptional()
+  @IsString()
+  companyDesignation?: string;
 
   @IsOptional()
   @IsEnum(AgreementStatus)
   status?: AgreementStatus;
+}
+
+class UpdateTemplateDto {
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  subtitle?: string;
+
+  @IsOptional()
+  @IsString()
+  defaultPaymentTerms?: string;
+
+  @IsOptional()
+  @IsString()
+  defaultWarrantyConditions?: string;
+
+  @IsOptional()
+  @IsString()
+  defaultAmcConditions?: string;
+
+  @IsOptional()
+  @IsString()
+  footerText?: string;
+
+  @IsOptional()
+  @IsObject()
+  companyDetailsOverride?: {
+    companyName?: string;
+    tagline?: string;
+    phone?: string;
+    email?: string;
+    website?: string;
+    address?: string;
+    gstin?: string;
+  };
+
+  @IsOptional()
+  @IsArray()
+  sections?: Array<{
+    key: string;
+    order: number;
+    title: string;
+    enabled: boolean;
+    clauses: string[];
+  }>;
+
+  @IsOptional()
+  @IsString()
+  changeNote?: string;
+}
+
+class WorkflowTransitionDto {
+  @IsString()
+  action: string;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+
+  @IsOptional()
+  @IsString()
+  customerSignatureName?: string;
+
+  @IsOptional()
+  @IsString()
+  companySignatoryName?: string;
+}
+
+class PreviewAgreementPdfDto {
+  @IsOptional()
+  @IsString()
+  agreementCode?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isDraft?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isManual?: boolean;
+
+  @IsOptional()
+  @IsEnum(AgreementType)
+  agreementType?: AgreementType;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  templateKey?: string;
+
+  @IsOptional()
+  @IsString()
+  customerId?: string;
+
+  @IsOptional()
+  @IsObject()
+  createCustomer?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  manualCustomer?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsDateString()
+  agreementDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @IsOptional()
+  @IsString()
+  installationAddress?: string;
+
+  @IsOptional()
+  @IsString()
+  projectDescription?: string;
+
+  @IsOptional()
+  @IsString()
+  scopeOfWork?: string;
+
+  @IsOptional()
+  @IsString()
+  warrantyPeriod?: string;
+
+  @IsOptional()
+  @IsString()
+  specialNotes?: string;
+
+  @IsOptional()
+  @IsArray()
+  items?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsEnum(GstSupplyType)
+  supplyType?: GstSupplyType;
+
+  @IsOptional()
+  @IsBoolean()
+  taxInclusive?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  contractValue?: number;
+
+  @IsOptional()
+  @IsNumber()
+  advanceAmount?: number;
+
+  @IsOptional()
+  @IsArray()
+  paymentSchedule?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsObject()
+  cctvSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  liftSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  electricalSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  templateSnapshot?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsString()
+  paymentTerms?: string;
+
+  @IsOptional()
+  @IsString()
+  advanceTerms?: string;
+
+  @IsOptional()
+  @IsString()
+  milestoneTerms?: string;
+
+  @IsOptional()
+  @IsString()
+  warrantyConditions?: string;
+
+  @IsOptional()
+  @IsString()
+  amcConditions?: string;
+
+  @IsOptional()
+  @IsString()
+  termsAndConditions?: string;
+
+  @IsOptional()
+  @IsString()
+  customerSignatureName?: string;
+
+  @IsOptional()
+  @IsString()
+  customerDesignation?: string;
+
+  @IsOptional()
+  @IsString()
+  customerSignatureMode?: 'MANUAL_PRINT' | 'IMAGE_UPLOAD';
+
+  @IsOptional()
+  @IsString()
+  companySignatoryName?: string;
+
+  @IsOptional()
+  @IsString()
+  companyDesignation?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
 }
 
 class IssueAgreementDto {
@@ -332,19 +785,120 @@ export class AgreementsController {
     private readonly lcwPdfService: LcwPdfService,
   ) {}
 
+  // ───────────────────────────────────────────────────────────────
+  // AGREEMENT TEMPLATES (STATIC ROUTES MUST COME BEFORE :id)
+  // ───────────────────────────────────────────────────────────────
+
+  @Get('agreements/templates')
+  @RequirePermissions('projects.read')
+  listTemplates() {
+    return this.agreementsService.listTemplates();
+  }
+
+  @Get('agreements/templates/:key')
+  @RequirePermissions('projects.read')
+  getTemplate(@Param('key') key: string) {
+    return this.agreementsService.getTemplateByKeyOrId(key);
+  }
+
+  @Patch('agreements/templates/:id')
+  @RequirePermissions('agreements.templates.manage')
+  updateTemplate(
+    @Param('id') id: string,
+    @Body() dto: UpdateTemplateDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.agreementsService.updateTemplate(
+      id,
+      dto,
+      user.userId,
+      user.role,
+    );
+  }
+
+  @Get('agreements/templates/:id/versions')
+  @RequirePermissions('projects.read')
+  listTemplateVersions(@Param('id') id: string) {
+    return this.agreementsService.listTemplateVersions(id);
+  }
+
+  @Post('agreements/templates/:id/logo')
+  @RequirePermissions('agreements.templates.manage')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: UPLOAD_LIMITS.MAX_IMAGE_BYTES },
+    }),
+  )
+  uploadTemplateLogo(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.agreementsService.uploadTemplateLogo(
+      id,
+      file,
+      user.userId,
+      user.role,
+    );
+  }
+
+  @Get('agreements/templates/:id/logo-image')
+  @RequirePermissions('projects.read')
+  async getTemplateLogoImage(@Param('id') id: string, @Res() res: Response) {
+    const { buffer, mimeType } =
+      await this.agreementsService.getTemplateLogoBuffer(id);
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buffer);
+  }
+
+  @Post('agreements/preview-pdf')
+  @RequirePermissions('projects.read')
+  async previewAgreementPdf(
+    @Body() dto: PreviewAgreementPdfDto,
+    @Res() res: Response,
+  ) {
+    const buffer = await this.agreementsService.renderPreviewAgreementPdf(dto);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${dto.agreementCode || 'agreement-preview'}.pdf"`,
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buffer);
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // AGREEMENTS CRUD & WORKFLOW
+  // ───────────────────────────────────────────────────────────────
+
   @Get('agreements')
   @RequirePermissions('projects.read')
   listAgreements(
     @Query('customerId') customerId?: string,
     @Query('projectId') projectId?: string,
+    @Query('agreementType') agreementType?: AgreementType,
     @Query('status') status?: AgreementStatus,
     @Query('search') search?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('includeArchived') includeArchived?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ) {
     return this.agreementsService.listAgreements({
       customerId,
       projectId,
+      agreementType,
       status,
       search,
+      dateFrom,
+      dateTo,
+      includeArchived,
+      page,
+      limit,
     });
   }
 
@@ -356,11 +910,18 @@ export class AgreementsController {
 
   @Get('agreements/:id/pdf')
   @RequirePermissions('projects.read')
-  async downloadAgreementPdf(@Param('id') id: string, @Res() res: Response) {
+  async downloadAgreementPdf(
+    @Param('id') id: string,
+    @Query('inline') inline: string | undefined,
+    @Res() res: Response,
+  ) {
     const { filename, buffer } =
       await this.agreementsService.generateAgreementPdfBuffer(id);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader(
+      'Content-Disposition',
+      `${inline === 'true' ? 'inline' : 'attachment'}; filename="${filename}"`,
+    );
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(buffer);
   }
@@ -371,7 +932,12 @@ export class AgreementsController {
     @Body() dto: CreateAgreementDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.agreementsService.createAgreement(dto, user.userId, user.role);
+    return this.agreementsService.createAgreement(
+      dto,
+      user.userId,
+      user.role,
+      user.fullName,
+    );
   }
 
   @Patch('agreements/:id')
@@ -386,6 +952,46 @@ export class AgreementsController {
       dto,
       user.userId,
       user.role,
+      user.fullName,
+    );
+  }
+
+  @Delete('agreements/:id')
+  @RequirePermissions('projects.write')
+  deleteAgreement(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.agreementsService.deleteAgreement(id, user.userId, user.role);
+  }
+
+  @Post('agreements/:id/duplicate')
+  @RequirePermissions('projects.write')
+  duplicateAgreement(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.agreementsService.duplicateAgreement(
+      id,
+      user.userId,
+      user.role,
+      user.fullName,
+    );
+  }
+
+  @Post('agreements/:id/workflow')
+  @RequirePermissions('projects.write')
+  transitionWorkflow(
+    @Param('id') id: string,
+    @Body() dto: WorkflowTransitionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.agreementsService.transitionWorkflow(
+      id,
+      dto,
+      user.userId,
+      user.role,
+      user.fullName,
     );
   }
 
@@ -402,6 +1008,45 @@ export class AgreementsController {
       user.userId,
       user.role,
     );
+  }
+
+  @Post('agreements/:id/customer-signature')
+  @RequirePermissions('projects.write')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: UPLOAD_LIMITS.MAX_IMAGE_BYTES },
+    }),
+  )
+  uploadCustomerSignature(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body('customerSignatureName') customerSignatureName: string | undefined,
+    @Body('customerDesignation') customerDesignation: string | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.agreementsService.uploadCustomerSignature(
+      id,
+      file,
+      { customerSignatureName, customerDesignation },
+      user.userId,
+      user.role,
+      user.fullName,
+    );
+  }
+
+  @Get('agreements/:id/customer-signature-image')
+  @RequirePermissions('projects.read')
+  async getCustomerSignatureImage(
+    @Param('id') id: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, mimeType } =
+      await this.agreementsService.getCustomerSignatureBuffer(id);
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buffer);
   }
 
   @Post('agreements/:id/upload-pdf')
@@ -427,6 +1072,10 @@ export class AgreementsController {
       user.role,
     );
   }
+
+  // ───────────────────────────────────────────────────────────────
+  // GENERAL DOCUMENT REPOSITORY (PRESERVED)
+  // ───────────────────────────────────────────────────────────────
 
   @Get('documents')
   @RequirePermissions('projects.read')

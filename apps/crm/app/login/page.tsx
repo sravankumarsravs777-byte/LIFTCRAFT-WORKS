@@ -1,240 +1,91 @@
 'use client';
 
-import React, { useState } from 'react';
-import { LCW_BRAND } from '@lcw/shared';
-import { BrandLogo } from '../../components/BrandLogo';
-import { useAuth } from '../../hooks/useAuth';
-import { fetchApi } from '../../modules/api-client';
+import { useRouter } from 'next/navigation';
+import React, { useEffect } from 'react';
+import { BrandHeader } from '../../components/auth/BrandHeader';
+import { FeatureHighlights } from '../../components/auth/FeatureHighlights';
+import { IndustryImageGallery } from '../../components/auth/IndustryImageGallery';
+import { LoginForm } from '../../components/auth/LoginForm';
+import { resolvePostLoginRoute, useAuth } from '../../hooks/useAuth';
 
 export default function LoginPage() {
-  const { login } = useAuth();
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const router = useRouter();
+  const { user, loading } = useAuth();
 
-  const [resetMode, setResetMode] = useState(false);
-  const [resetMobile, setResetMobile] = useState('');
-  const [resetToken, setResetToken] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [resetStage, setResetStage] = useState<'request' | 'confirm'>('request');
-  const [resetInfo, setResetInfo] = useState<string | null>(null);
-
-  async function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setSubmitting(true);
-    try {
-      await login(identifier.trim(), password);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in');
-    } finally {
-      setSubmitting(false);
+  useEffect(() => {
+    if (!loading && user) {
+      router.replace(resolvePostLoginRoute(user));
     }
-  }
-
-  async function handleRequestReset(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setResetInfo(null);
-    try {
-      const res = await fetchApi('/auth/password-reset/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile: resetMobile.trim() }),
-      });
-      if (!res.ok) {
-        throw new Error(
-          res.status >= 500
-            ? 'The LCW authentication service is temporarily unavailable. Please try again later.'
-            : 'Unable to initiate password reset.',
-        );
-      }
-      setResetStage('confirm');
-      setResetInfo(
-        'If this mobile number is registered, a recovery code has been issued.',
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Request failed');
-    }
-  }
-
-  async function handleConfirmReset(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    try {
-      const res = await fetchApi('/auth/password-reset/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mobile: resetMobile.trim(),
-          token: resetToken.trim(),
-          newPassword,
-        }),
-      });
-      const json = await res.json().catch(() => null);
-      if (res.status >= 500) {
-        throw new Error(
-          'The LCW authentication service is temporarily unavailable. Please try again later.',
-        );
-      }
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || 'Invalid reset code');
-      }
-      setResetMode(false);
-      setResetStage('request');
-      setResetInfo('Password updated. You may now sign in.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Reset failed');
-    }
-  }
+  }, [user, loading, router]);
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-lcw-bg px-4 py-12">
-      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-lcw-white p-8 shadow-sm">
-        <div className="flex flex-col items-center text-center">
-          <BrandLogo />
-          <p className="mt-4 text-xs font-bold uppercase tracking-widest text-lcw-blue">
-            {LCW_BRAND.SHORT_NAME} Internal CRM
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-lcw-navy">
-            {resetMode ? 'Recover Account Password' : 'Admin & Staff Sign In'}
+    <main className="relative flex min-h-screen w-full items-center overflow-x-hidden bg-gradient-to-br from-[#F4F7FC] via-[#EEF5FF] to-[#DFECFE] text-[#172033]">
+      {/* Subtle architectural background accents matching LCW corporate palette */}
+      <div
+        className="pointer-events-none absolute -right-28 -top-28 h-[420px] w-[420px] rounded-full bg-[#2563EB]/10 blur-2xl"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-[#2563EB]/10 blur-2xl"
+        aria-hidden="true"
+      />
+      <svg
+        className="pointer-events-none absolute right-0 top-0 hidden h-64 w-64 text-[#2563EB]/15 lg:block"
+        viewBox="0 0 260 260"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M260 0H60C110 75 185 150 260 200V0Z"
+          fill="currentColor"
+        />
+      </svg>
+
+      <div className="relative mx-auto flex w-full max-w-7xl flex-col justify-center px-4 py-8 sm:px-8 lg:px-12 lg:py-10">
+        {/* Compact mobile-only top brand + concise intro */}
+        <div className="mb-6 flex flex-col items-center text-center lg:hidden">
+          <BrandHeader compact />
+          <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-[#071A32] sm:text-3xl">
+            Manage Your Projects &amp; Services Effortlessly
           </h1>
+          <p className="mt-2 max-w-md text-xs leading-relaxed text-slate-600 sm:text-sm">
+            Unified CRM platform for Elevators, Security &amp; Electrical enquiries, field operations, AMC and billing.
+          </p>
         </div>
 
-        {error && (
-          <div className="mt-4 rounded-lg border border-lcw-navy/20 bg-lcw-bg px-4 py-2.5 text-xs font-semibold text-lcw-navy">
-            {error}
-          </div>
-        )}
-        {resetInfo && (
-          <div className="mt-4 rounded-lg border border-lcw-blue/30 bg-lcw-bg px-4 py-2.5 text-xs font-semibold text-lcw-blue">
-            {resetInfo}
-          </div>
-        )}
-
-        {!resetMode ? (
-          <form onSubmit={handleLogin} className="mt-6 space-y-4">
+        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
+          {/* LEFT COLUMN: Branding, Headline, Highlights & Industry Photos */}
+          <section className="hidden flex-col justify-between space-y-7 lg:col-span-7 lg:flex">
             <div>
-              <label
-                htmlFor="identifier"
-                className="block text-xs font-bold uppercase tracking-wider text-lcw-navy"
-              >
-                Mobile Number or Email
-              </label>
-              <input
-                id="identifier"
-                type="text"
-                required
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="9876500001 or admin@liftcraftworks.in"
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
+              <BrandHeader />
+
+              <h1 className="mt-7 max-w-xl text-4xl font-extrabold leading-[1.15] tracking-tight text-[#071A32] xl:text-[42px]">
+                Manage Your Projects &amp; Services Effortlessly
+              </h1>
+
+              {/* Minimal orange accent rule */}
+              <div
+                className="mt-3.5 h-1 w-24 rounded-full bg-[#FF8A00]"
+                aria-hidden="true"
               />
+
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-600 sm:text-[15px]">
+                A unified business platform to manage enquiries, projects, service operations, AMC, finance and your field team for Elevators, Security and Electrical services.
+              </p>
             </div>
 
-            <div>
-              <label
-                htmlFor="password"
-                className="block text-xs font-bold uppercase tracking-wider text-lcw-navy"
-              >
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
-              />
-            </div>
+            <FeatureHighlights />
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-lg bg-lcw-navy py-2.5 text-sm font-bold text-lcw-white transition-opacity hover:opacity-95 disabled:opacity-60"
-            >
-              {submitting ? 'Signing In...' : 'Sign In to CRM'}
-            </button>
+            <div className="pt-1">
+              <IndustryImageGallery />
+            </div>
+          </section>
 
-            <div className="text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setResetMode(true);
-                  setError(null);
-                }}
-                className="text-xs font-semibold text-lcw-blue hover:underline"
-              >
-                Forgot password?
-              </button>
-            </div>
-          </form>
-        ) : resetStage === 'request' ? (
-          <form onSubmit={handleRequestReset} className="mt-6 space-y-4">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-lcw-navy">
-                Registered Mobile Number
-              </label>
-              <input
-                type="tel"
-                required
-                value={resetMobile}
-                onChange={(e) => setResetMobile(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-lcw-blue focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-lcw-blue py-2.5 text-sm font-bold text-lcw-white"
-            >
-              Request Recovery Code
-            </button>
-            <button
-              type="button"
-              onClick={() => setResetMode(false)}
-              className="w-full text-xs font-semibold text-slate-600 hover:underline"
-            >
-              Back to Login
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={handleConfirmReset} className="mt-6 space-y-4">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-lcw-navy">
-                Recovery Code
-              </label>
-              <input
-                type="text"
-                required
-                value={resetToken}
-                onChange={(e) => setResetToken(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-lcw-blue focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-lcw-navy">
-                New Password (min 8 chars)
-              </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-lcw-blue focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-lcw-blue py-2.5 text-sm font-bold text-lcw-white"
-            >
-              Reset Password
-            </button>
-          </form>
-        )}
+          {/* RIGHT COLUMN: Enterprise White Login Card */}
+          <section className="flex flex-col items-center justify-center lg:col-span-5 lg:items-end">
+            <LoginForm />
+          </section>
+        </div>
       </div>
     </main>
   );

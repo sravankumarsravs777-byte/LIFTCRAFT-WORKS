@@ -1,10 +1,38 @@
 import Link from 'next/link';
 import React from 'react';
+import { BusinessDivision } from '@lcw/shared';
 import { FaqAccordion } from '../components/FaqAccordion';
 import { HeroEnquiryCard } from '../components/HeroEnquiryCard';
+import { ImageGallerySection } from '../components/ImageGallerySection';
 import { QuoteEnquiryForm } from '../components/QuoteEnquiryForm';
+import { VideoTestimonialsSection } from '../components/VideoTestimonialsSection';
+import {
+  getPublishedPortfolio,
+  getPublishedTestimonials,
+  getPublishedWebsitePage,
+  resolveCmsMediaUrl,
+} from '../lib/cms-api';
 import { LCW_CONTACT } from '../lib/contact-config';
-import { PORTFOLIO_ITEMS, SERVICE_PAGES } from '../lib/services-data';
+import { SERVICE_PAGES } from '../lib/services-data';
+
+export const dynamic = 'force-dynamic';
+
+function mapCmsDivisionLabel(category: BusinessDivision): string {
+  switch (category) {
+    case BusinessDivision.LIFTS_ELEVATORS:
+      return 'Lifts & Elevators';
+    case BusinessDivision.CCTV_SECURITY:
+      return 'CCTV & Security';
+    case BusinessDivision.ELECTRICAL:
+    default:
+      return 'Electrical Services';
+  }
+}
+
+function isVideoMediaUrl(url?: string): boolean {
+  if (!url) return false;
+  return /\.(mp4|webm|mov)(\?.*)?$/i.test(url);
+}
 
 const CAPABILITY_PILLARS = [
   {
@@ -129,7 +157,43 @@ const WORK_PROCESS_STEPS = [
   },
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const [homePage, cmsPortfolio, cmsTestimonials] = await Promise.all([
+    getPublishedWebsitePage('home'),
+    getPublishedPortfolio(),
+    getPublishedTestimonials(),
+  ]);
+
+  const homeSections = new Map(
+    (homePage?.sections || []).map((s) => [s.key, s]),
+  );
+  const heroSec = homeSections.get('hero');
+  const servicesSec = homeSections.get('services');
+  const portfolioSec = homeSections.get('portfolio');
+  const gallerySec = homeSections.get('gallery');
+  const testimonialsSec = homeSections.get('testimonials');
+  const sectorsSec = homeSections.get('sectors');
+  const aboutSec = homeSections.get('about');
+
+  const heroBgMedia = resolveCmsMediaUrl(heroSec?.mediaUrl) || '/images/hero-elevator.jpg';
+
+  const homePortfolioCards = cmsPortfolio.slice(0, 6).map((p) => ({
+    id: p.projectCode,
+    title: p.title,
+    division: mapCmsDivisionLabel(p.category),
+    location: p.location,
+    scope: p.featured ? 'Featured Real Project' : 'Completed LCW Project',
+    summary: p.description,
+    image:
+      resolveCmsMediaUrl(p.coverImageUrl) ||
+      resolveCmsMediaUrl(p.galleryItems?.[0]?.url) ||
+      '/images/svc-passenger.jpg',
+    videoUrl: resolveCmsMediaUrl(p.videoItems?.[0]?.url),
+    galleryCount: p.galleryItems?.length || 0,
+    videoCount: p.videoItems?.length || 0,
+    isLiveCms: true,
+  }));
+
   const featuredServices = FEATURED_SIX_SLUGS.map((slug) =>
     SERVICE_PAGES.find((svc) => svc.slug === slug),
   ).filter((svc): svc is NonNullable<typeof svc> => Boolean(svc));
@@ -144,14 +208,25 @@ export default function HomePage() {
     <div>
       {/* 1. Split-Screen Architectural Hero + Floating Quick Enquiry Panel */}
       <section className="relative overflow-hidden bg-lcw-navy text-lcw-white">
-        {/* Full-bleed architectural elevator background */}
+        {/* Full-bleed architectural background (supports CRM uploaded photo OR MP4 video) */}
         <div className="absolute inset-0">
-          <img
-            src="/images/hero-elevator.jpg"
-            alt="Modern architectural glass and stainless steel passenger elevator inside a contemporary commercial building atrium"
-            className="h-full w-full object-cover object-center"
-            loading="eager"
-          />
+          {isVideoMediaUrl(heroBgMedia) ? (
+            <video
+              src={heroBgMedia}
+              autoPlay
+              muted
+              loop
+              playsInline
+              className="h-full w-full object-cover object-center"
+            />
+          ) : (
+            <img
+              src={heroBgMedia}
+              alt="Modern architectural glass and stainless steel passenger elevator inside a contemporary commercial building atrium"
+              className="h-full w-full object-cover object-center"
+              loading="eager"
+            />
+          )}
           <div className="absolute inset-0 bg-gradient-to-r from-[#071A32]/95 via-[#071A32]/82 to-[#071A32]/55" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#071A32]/85 via-transparent to-[#071A32]/40" />
         </div>
@@ -163,31 +238,38 @@ export default function HomePage() {
               <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 backdrop-blur-md">
                 <span className="h-2 w-2 rounded-full bg-blue-400" />
                 <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-100">
-                  ENGINEERING • INSTALLATION • MAINTENANCE
+                  {heroSec?.subheading || 'ENGINEERING • INSTALLATION • MAINTENANCE'}
                 </span>
               </div>
 
-              <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl lg:text-[3.35rem]">
-                <span className="block">Moving People.</span>
-                <span className="block">
-                  <span className="text-blue-400">Powering</span> Buildings.
-                </span>
-                <span className="block">
-                  Building <span className="text-blue-400">Trust.</span>
-                </span>
-              </h1>
+              {heroSec?.heading &&
+              heroSec.heading !== 'Moving People. Powering Buildings. Building Trust.' ? (
+                <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl lg:text-[3.35rem]">
+                  {heroSec.heading}
+                </h1>
+              ) : (
+                <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl lg:text-[3.35rem]">
+                  <span className="block">Moving People.</span>
+                  <span className="block">
+                    <span className="text-blue-400">Powering</span> Buildings.
+                  </span>
+                  <span className="block">
+                    Building <span className="text-blue-400">Trust.</span>
+                  </span>
+                </h1>
+              )}
 
               <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-200 sm:text-lg">
-                Reliable elevator, security and electrical solutions engineered
-                to make every building safer, smarter and more efficient.
+                {heroSec?.body ||
+                  'Reliable elevator, security and electrical solutions engineered to make every building safer, smarter and more efficient.'}
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">
                 <a
-                  href="#services"
+                  href={heroSec?.ctaHref || '#services'}
                   className="inline-flex items-center gap-2 rounded-full bg-lcw-blue px-6 py-3.5 text-sm font-bold text-lcw-white shadow-lg transition-all hover:bg-blue-700"
                 >
-                  Explore Our Services
+                  {heroSec?.ctaLabel || 'Explore Our Services'}
                   <span aria-hidden="true">&rarr;</span>
                 </a>
                 <Link
@@ -273,15 +355,14 @@ export default function HomePage() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-2xl">
             <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
-              Our Services
+              {servicesSec?.subheading || 'Our Services'}
             </p>
             <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-lcw-navy sm:text-4xl">
-              Complete Building Solutions
+              {servicesSec?.heading || 'Complete Building Solutions'}
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
-              Six specialized engineering offerings across vertical mobility,
-              intelligent surveillance, and electrical distribution — backed by
-              turnkey installation and lifecycle AMC.
+              {servicesSec?.body ||
+                'Six specialized engineering offerings across vertical mobility, intelligent surveillance, and electrical distribution — backed by turnkey installation and lifecycle AMC.'}
             </p>
           </div>
           <Link
@@ -449,69 +530,159 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 6. Projects Section */}
-      <section
-        id="projects"
-        className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20"
-      >
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      {/* 6. Projects Section — Renders ONLY live CRM-published projects */}
+      {homePortfolioCards.length > 0 && (
+        <section
+          id="projects"
+          className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
+                {portfolioSec?.subheading || 'Portfolio'}
+              </p>
+              <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-lcw-navy sm:text-4xl">
+                {portfolioSec?.heading || 'Engineering Projects That Matter'}
+              </h2>
+            </div>
+            <Link
+              href="/projects"
+              className="text-sm font-bold text-lcw-blue hover:underline"
+            >
+              View All Projects &rarr;
+            </Link>
+          </div>
+
+          <div className="mt-10 grid gap-6 md:grid-cols-2">
+            {homePortfolioCards.map((item) => (
+              <article
+                key={item.id}
+                className="group overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-lcw-blue/60 hover:shadow-card"
+              >
+                <div className="grid sm:grid-cols-5">
+                  <div className="relative h-48 overflow-hidden bg-lcw-navy sm:col-span-2 sm:h-full">
+                    {item.videoUrl && !item.image.includes('svc-') ? (
+                      <video
+                        src={item.videoUrl}
+                        poster={item.image}
+                        controls
+                        preload="metadata"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <img
+                        src={item.image}
+                        alt={item.title}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                    )}
+                    <span className="absolute left-3 top-3 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                      Real Project
+                    </span>
+                  </div>
+                  <div className="flex flex-col justify-between p-6 sm:col-span-3">
+                    <div>
+                      <span className="inline-block rounded-full bg-lcw-bg px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-lcw-blue">
+                        {item.division}
+                      </span>
+                      <h3 className="mt-3 text-lg font-bold text-lcw-navy">
+                        {item.title}
+                      </h3>
+                      <p className="mt-1 text-xs font-semibold text-slate-500">
+                        {item.location} &bull; {item.scope}
+                      </p>
+                      <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+                        {item.summary}
+                      </p>
+                    </div>
+                    <div className="mt-4 flex items-center justify-between pt-2">
+                      <Link
+                        href={`/projects#${item.id}`}
+                        className="text-xs font-bold uppercase tracking-wider text-lcw-blue hover:underline"
+                      >
+                        View Project &rarr;
+                      </Link>
+                      {(item.galleryCount > 0 || item.videoCount > 0) && (
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          {item.galleryCount} photos &bull; {item.videoCount} videos
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Project Image & Video Gallery (Live CMS Projects + Reference Visuals) */}
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+        <ImageGallerySection
+          heading={gallerySec?.heading || 'Engineering & Installation Gallery'}
+          subtitle={gallerySec?.body}
+          liveProjects={cmsPortfolio}
+        />
+      </section>
+
+      {/* Customer Video Testimonials (Live CRM Published Stories) */}
+      <section className="border-t border-slate-200 bg-lcw-white py-16">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <VideoTestimonialsSection
+            maxItems={3}
+            heading={testimonialsSec?.heading || 'Customer Video Testimonials'}
+            subtitle={testimonialsSec?.body}
+            liveTestimonials={cmsTestimonials}
+          />
+          <div className="mt-8 text-center">
+            <Link
+              href="/testimonials"
+              className="inline-flex items-center rounded-full border border-slate-300 bg-lcw-white px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-lcw-navy transition-colors hover:border-lcw-blue hover:text-lcw-blue"
+            >
+              View All Video Testimonials &rarr;
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Industries We Serve */}
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
-              Portfolio
+              {sectorsSec?.subheading || 'Sectors & Applications'}
             </p>
             <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-lcw-navy sm:text-4xl">
-              Engineering Projects That Matter
+              {sectorsSec?.heading ||
+                'Industries We Serve Across Telangana, Andhra Pradesh & India'}
             </h2>
           </div>
           <Link
-            href="/projects"
+            href="/quote"
             className="text-sm font-bold text-lcw-blue hover:underline"
           >
-            View All Projects &rarr;
+            Request Site Inspection &rarr;
           </Link>
         </div>
-
-        <div className="mt-10 grid gap-6 md:grid-cols-2">
-          {PORTFOLIO_ITEMS.map((item) => (
-            <article
-              key={item.id}
-              className="group overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-lcw-blue/60 hover:shadow-card"
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            'Residential Apartments & Housing Societies',
+            'Villas & Independent Residences',
+            'Commercial Towers & IT Offices',
+            'Hospitals & Healthcare Clinics',
+            'Hotels & Hospitality Venues',
+            'Industrial Plants & Warehouses',
+            'Schools, Colleges & Institutions',
+            'Retail Showrooms & Malls',
+          ].map((sector) => (
+            <div
+              key={sector}
+              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-lcw-white p-5 text-sm font-bold text-lcw-navy shadow-sm"
             >
-              <div className="grid sm:grid-cols-5">
-                <div className="relative h-48 overflow-hidden bg-lcw-navy sm:col-span-2 sm:h-full">
-                  <img
-                    src={item.image}
-                    alt={item.title}
-                    loading="lazy"
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                </div>
-                <div className="flex flex-col justify-between p-6 sm:col-span-3">
-                  <div>
-                    <span className="inline-block rounded-full bg-lcw-bg px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-lcw-blue">
-                      {item.division}
-                    </span>
-                    <h3 className="mt-3 text-lg font-bold text-lcw-navy">
-                      {item.title}
-                    </h3>
-                    <p className="mt-1 text-xs font-semibold text-slate-500">
-                      {item.location} &bull; {item.scope}
-                    </p>
-                    <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
-                      {item.summary}
-                    </p>
-                  </div>
-                  <div className="mt-4 pt-2">
-                    <Link
-                      href={`/projects#${item.id}`}
-                      className="text-xs font-bold uppercase tracking-wider text-lcw-blue hover:underline"
-                    >
-                      View Project &rarr;
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            </article>
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-lcw-blue" />
+              <span>{sector}</span>
+            </div>
           ))}
         </div>
       </section>
@@ -525,16 +696,14 @@ export default function HomePage() {
           <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
             <div className="lg:col-span-5">
               <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
-                About LIFTCRAFT WORKS
+                {aboutSec?.subheading || 'About LIFTCRAFT WORKS'}
               </p>
               <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-lcw-navy sm:text-4xl">
-                Engineering Reliable Building Solutions
+                {aboutSec?.heading || 'Engineering Reliable Building Solutions'}
               </h2>
               <p className="mt-4 text-sm leading-relaxed text-slate-600 sm:text-base">
-                LIFTCRAFT WORKS (LCW) is an integrated building solutions
-                company uniting Lifts &amp; Elevators, CCTV &amp; Security
-                Systems, and Electrical Services under one disciplined field
-                execution and operations team.
+                {aboutSec?.body ||
+                  'LIFTCRAFT WORKS (LCW) is an integrated building solutions company uniting Lifts & Elevators, CCTV & Security Systems, and Electrical Services under one disciplined field execution and operations team.'}
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link

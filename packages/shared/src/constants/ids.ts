@@ -20,6 +20,10 @@ export const LCW_ID_PREFIXES = {
   DOCUMENT: 'LCW-DOC',
   PAYMENT: 'LCW-PAY',
   AMC: 'LCW-AMC',
+  PORTFOLIO: 'LCW-PRF',
+  TESTIMONIAL: 'LCW-TST',
+  BLOG: 'LCW-BLG',
+  MEDIA: 'LCW-MED',
 } as const;
 
 export type LcwIdPrefixKey = keyof typeof LCW_ID_PREFIXES;

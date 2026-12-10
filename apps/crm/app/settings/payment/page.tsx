@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { LCW_BRAND, PdfTemplateType } from '@lcw/shared';
 import { CrmShell } from '../../../components/CrmShell';
 import { useAuth } from '../../../hooks/useAuth';
-import { apiFetch, fetchApi, getStoredTokens } from '../../../modules/api-client';
+import { apiFetch, authorizedFetch } from '../../../modules/api-client';
 
 interface DocumentVisibilityEntry {
   showBankDetails?: boolean;
@@ -51,7 +51,7 @@ const DOC_VISIBILITY_KEYS: Array<{ key: PdfTemplateType; label: string }> = [
 ];
 
 export default function PaymentSettingsPage() {
-  const { hasPermission } = useAuth();
+  const { user, loading, hasPermission } = useAuth();
   const canManage = hasPermission('settings.payment.manage');
 
   const [initial, setInitial] = useState<PaymentSettingsData | null>(null);
@@ -67,10 +67,7 @@ export default function PaymentSettingsPage() {
 
   const loadImagePreview = useCallback(async (path: string, setter: (u: string | null) => void) => {
     try {
-      const { accessToken } = getStoredTokens();
-      const headers = new Headers();
-      if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
-      const res = await fetchApi(path, { headers });
+      const res = await authorizedFetch(path);
       if (!res.ok) {
         setter(null);
         return;
@@ -83,7 +80,7 @@ export default function PaymentSettingsPage() {
   }, []);
 
   const loadSettings = useCallback(async () => {
-    if (!canManage) return;
+    if (loading || !user || !canManage) return;
     setError(null);
     try {
       const data = await apiFetch<PaymentSettingsData>('/settings/payment');

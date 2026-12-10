@@ -10,6 +10,18 @@ const ACCESS_KEY = 'lcw_crm_access_token';
 const REFRESH_KEY = 'lcw_crm_refresh_token';
 const USER_KEY = 'lcw_crm_user';
 
+export const AUTH_EXPIRED_EVENT = 'lcw:auth-expired';
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 export interface CrmUserProfile {
   id: string;
   fullName: string;
@@ -38,6 +50,23 @@ export async function fetchApi(
   }
 }
 
+const REMEMBER_IDENTIFIER_KEY = 'lcw_crm_remembered_identifier';
+const SESSION_PERSIST_KEY = 'lcw_crm_remember_me';
+
+export function getRememberedIdentifier(): string {
+  if (typeof window === 'undefined') return '';
+  return localStorage.getItem(REMEMBER_IDENTIFIER_KEY) || '';
+}
+
+export function setRememberedIdentifier(identifier: string, rememberMe: boolean): void {
+  if (typeof window === 'undefined') return;
+  if (rememberMe && identifier.trim()) {
+    localStorage.setItem(REMEMBER_IDENTIFIER_KEY, identifier.trim());
+  } else {
+    localStorage.removeItem(REMEMBER_IDENTIFIER_KEY);
+  }
+}
+
 export function getStoredTokens(): {
   accessToken: string | null;
   refreshToken: string | null;
@@ -46,9 +75,12 @@ export function getStoredTokens(): {
   if (typeof window === 'undefined') {
     return { accessToken: null, refreshToken: null, user: null };
   }
-  const accessToken = localStorage.getItem(ACCESS_KEY);
-  const refreshToken = localStorage.getItem(REFRESH_KEY);
-  const rawUser = localStorage.getItem(USER_KEY);
+  const accessToken =
+    localStorage.getItem(ACCESS_KEY) || sessionStorage.getItem(ACCESS_KEY);
+  const refreshToken =
+    localStorage.getItem(REFRESH_KEY) || sessionStorage.getItem(REFRESH_KEY);
+  const rawUser =
+    localStorage.getItem(USER_KEY) || sessionStorage.getItem(USER_KEY);
   let user: CrmUserProfile | null = null;
   if (rawUser) {
     try {
@@ -64,52 +96,101 @@ export function saveStoredSession(
   accessToken: string,
   refreshToken: string,
   user: CrmUserProfile,
+  rememberMe?: boolean,
 ): void {
-  localStorage.setItem(ACCESS_KEY, accessToken);
-  localStorage.setItem(REFRESH_KEY, refreshToken);
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  const persist =
+    rememberMe !== undefined
+      ? rememberMe
+      : localStorage.getItem(ACCESS_KEY) !== null ||
+        localStorage.getItem(SESSION_PERSIST_KEY) !== 'false';
+
+  clearStoredSession(false);
+  const target = persist ? localStorage : sessionStorage;
+  localStorage.setItem(SESSION_PERSIST_KEY, persist ? 'true' : 'false');
+  target.setItem(ACCESS_KEY, accessToken);
+  target.setItem(REFRESH_KEY, refreshToken);
+  target.setItem(USER_KEY, JSON.stringify(user));
 }
 
-export function clearStoredSession(): void {
+export function clearStoredSession(notify = false): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(ACCESS_KEY);
   localStorage.removeItem(REFRESH_KEY);
   localStorage.removeItem(USER_KEY);
-}
-
-async function tryRefreshTokens(): Promise<string | null> {
-  const { refreshToken } = getStoredTokens();
-  if (!refreshToken) return null;
-
-  try {
-    const res = await fetchApi('/auth/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-    });
-    const json = await res.json();
-    if (!res.ok || !json.success) {
-      clearStoredSession();
-      return null;
-    }
-    localStorage.setItem(ACCESS_KEY, json.data.accessToken);
-    localStorage.setItem(REFRESH_KEY, json.data.refreshToken);
-    return json.data.accessToken as string;
-  } catch {
-    return null;
+  sessionStorage.removeItem(ACCESS_KEY);
+  sessionStorage.removeItem(REFRESH_KEY);
+  sessionStorage.removeItem(USER_KEY);
+  if (notify) {
+    window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
   }
 }
 
-export async function apiFetch<T>(
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function performSingleflightRefresh(failedToken?: string | null): Promise<string | null> {
+  // If another concurrent request already rotated to a fresher access token, reuse it immediately
+  const current = getStoredTokens();
+  if (failedToken && current.accessToken && current.accessToken !== failedToken) {
+    return current.accessToken;
+  }
+
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+
+  refreshInFlight = (async () => {
+    const { refreshToken } = getStoredTokens();
+    if (!refreshToken) {
+      clearStoredSession(true);
+      return null;
+    }
+
+    try {
+      const res = await fetchApi('/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success || !json?.data?.accessToken) {
+        if (res.status === 401 || res.status === 403) {
+          // Only clear session if nobody else updated refreshToken in the meantime
+          const currentRt =
+            localStorage.getItem(REFRESH_KEY) ||
+            sessionStorage.getItem(REFRESH_KEY);
+          if (currentRt === refreshToken) {
+            clearStoredSession(true);
+          }
+        }
+        return null;
+      }
+      const target =
+        localStorage.getItem(REFRESH_KEY) !== null
+          ? localStorage
+          : sessionStorage;
+      target.setItem(ACCESS_KEY, json.data.accessToken);
+      target.setItem(REFRESH_KEY, json.data.refreshToken);
+      return json.data.accessToken as string;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
+export async function authorizedFetch(
   path: string,
   options: RequestInit = {},
-): Promise<T> {
+): Promise<Response> {
   const { accessToken } = getStoredTokens();
   const isFormData =
     typeof FormData !== 'undefined' && options.body instanceof FormData;
 
   const headers = new Headers(options.headers || {});
-  if (!isFormData && !headers.has('Content-Type')) {
+  if (!isFormData && !headers.has('Content-Type') && options.body !== undefined) {
     headers.set('Content-Type', 'application/json');
   }
   if (accessToken) {
@@ -117,15 +198,25 @@ export async function apiFetch<T>(
   }
 
   let res = await fetchApi(path, { ...options, headers });
-
   if (res.status === 401) {
-    const nextToken = await tryRefreshTokens();
+    const nextToken = await performSingleflightRefresh(accessToken);
     if (nextToken) {
-      headers.set('Authorization', `Bearer ${nextToken}`);
-      res = await fetchApi(path, { ...options, headers });
+      const retryHeaders = new Headers(options.headers || {});
+      if (!isFormData && !retryHeaders.has('Content-Type') && options.body !== undefined) {
+        retryHeaders.set('Content-Type', 'application/json');
+      }
+      retryHeaders.set('Authorization', `Bearer ${nextToken}`);
+      res = await fetchApi(path, { ...options, headers: retryHeaders });
     }
   }
+  return res;
+}
 
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const res = await authorizedFetch(path, options);
   const json = await res.json().catch(() => ({}));
   if (!res.ok || json.success === false) {
     const message =
@@ -135,7 +226,7 @@ export async function apiFetch<T>(
       (res.status >= 500
         ? 'The LCW API is temporarily unavailable. Please try again later.'
         : `Request failed (${res.status})`);
-    throw new Error(message);
+    throw new ApiError(message, res.status);
   }
   return json.data as T;
 }
@@ -144,22 +235,9 @@ export async function downloadApiFile(
   path: string,
   filename: string,
 ): Promise<void> {
-  const { accessToken } = getStoredTokens();
-  const headers = new Headers();
-  if (accessToken) {
-    headers.set('Authorization', `Bearer ${accessToken}`);
-  }
-
-  let res = await fetchApi(path, { headers });
-  if (res.status === 401) {
-    const nextToken = await tryRefreshTokens();
-    if (nextToken) {
-      headers.set('Authorization', `Bearer ${nextToken}`);
-      res = await fetchApi(path, { headers });
-    }
-  }
+  const res = await authorizedFetch(path);
   if (!res.ok) {
-    throw new Error(`Failed to download file (${res.status})`);
+    throw new ApiError(`Failed to download file (${res.status})`, res.status);
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

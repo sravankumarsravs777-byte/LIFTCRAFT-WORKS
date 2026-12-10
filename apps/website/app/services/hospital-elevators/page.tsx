@@ -1,13 +1,10 @@
-import type { Metadata } from 'next';
 import { ServicePageTemplate } from '../../../components/ServicePageTemplate';
-import { SERVICE_PAGES } from '../../../lib/services-data';
+import { buildServiceMetadata } from '../../../lib/seo-helpers';
+import { getServiceBySlug } from '../../../lib/services-data';
 
-const service = SERVICE_PAGES.find((s) => s.slug === 'hospital-elevators')!;
+const service = getServiceBySlug('hospital-elevators')!;
 
-export const metadata: Metadata = {
-  title: `${service.title} | LIFTCRAFT WORKS`,
-  description: service.summary,
-};
+export const metadata = buildServiceMetadata(service);
 
 export default function HospitalElevatorsPage() {
   return <ServicePageTemplate service={service} />;

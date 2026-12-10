@@ -22,6 +22,7 @@ import { GpsModule } from './gps/gps.module';
 import { HealthController } from './health.controller';
 import { JobsModule } from './jobs/jobs.module';
 import { MaterialsModule } from './materials/materials.module';
+import { MediaModule } from './media/media.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ProjectsModule } from './projects/projects.module';
 import { QuotationsModule } from './quotations/quotations.module';
@@ -34,6 +35,7 @@ import { TechniciansModule } from './technicians/technicians.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { UsersModule } from './users/users.module';
 import { VerificationModule } from './verification/verification.module';
+import { WebsiteCmsModule } from './website-cms/website-cms.module';
 
 @Module({
   imports: [
@@ -51,6 +53,8 @@ import { VerificationModule } from './verification/verification.module';
     MongooseModule.forRootAsync({
       useFactory: () => ({
         uri: getAppConfig().mongodbUri,
+        serverSelectionTimeoutMS: 10000,
+        connectTimeoutMS: 10000,
       }),
     }),
     CommonModule,
@@ -75,8 +79,10 @@ import { VerificationModule } from './verification/verification.module';
     JobsModule,
     GpsModule,
     MaterialsModule,
+    MediaModule,
     ReportsModule,
     SyncModule,
+    WebsiteCmsModule,
   ],
   controllers: [HealthController],
   providers: [

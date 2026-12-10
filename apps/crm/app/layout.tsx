@@ -13,7 +13,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-lcw-bg font-sans text-lcw-navy antialiased">
+      <body className="min-h-screen bg-lcw-bg font-sans text-lcw-text antialiased">
         <AuthProvider>
           <ToastProvider>{children}</ToastProvider>
         </AuthProvider>

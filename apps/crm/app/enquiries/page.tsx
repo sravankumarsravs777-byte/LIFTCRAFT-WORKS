@@ -24,6 +24,8 @@ interface EnquiryRecord {
   location: string;
   projectDescription: string;
   leadStatus: LeadStatus;
+  sourcePage?: string;
+  duplicateOfEnquiryId?: string;
   convertedCustomerId?: string;
   followUps: Array<{ note: string; nextFollowUpAt?: string; createdAt: string }>;
   createdAt: string;
@@ -162,7 +164,19 @@ export default function EnquiriesPage() {
     {
       key: 'source',
       header: 'Source',
-      render: (r) => <StatusBadge status={r.source} />,
+      render: (r) => (
+        <div className="space-y-1">
+          <StatusBadge status={r.source} />
+          {r.sourcePage && (
+            <p className="text-[11px] text-slate-500">{r.sourcePage}</p>
+          )}
+          {r.duplicateOfEnquiryId && (
+            <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+              Duplicate Mobile
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       key: 'customer',
@@ -357,6 +371,16 @@ export default function EnquiriesPage() {
               <p className="text-xs text-slate-600">
                 {selected.mobile} {selected.email ? `• ${selected.email}` : ''}
               </p>
+              {selected.sourcePage && (
+                <p className="mt-1 text-xs font-medium text-lcw-blue">
+                  Source Page: {selected.sourcePage}
+                </p>
+              )}
+              {selected.duplicateOfEnquiryId && (
+                <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                  Matches existing active enquiry on same mobile number
+                </p>
+              )}
               <p className="mt-2 text-slate-700">{selected.projectDescription}</p>
             </div>
 

@@ -50,6 +50,10 @@ export const DEFAULT_PERMISSIONS: Array<{
   { key: 'customers.write', module: 'Customers', description: 'Create/update customers' },
   { key: 'projects.read', module: 'Projects', description: 'View projects' },
   { key: 'projects.write', module: 'Projects', description: 'Create/update projects & docs' },
+  { key: 'agreements.read', module: 'Agreements', description: 'View agreements & generated PDFs' },
+  { key: 'agreements.write', module: 'Agreements', description: 'Create, edit & manage agreements' },
+  { key: 'agreements.approve', module: 'Agreements', description: 'Approve agreements for issue & signature' },
+  { key: 'agreements.templates.manage', module: 'Agreements', description: 'Manage global agreement templates & defaults' },
   { key: 'sites.read', module: 'Sites', description: 'View sites & maps' },
   { key: 'sites.write', module: 'Sites', description: 'Create/update sites' },
   { key: 'jobs.read', module: 'Jobs', description: 'View jobs & assignments' },
@@ -68,6 +72,22 @@ export const DEFAULT_PERMISSIONS: Array<{
     module: 'Settings',
     description: 'Configure Payment Settings, UPI QR, Bank Details & PDF Signatures',
   },
+  { key: 'cms.read', module: 'Website CMS', description: 'View website pages, navigation & CMS content' },
+  { key: 'cms.write', module: 'Website CMS', description: 'Create & edit website pages, hero & services' },
+  { key: 'cms.publish', module: 'Website CMS', description: 'Publish, unpublish & schedule website pages' },
+  { key: 'media.read', module: 'Media Library', description: 'Browse & search centralized media library' },
+  { key: 'media.write', module: 'Media Library', description: 'Upload & update images, videos & media metadata' },
+  { key: 'media.delete', module: 'Media Library', description: 'Delete unreferenced media assets' },
+  { key: 'portfolio.read', module: 'Portfolio', description: 'View portfolio projects' },
+  { key: 'portfolio.write', module: 'Portfolio', description: 'Create, edit & publish portfolio projects' },
+  { key: 'testimonials.read', module: 'Testimonials', description: 'View customer testimonials & videos' },
+  { key: 'testimonials.write', module: 'Testimonials', description: 'Create & edit customer testimonials' },
+  { key: 'testimonials.approve', module: 'Testimonials', description: 'Approve & publish customer testimonials' },
+  { key: 'blog.read', module: 'Blog CMS', description: 'View blog posts & categories' },
+  { key: 'blog.write', module: 'Blog CMS', description: 'Create & edit blog posts' },
+  { key: 'blog.publish', module: 'Blog CMS', description: 'Publish, unpublish & schedule blog posts' },
+  { key: 'seo.read', module: 'SEO Manager', description: 'View SEO metadata & sitemap settings' },
+  { key: 'seo.write', module: 'SEO Manager', description: 'Edit SEO metadata, canonical URLs & indexation' },
 ];
 
 const ROLE_DEFAULTS: Record<string, { description: string; permissions: string[] }> = {
@@ -96,6 +116,9 @@ const ROLE_DEFAULTS: Record<string, { description: string; permissions: string[]
       'customers.write',
       'projects.read',
       'projects.write',
+      'agreements.read',
+      'agreements.write',
+      'agreements.approve',
       'sites.read',
       'sites.write',
       'jobs.read',
@@ -106,6 +129,83 @@ const ROLE_DEFAULTS: Record<string, { description: string; permissions: string[]
       'materials.approve',
       'reports.read',
       'employees.read',
+    ],
+  },
+  [UserRole.WEBSITE_MANAGER]: {
+    description: 'Website CMS, navigation, services, portfolio, and publishing manager',
+    permissions: [
+      'dashboard.read',
+      'cms.read',
+      'cms.write',
+      'cms.publish',
+      'media.read',
+      'media.write',
+      'media.delete',
+      'portfolio.read',
+      'portfolio.write',
+      'testimonials.read',
+      'testimonials.write',
+      'testimonials.approve',
+      'blog.read',
+      'blog.write',
+      'blog.publish',
+      'seo.read',
+      'seo.write',
+      'enquiries.read',
+    ],
+  },
+  [UserRole.CONTENT_EDITOR]: {
+    description: 'Blog posts, media library, and testimonial content editor',
+    permissions: [
+      'dashboard.read',
+      'cms.read',
+      'media.read',
+      'media.write',
+      'testimonials.read',
+      'testimonials.write',
+      'blog.read',
+      'blog.write',
+      'portfolio.read',
+    ],
+  },
+  [UserRole.MARKETING_MANAGER]: {
+    description: 'SEO, testimonials approval, portfolio, blog publishing, and leads analytics',
+    permissions: [
+      'dashboard.read',
+      'enquiries.read',
+      'reports.read',
+      'portfolio.read',
+      'portfolio.write',
+      'testimonials.read',
+      'testimonials.write',
+      'testimonials.approve',
+      'blog.read',
+      'blog.write',
+      'blog.publish',
+      'seo.read',
+      'seo.write',
+      'media.read',
+      'media.write',
+    ],
+  },
+  [UserRole.PROJECT_MANAGER]: {
+    description: 'Portfolio, projects, sites, and field job execution manager',
+    permissions: [
+      'dashboard.read',
+      'projects.read',
+      'projects.write',
+      'agreements.read',
+      'agreements.write',
+      'agreements.approve',
+      'sites.read',
+      'sites.write',
+      'jobs.read',
+      'jobs.write',
+      'jobs.assign',
+      'portfolio.read',
+      'portfolio.write',
+      'media.read',
+      'media.write',
     ],
   },
   [UserRole.EMPLOYEE]: {
@@ -304,11 +404,7 @@ export class UsersService implements OnModuleInit {
       mobile: string;
       email?: string;
       password: string;
-      roleName:
-        | UserRole.SUPER_ADMIN
-        | UserRole.ADMIN
-        | UserRole.MANAGER
-        | UserRole.EMPLOYEE;
+      roleName: Exclude<UserRole, UserRole.TECHNICIAN>;
       department: string;
       extraPermissions?: string[];
     },
@@ -376,11 +472,7 @@ export class UsersService implements OnModuleInit {
   async updateEmployeePermissions(
     id: string,
     dto: {
-      roleName?:
-        | UserRole.SUPER_ADMIN
-        | UserRole.ADMIN
-        | UserRole.MANAGER
-        | UserRole.EMPLOYEE;
+      roleName?: Exclude<UserRole, UserRole.TECHNICIAN>;
       department?: string;
       status?: UserStatus;
       extraPermissions?: string[];

@@ -33,6 +33,19 @@ import {
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
 import { UsersService } from './users.service';
 
+const ASSIGNABLE_CRM_ROLES = [
+  UserRole.SUPER_ADMIN,
+  UserRole.ADMIN,
+  UserRole.MANAGER,
+  UserRole.WEBSITE_MANAGER,
+  UserRole.CONTENT_EDITOR,
+  UserRole.MARKETING_MANAGER,
+  UserRole.PROJECT_MANAGER,
+  UserRole.EMPLOYEE,
+] as const;
+
+type AssignableCrmRole = (typeof ASSIGNABLE_CRM_ROLES)[number];
+
 class CreateEmployeeDto {
   @IsString()
   @MinLength(2)
@@ -49,17 +62,8 @@ class CreateEmployeeDto {
   @MinLength(8)
   password: string;
 
-  @IsEnum([
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.MANAGER,
-    UserRole.EMPLOYEE,
-  ])
-  roleName:
-    | UserRole.SUPER_ADMIN
-    | UserRole.ADMIN
-    | UserRole.MANAGER
-    | UserRole.EMPLOYEE;
+  @IsEnum(ASSIGNABLE_CRM_ROLES)
+  roleName: AssignableCrmRole;
 
   @IsString()
   department: string;
@@ -72,17 +76,8 @@ class CreateEmployeeDto {
 
 class UpdateEmployeeDto {
   @IsOptional()
-  @IsEnum([
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.MANAGER,
-    UserRole.EMPLOYEE,
-  ])
-  roleName?:
-    | UserRole.SUPER_ADMIN
-    | UserRole.ADMIN
-    | UserRole.MANAGER
-    | UserRole.EMPLOYEE;
+  @IsEnum(ASSIGNABLE_CRM_ROLES)
+  roleName?: AssignableCrmRole;
 
   @IsOptional()
   @IsString()

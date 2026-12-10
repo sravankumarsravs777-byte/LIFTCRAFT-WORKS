@@ -122,6 +122,8 @@ export function QuoteEnquiryForm({
         location: location.trim(),
         projectDescription: projectDescription.trim(),
         attachmentKeys: uploadedKeys.map((u) => u.storageKey),
+        sourcePage:
+          typeof window !== 'undefined' ? window.location.pathname : undefined,
         websiteHoneypot,
       });
 

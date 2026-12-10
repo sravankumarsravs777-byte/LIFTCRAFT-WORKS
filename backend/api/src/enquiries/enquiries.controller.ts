@@ -65,6 +65,11 @@ class SubmitPublicEnquiryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(300)
+  sourcePage?: string;
+
+  @IsOptional()
+  @IsString()
   websiteHoneypot?: string;
 }
 

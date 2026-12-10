@@ -73,7 +73,10 @@ interface TermsTemplates {
 }
 
 export default function DocumentsRepositoryPage() {
-  const { hasPermission } = useAuth();
+  const { user, loading, hasPermission } = useAuth();
+  const canReadProjects = hasPermission('projects.read');
+  const canReadCustomers = hasPermission('customers.read');
+  const canReadDashboard = hasPermission('dashboard.read');
   const [tab, setTab] = useState<'studio' | 'repository'>('studio');
 
   // Repository state
@@ -155,6 +158,8 @@ export default function DocumentsRepositoryPage() {
   const [busy, setBusy] = useState(false);
 
   const loadData = useCallback(async () => {
+    if (loading || !user || !canReadProjects) return;
+    setError(null);
     try {
       const qs = new URLSearchParams();
       if (categoryFilter) qs.set('category', categoryFilter);
@@ -162,9 +167,13 @@ export default function DocumentsRepositoryPage() {
       if (search.trim()) qs.set('search', search.trim());
       const [dRes, cRes, pRes, tRes] = await Promise.all([
         apiFetch<{ items: DocumentRecordItem[] }>(`/documents?${qs.toString()}`),
-        apiFetch<{ items: OptionItem[] }>('/customers?limit=100'),
-        apiFetch<{ items: OptionItem[] }>('/projects?limit=100'),
-        apiFetch<TermsTemplates>('/settings/terms-templates'),
+        canReadCustomers
+          ? apiFetch<{ items: OptionItem[] }>('/customers?limit=100').catch(() => ({ items: [] }))
+          : Promise.resolve({ items: [] as OptionItem[] }),
+        apiFetch<{ items: OptionItem[] }>('/projects?limit=100').catch(() => ({ items: [] })),
+        canReadDashboard
+          ? apiFetch<TermsTemplates>('/settings/terms-templates').catch(() => null)
+          : Promise.resolve(null),
       ]);
       setRows(dRes.items);
       setCustomers(cRes.items);
@@ -173,13 +182,24 @@ export default function DocumentsRepositoryPage() {
       if (!studioCustomerId && cRes.items.length > 0) {
         setStudioCustomerId(cRes.items[0]._id);
       }
-      if (!termsText && tRes.invoiceTerms) {
+      if (!termsText && tRes?.invoiceTerms) {
         setTermsText(tRes.invoiceTerms.join('\n'));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load documents');
     }
-  }, [categoryFilter, customerFilter, search, studioCustomerId, termsText]);
+  }, [
+    categoryFilter,
+    customerFilter,
+    search,
+    studioCustomerId,
+    termsText,
+    loading,
+    user,
+    canReadProjects,
+    canReadCustomers,
+    canReadDashboard,
+  ]);
 
   useEffect(() => {
     loadData();

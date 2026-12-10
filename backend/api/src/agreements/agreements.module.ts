@@ -14,10 +14,23 @@ import {
   DocumentRecordSchema,
 } from './document-record.schema';
 
+import {
+  AgreementTemplate,
+  AgreementTemplateSchema,
+  AgreementTemplateVersion,
+  AgreementTemplateVersionSchema,
+} from './schemas/agreement-template.schema';
+import { AgreementPdfService } from './agreement-pdf.service';
+
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: Agreement.name, schema: AgreementSchema },
+      { name: AgreementTemplate.name, schema: AgreementTemplateSchema },
+      {
+        name: AgreementTemplateVersion.name,
+        schema: AgreementTemplateVersionSchema,
+      },
       { name: DocumentRecord.name, schema: DocumentRecordSchema },
       { name: Customer.name, schema: CustomerSchema },
       { name: Project.name, schema: ProjectSchema },
@@ -25,7 +38,7 @@ import {
     ]),
   ],
   controllers: [AgreementsController],
-  providers: [AgreementsService],
-  exports: [AgreementsService, MongooseModule],
+  providers: [AgreementsService, AgreementPdfService],
+  exports: [AgreementsService, AgreementPdfService, MongooseModule],
 })
 export class AgreementsModule {}

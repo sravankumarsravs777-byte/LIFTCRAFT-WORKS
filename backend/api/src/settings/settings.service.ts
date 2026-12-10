@@ -61,17 +61,19 @@ export class SettingsService {
   ) {}
 
   async getOrCreateRaw(): Promise<PaymentSettingsDocument> {
-    let doc = await this.settingsModel.findOne({ key: 'default' });
-    if (!doc) {
-      doc = await this.settingsModel.create({
-        key: 'default',
-        showUpiIdOnPdf: false,
-        showUpiQrOnPdf: false,
-        showBankDetailsOnPdf: false,
-        showPaymentInstructionsOnPdf: true,
-      });
-    }
-    return doc;
+    return this.settingsModel.findOneAndUpdate(
+      { key: 'default' },
+      {
+        $setOnInsert: {
+          key: 'default',
+          showUpiIdOnPdf: false,
+          showUpiQrOnPdf: false,
+          showBankDetailsOnPdf: false,
+          showPaymentInstructionsOnPdf: true,
+        },
+      },
+      { upsert: true, new: true },
+    );
   }
 
   private toView(doc: PaymentSettingsDocument) {

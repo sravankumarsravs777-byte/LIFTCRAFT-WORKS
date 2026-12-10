@@ -77,6 +77,8 @@ export function HeroEnquiryCard() {
         serviceCategory: option.category,
         location: location.trim(),
         projectDescription: `[${selectedService}] ${message.trim()}`,
+        sourcePage:
+          typeof window !== 'undefined' ? window.location.pathname : undefined,
         websiteHoneypot,
       });
       setEnquiryCode(res.enquiryCode);

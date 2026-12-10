@@ -133,7 +133,11 @@ interface CustomerStatement {
 }
 
 export default function FinancePage() {
-  const { hasPermission } = useAuth();
+  const { user, loading, hasPermission } = useAuth();
+  const canFinanceRead = hasPermission('finance.read');
+  const canCustomersRead = hasPermission('customers.read');
+  const canProjectsRead = hasPermission('projects.read');
+  const canQuotationsRead = hasPermission('quotations.read');
   const [tab, setTab] = useState<
     'invoices' | 'advances' | 'payments' | 'statement' | 'expenses' | 'gst'
   >('invoices');
@@ -237,19 +241,28 @@ export default function FinancePage() {
   const [expVendor, setExpVendor] = useState('');
 
   const loadFinance = useCallback(async () => {
+    if (loading || !user || !canFinanceRead) return;
+    setError(null);
     try {
-      const [sum, invRes, advRes, payRes, expRes, gstRes, custRes, projRes, quoRes] =
-        await Promise.all([
-          apiFetch<FinanceSummary>('/finance/summary'),
-          apiFetch<{ items: InvoiceRecord[] }>('/finance/invoices?limit=50'),
-          apiFetch<{ items: AdvanceRecord[] }>('/finance/advances?limit=50'),
-          apiFetch<{ items: PaymentRecord[] }>('/finance/payments?limit=50'),
-          apiFetch<{ items: ExpenseRecord[] }>('/finance/expenses?limit=50'),
-          apiFetch<{ monthlySummary: GstMonthRow[] }>('/finance/gst-report'),
-          apiFetch<{ items: CustomerOption[] }>('/customers?limit=100'),
-          apiFetch<{ items: ProjectOption[] }>('/projects?limit=100'),
-          apiFetch<{ items: QuotationOption[] }>('/quotations?limit=100'),
-        ]);
+      const [sum, invRes, advRes, payRes, expRes, gstRes] = await Promise.all([
+        apiFetch<FinanceSummary>('/finance/summary'),
+        apiFetch<{ items: InvoiceRecord[] }>('/finance/invoices?limit=50'),
+        apiFetch<{ items: AdvanceRecord[] }>('/finance/advances?limit=50'),
+        apiFetch<{ items: PaymentRecord[] }>('/finance/payments?limit=50'),
+        apiFetch<{ items: ExpenseRecord[] }>('/finance/expenses?limit=50'),
+        apiFetch<{ monthlySummary: GstMonthRow[] }>('/finance/gst-report'),
+      ]);
+      const [custRes, projRes, quoRes] = await Promise.all([
+        canCustomersRead
+          ? apiFetch<{ items: CustomerOption[] }>('/customers?limit=100').catch(() => ({ items: [] }))
+          : Promise.resolve({ items: [] as CustomerOption[] }),
+        canProjectsRead
+          ? apiFetch<{ items: ProjectOption[] }>('/projects?limit=100').catch(() => ({ items: [] }))
+          : Promise.resolve({ items: [] as ProjectOption[] }),
+        canQuotationsRead
+          ? apiFetch<{ items: QuotationOption[] }>('/quotations?limit=100').catch(() => ({ items: [] }))
+          : Promise.resolve({ items: [] as QuotationOption[] }),
+      ]);
       setSummary(sum);
       setInvoices(invRes.items);
       setAdvances(advRes.items);
@@ -276,7 +289,17 @@ export default function FinancePage() {
         err instanceof Error ? err.message : 'Failed to load finance module',
       );
     }
-  }, [invCustomerId, advCustomerId, stmtCustomerId]);
+  }, [
+    invCustomerId,
+    advCustomerId,
+    stmtCustomerId,
+    loading,
+    user,
+    canFinanceRead,
+    canCustomersRead,
+    canProjectsRead,
+    canQuotationsRead,
+  ]);
 
   useEffect(() => {
     loadFinance();

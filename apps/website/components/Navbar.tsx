@@ -2,14 +2,43 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import React, { useState } from 'react';
-import { BrandLogo } from './BrandLogo';
+import React, { useEffect, useRef, useState } from 'react';
 import { SERVICE_PAGES } from '../lib/services-data';
+import { BrandLogo } from './BrandLogo';
+
+const LIFT_NAV = SERVICE_PAGES.filter((s) => s.divisionGroup === 'lifts');
+const CCTV_NAV = SERVICE_PAGES.filter(
+  (s) => s.divisionGroup === 'cctv' && s.slug !== 'cctv-security',
+);
+const ELECTRICAL_NAV = SERVICE_PAGES.filter(
+  (s) => s.divisionGroup === 'electrical' && s.slug !== 'electrical-services',
+);
 
 export function Navbar() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
+  const megaRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setServicesOpen(false);
+        setMobileOpen(false);
+      }
+    }
+    function onOutside(e: MouseEvent) {
+      if (megaRef.current && !megaRef.current.contains(e.target as Node)) {
+        setServicesOpen(false);
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onOutside);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onOutside);
+    };
+  }, []);
 
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname.startsWith(href);
@@ -26,24 +55,33 @@ export function Navbar() {
         <Link
           href="/"
           className="shrink-0 focus:outline-none"
-          onClick={() => setMobileOpen(false)}
+          onClick={() => {
+            setMobileOpen(false);
+            setServicesOpen(false);
+          }}
         >
           <BrandLogo variant="light" />
         </Link>
 
-        {/* Centre: Horizontal Primary Navigation */}
+        {/* Center: Primary Navigation + 3-Column Mega Menu */}
         <nav
           className="hidden items-center gap-5 lg:flex"
-          aria-label="Primary"
+          aria-label="Primary Navigation"
         >
           <Link href="/" className={navLinkClass(isActive('/'))}>
             Home
           </Link>
-          <Link href="/about" className={navLinkClass(isActive('/about'))}>
+          <Link
+            href="/about"
+            className={navLinkClass(
+              isActive('/about') || isActive('/about-us'),
+            )}
+          >
             About Us
           </Link>
 
           <div
+            ref={megaRef}
             className="relative"
             onMouseEnter={() => setServicesOpen(true)}
             onMouseLeave={() => setServicesOpen(false)}
@@ -51,14 +89,15 @@ export function Navbar() {
             <button
               type="button"
               onClick={() => setServicesOpen((v) => !v)}
+              aria-expanded={servicesOpen}
+              aria-haspopup="true"
               className={`inline-flex items-center gap-1 whitespace-nowrap text-sm font-semibold transition-colors ${
                 pathname.startsWith('/services')
                   ? 'text-lcw-blue'
                   : 'text-lcw-navy hover:text-lcw-blue'
               }`}
-              aria-expanded={servicesOpen}
             >
-              Services
+              <span>Services</span>
               <svg
                 className={`h-3.5 w-3.5 transition-transform ${
                   servicesOpen ? 'rotate-180' : ''
@@ -74,49 +113,133 @@ export function Navbar() {
                 />
               </svg>
             </button>
+
             {servicesOpen && (
-              <div className="absolute left-0 top-full pt-2">
-                <div className="w-72 rounded-xl border border-slate-200 bg-lcw-white p-2 shadow-card">
-                  {SERVICE_PAGES.map((svc) => (
+              <div className="fixed inset-x-0 top-[62px] z-50 mx-auto max-w-6xl px-4 pt-2">
+                <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-2xl">
+                  <div className="grid gap-6 md:grid-cols-3">
+                    {/* Lifts */}
+                    <div>
+                      <p className="border-b border-slate-100 pb-2 text-xs font-extrabold uppercase tracking-wider text-lcw-blue">
+                        Lifts &amp; Elevators
+                      </p>
+                      <ul className="mt-2.5 space-y-1">
+                        {LIFT_NAV.map((svc) => (
+                          <li key={svc.slug}>
+                            <Link
+                              href={`/services/${svc.slug}`}
+                              onClick={() => setServicesOpen(false)}
+                              className={`block rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                                pathname === `/services/${svc.slug}`
+                                  ? 'bg-lcw-bg text-lcw-blue'
+                                  : 'text-lcw-navy hover:bg-lcw-bg hover:text-lcw-blue'
+                              }`}
+                            >
+                              {svc.title}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {/* CCTV */}
+                    <div>
+                      <Link
+                        href="/services/cctv-security"
+                        onClick={() => setServicesOpen(false)}
+                        className="block border-b border-slate-100 pb-2 text-xs font-extrabold uppercase tracking-wider text-lcw-blue hover:underline"
+                      >
+                        CCTV &amp; Security Systems
+                      </Link>
+                      <ul className="mt-2.5 space-y-1">
+                        {CCTV_NAV.map((svc) => (
+                          <li key={svc.slug}>
+                            <Link
+                              href={`/services/${svc.slug}`}
+                              onClick={() => setServicesOpen(false)}
+                              className={`block rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                                pathname === `/services/${svc.slug}`
+                                  ? 'bg-lcw-bg text-lcw-blue'
+                                  : 'text-lcw-navy hover:bg-lcw-bg hover:text-lcw-blue'
+                              }`}
+                            >
+                              {svc.title}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {/* Electrical */}
+                    <div>
+                      <Link
+                        href="/services/electrical-services"
+                        onClick={() => setServicesOpen(false)}
+                        className="block border-b border-slate-100 pb-2 text-xs font-extrabold uppercase tracking-wider text-lcw-blue hover:underline"
+                      >
+                        Electrical Services
+                      </Link>
+                      <ul className="mt-2.5 space-y-1">
+                        {ELECTRICAL_NAV.map((svc) => (
+                          <li key={svc.slug}>
+                            <Link
+                              href={`/services/${svc.slug}`}
+                              onClick={() => setServicesOpen(false)}
+                              className={`block rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                                pathname === `/services/${svc.slug}`
+                                  ? 'bg-lcw-bg text-lcw-blue'
+                                  : 'text-lcw-navy hover:bg-lcw-bg hover:text-lcw-blue'
+                              }`}
+                            >
+                              {svc.title}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
+                    <span className="font-medium text-slate-500">
+                      Integrated engineering under one accountable partner in Hyderabad &amp; Telangana.
+                    </span>
                     <Link
-                      key={svc.slug}
-                      href={`/services/${svc.slug}`}
+                      href="/products"
                       onClick={() => setServicesOpen(false)}
-                      className={`block rounded-lg px-3 py-2 text-sm transition-colors ${
-                        pathname === `/services/${svc.slug}`
-                          ? 'bg-lcw-bg font-semibold text-lcw-blue'
-                          : 'text-lcw-navy hover:bg-lcw-bg hover:text-lcw-blue'
-                      }`}
+                      className="font-bold text-lcw-blue hover:underline"
                     >
-                      <span className="block font-semibold">{svc.title}</span>
-                      <span className="block text-xs text-slate-500">
-                        {svc.divisionLabel}
-                      </span>
+                      View All Solutions &rarr;
                     </Link>
-                  ))}
+                  </div>
                 </div>
               </div>
             )}
           </div>
 
-          <Link href="/products" className={navLinkClass(isActive('/products'))}>
-            Solutions
-          </Link>
-          <Link href="/amc-services" className={navLinkClass(isActive('/amc-services'))}>
-            AMC
-          </Link>
           <Link href="/projects" className={navLinkClass(isActive('/projects'))}>
             Projects
           </Link>
-          <Link href="/#process" className={navLinkClass(false)}>
-            Process
+          <Link
+            href="/testimonials"
+            className={navLinkClass(isActive('/testimonials'))}
+          >
+            Testimonials
+          </Link>
+          <Link
+            href="/amc-services"
+            className={navLinkClass(isActive('/amc-services'))}
+          >
+            AMC
+          </Link>
+          <Link href="/blog" className={navLinkClass(isActive('/blog'))}>
+            Blog
           </Link>
           <Link href="/contact" className={navLinkClass(isActive('/contact'))}>
             Contact
           </Link>
         </nav>
 
-        {/* Right: Dual CTA Buttons matching screenshot pill aesthetic */}
+        {/* Right: Dual CTA Buttons */}
         <div className="hidden items-center gap-2.5 lg:flex">
           <Link
             href="/contact"
@@ -146,7 +269,7 @@ export function Navbar() {
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="border-t border-slate-200 bg-lcw-white px-4 py-4 shadow-md lg:hidden">
+        <div className="max-h-[82vh] overflow-y-auto border-t border-slate-200 bg-lcw-white px-4 py-4 shadow-md lg:hidden">
           <div className="flex flex-col gap-1.5">
             <Link
               href="/"
@@ -163,34 +286,44 @@ export function Navbar() {
               href="/about"
               onClick={() => setMobileOpen(false)}
               className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                isActive('/about')
+                isActive('/about') || isActive('/about-us')
                   ? 'bg-lcw-bg text-lcw-blue'
                   : 'text-lcw-navy hover:bg-lcw-bg'
               }`}
             >
               About Us
             </Link>
-            <div className="my-1 border-y border-slate-100 py-2">
-              <p className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-slate-400">
-                Services
-              </p>
-              <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
-                {SERVICE_PAGES.map((svc) => (
-                  <Link
-                    key={svc.slug}
-                    href={`/services/${svc.slug}`}
-                    onClick={() => setMobileOpen(false)}
-                    className={`rounded-lg px-3 py-2 text-sm ${
-                      pathname === `/services/${svc.slug}`
-                        ? 'bg-lcw-bg font-semibold text-lcw-blue'
-                        : 'text-lcw-navy hover:bg-lcw-bg hover:text-lcw-blue'
-                    }`}
-                  >
-                    {svc.title}
-                  </Link>
-                ))}
-              </div>
+
+            <div className="my-1 space-y-3 border-y border-slate-100 py-3">
+              {[
+                { label: 'Lifts & Elevators', items: LIFT_NAV },
+                { label: 'CCTV & Security', items: CCTV_NAV },
+                { label: 'Electrical Services', items: ELECTRICAL_NAV },
+              ].map((group) => (
+                <div key={group.label}>
+                  <p className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-lcw-blue">
+                    {group.label}
+                  </p>
+                  <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
+                    {group.items.map((svc) => (
+                      <Link
+                        key={svc.slug}
+                        href={`/services/${svc.slug}`}
+                        onClick={() => setMobileOpen(false)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                          pathname === `/services/${svc.slug}`
+                            ? 'bg-lcw-bg font-bold text-lcw-blue'
+                            : 'text-lcw-navy hover:bg-lcw-bg hover:text-lcw-blue'
+                        }`}
+                      >
+                        {svc.title}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
+
             <Link
               href="/products"
               onClick={() => setMobileOpen(false)}
@@ -201,17 +334,6 @@ export function Navbar() {
               }`}
             >
               Products &amp; Solutions
-            </Link>
-            <Link
-              href="/amc-services"
-              onClick={() => setMobileOpen(false)}
-              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                isActive('/amc-services')
-                  ? 'bg-lcw-bg text-lcw-blue'
-                  : 'text-lcw-navy hover:bg-lcw-bg'
-              }`}
-            >
-              AMC Services
             </Link>
             <Link
               href="/projects"
@@ -225,11 +347,37 @@ export function Navbar() {
               Projects
             </Link>
             <Link
-              href="/#process"
+              href="/testimonials"
               onClick={() => setMobileOpen(false)}
-              className="rounded-lg px-3 py-2.5 text-sm font-semibold text-lcw-navy hover:bg-lcw-bg"
+              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
+                isActive('/testimonials')
+                  ? 'bg-lcw-bg text-lcw-blue'
+                  : 'text-lcw-navy hover:bg-lcw-bg'
+              }`}
             >
-              Our Process
+              Testimonials
+            </Link>
+            <Link
+              href="/amc-services"
+              onClick={() => setMobileOpen(false)}
+              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
+                isActive('/amc-services')
+                  ? 'bg-lcw-bg text-lcw-blue'
+                  : 'text-lcw-navy hover:bg-lcw-bg'
+              }`}
+            >
+              AMC Services
+            </Link>
+            <Link
+              href="/blog"
+              onClick={() => setMobileOpen(false)}
+              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
+                isActive('/blog')
+                  ? 'bg-lcw-bg text-lcw-blue'
+                  : 'text-lcw-navy hover:bg-lcw-bg'
+              }`}
+            >
+              Engineering Blog
             </Link>
             <Link
               href="/contact"

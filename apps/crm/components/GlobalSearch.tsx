@@ -165,6 +165,81 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
         );
       }
 
+      if (hasPermission('projects.read')) {
+        tasks.push(
+          apiFetch<{
+            items: Array<{
+              _id: string;
+              projectCode: string;
+              title: string;
+            }>;
+          }>(`/projects?search=${encoded}&limit=4`)
+            .then((res) => {
+              for (const p of res.items || []) {
+                hits.push({
+                  id: `proj-${p._id}`,
+                  title: p.title,
+                  subtitle: p.projectCode,
+                  href: '/projects',
+                  kind: 'Project',
+                  icon: 'projects',
+                });
+              }
+            })
+            .catch(() => {}),
+        );
+      }
+
+      if (hasPermission('jobs.read')) {
+        tasks.push(
+          apiFetch<{
+            items: Array<{
+              _id: string;
+              jobCode: string;
+              title: string;
+            }>;
+          }>(`/jobs?search=${encoded}&limit=4`)
+            .then((res) => {
+              for (const j of res.items || []) {
+                hits.push({
+                  id: `job-${j._id}`,
+                  title: j.title,
+                  subtitle: j.jobCode,
+                  href: '/jobs',
+                  kind: 'Service Job',
+                  icon: 'services',
+                });
+              }
+            })
+            .catch(() => {}),
+        );
+      }
+
+      if (hasPermission('finance.read')) {
+        tasks.push(
+          apiFetch<{
+            items: Array<{
+              _id: string;
+              invoiceCode: string;
+              customerId?: { name: string };
+            }>;
+          }>(`/finance/invoices?search=${encoded}&limit=4`)
+            .then((res) => {
+              for (const inv of res.items || []) {
+                hits.push({
+                  id: `inv-${inv._id}`,
+                  title: inv.invoiceCode,
+                  subtitle: inv.customerId?.name || 'Invoice Record',
+                  href: '/finance?tab=invoices',
+                  kind: 'Invoice',
+                  icon: 'invoices',
+                });
+              }
+            })
+            .catch(() => {}),
+        );
+      }
+
       await Promise.all(tasks);
       if (!cancelled) {
         setRemoteHits(hits);

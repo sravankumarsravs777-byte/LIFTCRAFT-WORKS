@@ -12,11 +12,15 @@ const config: Config = {
         lcw: {
           navy: '#071A32',
           dark: '#102641',
+          blue: '#2563EB',
           orange: '#FF8A00',
-          blue: '#078BD0',
-          light: '#EAF4FC',
           white: '#FFFFFF',
-          bg: '#F5F6F8',
+          bg: '#F4F7FC',
+          text: '#172033',
+          success: '#16A36A',
+          warning: '#F59E0B',
+          error: '#DC2626',
+          light: '#EFF6FF',
         },
       },
       fontFamily: {

@@ -25,31 +25,65 @@ interface NavGroup {
 
 const SIDEBAR_GROUPS: NavGroup[] = [
   {
-    title: 'Main Menu',
+    title: 'Overview',
     items: [
       { href: '/', label: 'Dashboard', icon: 'dashboard', permission: 'dashboard.read' },
+    ],
+  },
+  {
+    title: 'Sales',
+    items: [
       { href: '/enquiries', label: 'Leads', icon: 'leads', permission: 'enquiries.read' },
       { href: '/customers', label: 'Customers', icon: 'customers', permission: 'customers.read' },
       { href: '/quotations', label: 'Quotations', icon: 'quotations', permission: 'quotations.read' },
       { href: '/agreements', label: 'Agreements', icon: 'agreements', permission: 'projects.read' },
-      { href: '/finance?tab=invoices', label: 'Invoices', icon: 'invoices', permission: 'finance.read' },
-      { href: '/finance?tab=payments', label: 'Payments', icon: 'finance', permission: 'finance.read' },
-      { href: '/documents', label: 'Documents', icon: 'documents', permission: 'projects.read' },
     ],
   },
   {
-    title: 'Operations',
+    title: 'Projects',
     items: [
       { href: '/projects', label: 'Projects', icon: 'projects', permission: 'projects.read' },
       { href: '/sites', label: 'Sites', icon: 'sites', permission: 'sites.read' },
       { href: '/jobs', label: 'Service Requests', icon: 'services', permission: 'jobs.read' },
-      { href: '/amc', label: 'Maintenance (AMC)', icon: 'amc', permission: 'projects.read' },
+    ],
+  },
+  {
+    title: 'Field Operations',
+    items: [
       { href: '/technicians', label: 'Technicians', icon: 'technicians', permission: 'technicians.read' },
+      { href: '/employees?tab=attendance', label: 'Attendance', icon: 'attendance', permission: 'employees.read' },
+      { href: '/amc', label: 'AMC / Maintenance', icon: 'amc', permission: 'projects.read' },
+    ],
+  },
+  {
+    title: 'Finance',
+    items: [
+      { href: '/finance?tab=invoices', label: 'Invoices', icon: 'invoices', permission: 'finance.read' },
+      { href: '/finance?tab=payments', label: 'Payments', icon: 'finance', permission: 'finance.read' },
+      { href: '/finance?tab=expenses', label: 'Expenses', icon: 'expenses', permission: 'finance.read' },
+      { href: '/finance?tab=gst', label: 'GST Reports', icon: 'gst', permission: 'finance.read' },
+      { href: '/documents', label: 'Documents', icon: 'documents', permission: 'projects.read' },
+    ],
+  },
+  {
+    title: 'Resources',
+    items: [
       { href: '/materials', label: 'Inventory', icon: 'inventory', permission: 'materials.read' },
     ],
   },
   {
-    title: 'Growth & Automation',
+    title: 'Website & CMS',
+    items: [
+      { href: '/cms', label: 'Website CMS', icon: 'cms', permission: 'cms.read' },
+      { href: '/portfolio', label: 'Portfolio', icon: 'portfolio', permission: 'portfolio.read' },
+      { href: '/testimonials-cms', label: 'Testimonials', icon: 'customers', permission: 'testimonials.read' },
+      { href: '/media-library', label: 'Media Library', icon: 'media', permission: 'media.read' },
+      { href: '/blog-cms', label: 'Blog CMS', icon: 'blog', permission: 'blog.read' },
+      { href: '/seo', label: 'SEO Manager', icon: 'seo', permission: 'seo.read' },
+    ],
+  },
+  {
+    title: 'Reports & Analytics',
     items: [
       { href: '/reports', label: 'Reports & Analytics', icon: 'reports', permission: 'reports.read' },
       { href: '/notifications', label: 'Notifications', icon: 'notifications' },
@@ -86,6 +120,8 @@ export function CrmShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [newLeadsCount, setNewLeadsCount] = useState(0);
+  const [openJobsCount, setOpenJobsCount] = useState(0);
   const [currentSearch, setCurrentSearch] = useState('');
 
   useEffect(() => {
@@ -102,11 +138,20 @@ export function CrmShell({
   }, [loading, user, router]);
 
   useEffect(() => {
-    if (!user) return;
+    if (loading || !user) return;
     apiFetch<{ unreadCount: number }>('/notifications?limit=1')
       .then((res) => setUnreadCount(res.unreadCount || 0))
       .catch(() => {});
-  }, [user, pathname]);
+
+    if (hasPermission('dashboard.read')) {
+      apiFetch<{ newEnquiries?: number; assignedJobs?: number }>('/dashboard/summary')
+        .then((res) => {
+          setNewLeadsCount(res.newEnquiries || 0);
+          setOpenJobsCount(res.assignedJobs || 0);
+        })
+        .catch(() => {});
+    }
+  }, [loading, user, pathname, hasPermission]);
 
   const visibleGroups = useMemo(() => {
     return SIDEBAR_GROUPS.map((group) => ({
@@ -151,20 +196,36 @@ export function CrmShell({
     if (href === '/') return pathname === '/';
     const [basePath, query] = href.split('?');
     if (!pathname.startsWith(basePath)) return false;
-    if (!query) return true;
-    const itemTab = new URLSearchParams(query).get('tab');
+    const itemTab = query ? new URLSearchParams(query).get('tab') : null;
     const urlTab = new URLSearchParams(currentSearch).get('tab');
+
     if (basePath === '/finance') {
-      if (itemTab === 'invoices') {
-        return !urlTab || urlTab === 'invoices';
-      }
+      if (itemTab === 'invoices') return !urlTab || urlTab === 'invoices';
       return urlTab === itemTab;
     }
+    if (basePath === '/employees') {
+      if (itemTab === 'attendance') return urlTab === 'attendance';
+      return !urlTab || urlTab === 'staff' || urlTab === 'leaves';
+    }
+    if (!query) return true;
     return urlTab === itemTab;
   }
 
+  function getItemBadge(href: string): { count: number; tone: 'orange' | 'blue' } | null {
+    if (href === '/notifications' && unreadCount > 0) {
+      return { count: unreadCount, tone: 'orange' };
+    }
+    if (href === '/enquiries' && newLeadsCount > 0) {
+      return { count: newLeadsCount, tone: 'orange' };
+    }
+    if (href === '/jobs' && openJobsCount > 0) {
+      return { count: openJobsCount, tone: 'orange' };
+    }
+    return null;
+  }
+
   return (
-    <div className="flex min-h-screen bg-lcw-bg text-lcw-navy">
+    <div className="flex min-h-screen bg-lcw-bg text-lcw-text">
       {/* Mobile Drawer Backdrop */}
       {sidebarOpen && (
         <div
@@ -209,7 +270,7 @@ export function CrmShell({
         </div>
 
         <nav
-          className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
+          className="flex-1 space-y-4 overflow-y-auto px-3 py-4"
           aria-label="CRM Modules"
         >
           {visibleGroups.map((group) => (
@@ -219,9 +280,10 @@ export function CrmShell({
                   {group.title}
                 </p>
               )}
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const active = isItemActive(item.href);
+                  const badge = getItemBadge(item.href);
                   return (
                     <Link
                       key={item.href}
@@ -234,19 +296,16 @@ export function CrmShell({
                           : 'justify-between px-3'
                       } ${
                         active
-                          ? 'bg-lcw-dark text-lcw-white shadow-sm ring-1 ring-white/10'
-                          : 'text-slate-300 hover:bg-lcw-dark/60 hover:text-lcw-white'
+                          ? 'bg-lcw-blue text-lcw-white shadow-sm'
+                          : 'text-slate-300 hover:bg-lcw-dark hover:text-lcw-white'
                       }`}
                     >
-                      {active && (
-                        <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-lcw-orange" />
-                      )}
                       <span className="flex min-w-0 items-center gap-2.5">
                         <CrmIcon
                           name={item.icon}
                           className={`h-4 w-4 shrink-0 ${
                             active
-                              ? 'text-lcw-orange'
+                              ? 'text-white'
                               : 'text-slate-400 group-hover:text-lcw-white'
                           }`}
                         />
@@ -254,13 +313,17 @@ export function CrmShell({
                           <span className="truncate">{item.label}</span>
                         )}
                       </span>
-                      {!collapsed &&
-                        item.href === '/notifications' &&
-                        unreadCount > 0 && (
-                          <span className="rounded-full bg-lcw-orange px-2 py-0.5 text-[10px] font-bold text-lcw-white">
-                            {unreadCount}
-                          </span>
-                        )}
+                      {!collapsed && badge && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            active
+                              ? 'bg-white/20 text-white'
+                              : 'bg-lcw-orange text-white'
+                          }`}
+                        >
+                          {badge.count}
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -272,14 +335,16 @@ export function CrmShell({
         {!collapsed && (
           <div className="border-t border-white/10 px-4 py-3">
             <p className="text-[11px] font-semibold text-slate-300">
-              LIFTCRAFTWORKS
+              LIFTCRAFT WORKS
             </p>
-            <p className="text-[10px] text-slate-400">CRM &amp; Operations</p>
+            <p className="text-[10px] text-slate-400">
+              Elevators &bull; Security &bull; Electrical
+            </p>
           </div>
         )}
       </aside>
 
-      {/* Main Content Shell */}
+      {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopNavHeader
           user={user}
@@ -296,11 +361,7 @@ export function CrmShell({
 
         <main className="flex-1 p-4 sm:p-6">
           {!hidePageHeader && (
-            <PageHeader
-              title={title}
-              subtitle={subtitle}
-              actions={actions}
-            />
+            <PageHeader title={title} subtitle={subtitle} actions={actions} />
           )}
           {children}
         </main>

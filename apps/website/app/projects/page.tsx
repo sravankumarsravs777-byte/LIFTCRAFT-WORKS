@@ -1,31 +1,34 @@
-'use client';
-
+import type { Metadata } from 'next';
 import Link from 'next/link';
-import React, { useState } from 'react';
-import { PORTFOLIO_ITEMS } from '../../lib/services-data';
+import React from 'react';
+import { Breadcrumbs } from '../../components/Breadcrumbs';
+import { ProjectsGalleryClient } from '../../components/ProjectsGalleryClient';
+import { getPublishedPortfolio } from '../../lib/cms-api';
+import { LCW_CONTACT } from '../../lib/contact-config';
 
-const DIVISION_FILTERS = [
-  'All',
-  'Lifts & Elevators',
-  'CCTV & Security',
-  'Electrical',
-];
+export const dynamic = 'force-dynamic';
 
-export default function ProjectsPage() {
-  const [selectedDivision, setSelectedDivision] = useState('All');
+export const metadata: Metadata = {
+  title: 'Projects & Engineering Portfolio | LIFTCRAFT WORKS',
+  description:
+    'Explore completed and representative Elevator, CCTV Security, and Electrical Infrastructure projects executed by LIFTCRAFT WORKS.',
+  alternates: {
+    canonical: `${LCW_CONTACT.website}/projects`,
+  },
+};
 
-  const filtered =
-    selectedDivision === 'All'
-      ? PORTFOLIO_ITEMS
-      : PORTFOLIO_ITEMS.filter((item) =>
-          item.division.includes(selectedDivision),
-        );
+export default async function ProjectsPage() {
+  const cmsProjects = await getPublishedPortfolio();
 
   return (
     <div>
       <section className="bg-lcw-navy py-14 text-lcw-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
+          <Breadcrumbs
+            tone="dark"
+            items={[{ label: 'Home', href: '/' }, { label: 'Projects & Portfolio' }]}
+          />
+          <p className="mt-5 text-xs font-bold uppercase tracking-widest text-lcw-blue">
             Projects &amp; Portfolio
           </p>
           <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">
@@ -39,60 +42,7 @@ export default function ProjectsPage() {
       </section>
 
       <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap gap-2">
-          {DIVISION_FILTERS.map((div) => (
-            <button
-              key={div}
-              type="button"
-              onClick={() => setSelectedDivision(div)}
-              className={`rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
-                selectedDivision === div
-                  ? 'bg-lcw-blue text-lcw-white'
-                  : 'border border-slate-200 bg-lcw-white text-lcw-navy hover:border-lcw-blue'
-              }`}
-            >
-              {div}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-8 grid gap-6 md:grid-cols-2">
-          {filtered.map((item) => (
-            <article
-              key={item.id}
-              id={item.id}
-              className="overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm transition-shadow hover:shadow-card"
-            >
-              <div className="h-52 w-full overflow-hidden bg-lcw-navy">
-                <img
-                  src={item.image}
-                  alt={item.title}
-                  loading="lazy"
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <div className="p-6">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-lcw-blue">
-                    {item.division}
-                  </span>
-                  <span className="text-xs font-semibold text-slate-400">
-                    {item.id}
-                  </span>
-                </div>
-                <h2 className="mt-2 text-xl font-bold text-lcw-navy">
-                  {item.title}
-                </h2>
-                <p className="mt-1 text-xs font-semibold text-slate-500">
-                  {item.location} &bull; {item.scope}
-                </p>
-                <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                  {item.summary}
-                </p>
-              </div>
-            </article>
-          ))}
-        </div>
+        <ProjectsGalleryClient cmsProjects={cmsProjects} />
 
         <div className="mt-12 rounded-xl bg-lcw-navy p-8 text-lcw-white sm:flex sm:items-center sm:justify-between">
           <div>

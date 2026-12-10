@@ -45,7 +45,8 @@ interface PermissionCatalogItem {
 }
 
 export default function EmployeesPage() {
-  const { hasPermission } = useAuth();
+  const { user, loading, hasPermission } = useAuth();
+  const canReadEmployees = hasPermission('employees.read');
   const [tab, setTab] = useState<'staff' | 'attendance' | 'leaves'>('staff');
 
   useEffect(() => {
@@ -85,17 +86,15 @@ export default function EmployeesPage() {
     mobile: '',
     email: '',
     password: '',
-    roleName: UserRole.EMPLOYEE as
-      | UserRole.SUPER_ADMIN
-      | UserRole.ADMIN
-      | UserRole.MANAGER
-      | UserRole.EMPLOYEE,
+    roleName: UserRole.EMPLOYEE as UserRole,
     department: 'Elevators',
   });
 
   const canWrite = hasPermission('employees.write');
 
   const loadData = useCallback(async () => {
+    if (loading || !user || !canReadEmployees) return;
+    setError(null);
     try {
       const [empRes, permRes, attRes, leaveRes] = await Promise.all([
         apiFetch<{ items: EmployeeRecord[] }>('/employees?limit=100'),
@@ -113,7 +112,7 @@ export default function EmployeesPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load employees');
     }
-  }, [attUserId]);
+  }, [attUserId, canReadEmployees, loading, user]);
 
   async function handleMarkAttendance(e: React.FormEvent) {
     e.preventDefault();
@@ -472,17 +471,17 @@ export default function EmployeesPage() {
               onChange={(e) =>
                 setForm((f) => ({
                   ...f,
-                  roleName: e.target.value as
-                    | UserRole.SUPER_ADMIN
-                    | UserRole.ADMIN
-                    | UserRole.MANAGER
-                    | UserRole.EMPLOYEE,
+                  roleName: e.target.value as UserRole,
                 }))
               }
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
               <option value={UserRole.EMPLOYEE}>Employee</option>
               <option value={UserRole.MANAGER}>Manager</option>
+              <option value={UserRole.PROJECT_MANAGER}>Project Manager</option>
+              <option value={UserRole.WEBSITE_MANAGER}>Website Manager</option>
+              <option value={UserRole.CONTENT_EDITOR}>Content Editor</option>
+              <option value={UserRole.MARKETING_MANAGER}>Marketing Manager</option>
               <option value={UserRole.ADMIN}>Admin</option>
               <option value={UserRole.SUPER_ADMIN}>Super Admin</option>
             </select>

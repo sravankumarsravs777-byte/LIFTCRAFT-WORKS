@@ -1,664 +1,899 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { AgreementStatus, AgreementType } from '@lcw/shared';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AgreementStatus, AgreementType, UserRole } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
+import {
+  AgreementRecord,
+  AgreementStatsSummary,
+  formatInrClient,
+  getAgreementCustomerLabel,
+} from '../../components/agreements/agreement-types';
+import { StatCard } from '../../components/ui/StatCard';
+import { useToast } from '../../components/ui/ToastProvider';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch, downloadApiFile } from '../../modules/api-client';
+import { apiFetch, authorizedFetch } from '../../modules/api-client';
 
-interface OptionItem {
-  _id: string;
-  customerCode?: string;
-  projectCode?: string;
-  quotationCode?: string;
-  name?: string;
-  title?: string;
-}
-
-interface AgreementRecord {
-  _id: string;
-  agreementCode: string;
-  isDraft: boolean;
-  agreementType: AgreementType;
-  title: string;
-  contractValue: number;
-  status: AgreementStatus;
-  startDate?: string;
-  endDate?: string;
-  paymentTerms?: string;
-  advanceTerms?: string;
-  milestoneTerms?: string;
-  warrantyConditions?: string;
-  amcConditions?: string;
-  termsAndConditions?: string;
-  customerSignatureName?: string;
-  companySignatoryName?: string;
-  customerId?: { _id: string; customerCode: string; name: string; companyName?: string };
-  projectId?: { _id: string; projectCode: string; title: string };
-  quotationId?: { _id: string; quotationCode: string };
-  versions?: Array<{
-    version: number;
-    fileName: string;
-    mimeType: string;
-    note?: string;
-    uploadedAt: string;
-  }>;
-  createdAt: string;
-}
-
-const TEMPLATES: Record<string, Partial<Record<string, string>>> = {
-  ELEVATOR_INSTALLATION: {
-    title: 'Elevator Supply, Installation, Testing & Commissioning Agreement',
-    paymentTerms: '30% Advance, 40% Material Delivery, 20% Mechanical Erection, 10% Handover',
-    advanceTerms: '30% non-refundable mobilization advance against formal receipt',
-    milestoneTerms: 'Milestone billing tied to material delivery & commissioning inspection',
-    warrantyConditions: '12 months comprehensive manufacturing & installation defect liability',
-    amcConditions: 'Complimentary preventive servicing during warranty; optional CAMC thereafter',
-  },
-  AMC: {
-    title: 'Annual Maintenance Contract (AMC) Service Agreement',
-    paymentTerms: '100% Annual / Quarterly advance prior to service cycle',
-    advanceTerms: '1st Quarter or Annual fee on contract activation',
-    warrantyConditions: 'Genuine OEM spares replacement covered per tier',
-    amcConditions: '12 planned preventive visits + 24x7 breakdown emergency dispatch',
-  },
-  CCTV_INSTALLATION: {
-    title: 'CCTV Surveillance & Access Control Installation Agreement',
-    paymentTerms: '40% Advance, 40% Hardware Delivery, 20% NVR Commissioning',
-    warrantyConditions: '24 months OEM hardware warranty + 12 months cabling warranty',
-  },
-  ELECTRICAL_WORK: {
-    title: 'Industrial & Commercial Electrical Panel Work Agreement',
-    paymentTerms: '30% Advance, 50% Progress, 20% Testing & Safety Clearance',
-    warrantyConditions: '12 months workmanship & switchgear commissioning guarantee',
-  },
+const DEFAULT_STATS: AgreementStatsSummary = {
+  total: 0,
+  draft: 0,
+  sentForApproval: 0,
+  active: 0,
+  expiring: 0,
+  completed: 0,
 };
 
+const WORKFLOW_BUTTONS: Array<{
+  action: string;
+  label: string;
+  requiresApprovalRole?: boolean;
+  tone: string;
+}> = [
+  {
+    action: 'SUBMIT_FOR_REVIEW',
+    label: 'Submit for Review',
+    tone: 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100',
+  },
+  {
+    action: 'APPROVE',
+    label: 'Approve',
+    requiresApprovalRole: true,
+    tone: 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
+  },
+  {
+    action: 'SEND_TO_CUSTOMER',
+    label: 'Send to Customer',
+    tone: 'border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100',
+  },
+  {
+    action: 'REQUEST_SIGNATURE',
+    label: 'Await Signature',
+    tone: 'border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100',
+  },
+  {
+    action: 'MARK_SIGNED',
+    label: 'Mark Signed',
+    tone: 'border-emerald-400 bg-emerald-600 text-white hover:bg-emerald-700',
+  },
+  {
+    action: 'ACTIVATE',
+    label: 'Activate',
+    tone: 'border-lcw-blue bg-lcw-blue text-white hover:opacity-90',
+  },
+  {
+    action: 'MARK_COMPLETED',
+    label: 'Mark Completed',
+    tone: 'border-slate-300 bg-slate-100 text-lcw-navy hover:bg-slate-200',
+  },
+  {
+    action: 'ARCHIVE',
+    label: 'Archive',
+    tone: 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50',
+  },
+];
+
 export default function AgreementsPage() {
-  const { hasPermission } = useAuth();
+  const router = useRouter();
+  const { user, hasPermission } = useAuth();
+  const { showToast } = useToast();
+
+  const canWrite = hasPermission('projects.write') || hasPermission('agreements.write');
+  const canApprove =
+    user?.role === UserRole.SUPER_ADMIN ||
+    user?.role === UserRole.ADMIN ||
+    user?.role === UserRole.MANAGER ||
+    hasPermission('agreements.approve');
+  const canManageTemplates =
+    user?.role === UserRole.SUPER_ADMIN ||
+    user?.role === UserRole.ADMIN ||
+    hasPermission('agreements.templates.manage');
+
   const [rows, setRows] = useState<AgreementRecord[]>([]);
-  const [customers, setCustomers] = useState<OptionItem[]>([]);
-  const [projects, setProjects] = useState<OptionItem[]>([]);
-  const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
+  const [stats, setStats] = useState<AgreementStatsSummary>(DEFAULT_STATS);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [selected, setSelected] = useState<AgreementRecord | null>(null);
-  const [previewDoc, setPreviewDoc] = useState<AgreementRecord | null>(null);
-  const [pdfFile, setPdfFile] = useState<File | null>(null);
-  const [pdfNote, setPdfNote] = useState('');
-  const [uploading, setUploading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
-  const [customerId, setCustomerId] = useState('');
-  const [projectId, setProjectId] = useState('');
-  const [agreementType, setAgreementType] = useState<AgreementType>(
-    AgreementType.ELEVATOR_INSTALLATION,
-  );
-  const [title, setTitle] = useState(TEMPLATES.ELEVATOR_INSTALLATION.title || '');
-  const [contractValue, setContractValue] = useState('500000');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [paymentTerms, setPaymentTerms] = useState(
-    TEMPLATES.ELEVATOR_INSTALLATION.paymentTerms || '',
-  );
-  const [advanceTerms, setAdvanceTerms] = useState(
-    TEMPLATES.ELEVATOR_INSTALLATION.advanceTerms || '',
-  );
-  const [milestoneTerms, setMilestoneTerms] = useState(
-    TEMPLATES.ELEVATOR_INSTALLATION.milestoneTerms || '',
-  );
-  const [warrantyConditions, setWarrantyConditions] = useState(
-    TEMPLATES.ELEVATOR_INSTALLATION.warrantyConditions || '',
-  );
-  const [amcConditions, setAmcConditions] = useState(
-    TEMPLATES.ELEVATOR_INSTALLATION.amcConditions || '',
-  );
-  const [customerSignatureName, setCustomerSignatureName] = useState('');
-  const [companySignatoryName, setCompanySignatoryName] = useState('Authorized Signatory - LCW');
-  const [issueImmediately, setIssueImmediately] = useState(false);
+  const [selectedAgreement, setSelectedAgreement] = useState<AgreementRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AgreementRecord | null>(null);
+  const [pdfPreviewTarget, setPdfPreviewTarget] = useState<AgreementRecord | null>(null);
+  const [workflowNote, setWorkflowNote] = useState('');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadNote, setUploadNote] = useState('');
+  const [busyAction, setBusyAction] = useState(false);
 
-  const loadData = useCallback(async () => {
+  const loadAgreements = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const qs = new URLSearchParams();
-      if (statusFilter) qs.set('status', statusFilter);
+      qs.set('limit', '100');
       if (search.trim()) qs.set('search', search.trim());
-      const [aRes, cRes, pRes] = await Promise.all([
-        apiFetch<{ items: AgreementRecord[] }>(`/agreements?${qs.toString()}`),
-        apiFetch<{ items: OptionItem[] }>('/customers?limit=100'),
-        apiFetch<{ items: OptionItem[] }>('/projects?limit=100'),
-      ]);
-      setRows(aRes.items);
-      setCustomers(cRes.items);
-      setProjects(pRes.items);
-      if (!customerId && cRes.items.length > 0) setCustomerId(cRes.items[0]._id);
+      if (typeFilter) qs.set('agreementType', typeFilter);
+      if (statusFilter) qs.set('status', statusFilter);
+      if (dateFrom) qs.set('dateFrom', dateFrom);
+      if (dateTo) qs.set('dateTo', dateTo);
+
+      const res = await apiFetch<
+        | AgreementRecord[]
+        | { items?: AgreementRecord[]; stats?: AgreementStatsSummary }
+      >(`/agreements?${qs.toString()}`);
+
+      const normalized = Array.isArray(res)
+        ? res
+        : Array.isArray(res?.items)
+          ? res.items
+          : [];
+      setRows(normalized);
+
+      if (!Array.isArray(res) && res?.stats) {
+        setStats(res.stats);
+      } else {
+        setStats({
+          total: normalized.length,
+          draft: normalized.filter((r) => r.status === AgreementStatus.DRAFT).length,
+          sentForApproval: normalized.filter((r) =>
+            [
+              AgreementStatus.UNDER_REVIEW,
+              AgreementStatus.SENT_TO_CUSTOMER,
+              AgreementStatus.AWAITING_SIGNATURE,
+            ].includes(r.status),
+          ).length,
+          active: normalized.filter((r) =>
+            [AgreementStatus.ACTIVE, AgreementStatus.SIGNED].includes(r.status),
+          ).length,
+          expiring: 0,
+          completed: normalized.filter((r) => r.status === AgreementStatus.COMPLETED)
+            .length,
+        });
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load agreements');
+      const msg =
+        err instanceof Error ? err.message : 'Unable to load agreements';
+      setError(msg);
+      setRows([]);
+    } finally {
+      setLoading(false);
     }
-  }, [statusFilter, search, customerId]);
+  }, [search, typeFilter, statusFilter, dateFrom, dateTo]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadAgreements();
+  }, [loadAgreements]);
 
-  function applyTemplate(type: AgreementType) {
-    setAgreementType(type);
-    const tpl = TEMPLATES[type];
-    if (tpl) {
-      if (tpl.title) setTitle(tpl.title);
-      if (tpl.paymentTerms) setPaymentTerms(tpl.paymentTerms);
-      if (tpl.advanceTerms) setAdvanceTerms(tpl.advanceTerms);
-      if (tpl.milestoneTerms) setMilestoneTerms(tpl.milestoneTerms);
-      if (tpl.warrantyConditions) setWarrantyConditions(tpl.warrantyConditions);
-      if (tpl.amcConditions) setAmcConditions(tpl.amcConditions);
-    }
-  }
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
+  async function handleDownloadPdf(row: AgreementRecord) {
     try {
-      await apiFetch('/agreements', {
-        method: 'POST',
-        body: JSON.stringify({
-          customerId,
-          projectId: projectId || undefined,
-          agreementType,
-          title,
-          templateKey: agreementType,
-          contractValue: Number(contractValue) || 0,
-          startDate: startDate || undefined,
-          endDate: endDate || undefined,
-          paymentTerms: paymentTerms || undefined,
-          advanceTerms: advanceTerms || undefined,
-          milestoneTerms: milestoneTerms || undefined,
-          warrantyConditions: warrantyConditions || undefined,
-          amcConditions: amcConditions || undefined,
-          customerSignatureName: customerSignatureName || undefined,
-          companySignatoryName: companySignatoryName || undefined,
-          issueImmediately,
-        }),
-      });
-      setCreateOpen(false);
-      await loadData();
+      const res = await authorizedFetch(`/agreements/${row._id}/pdf`);
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${row.agreementCode}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create agreement');
+      showToast(
+        err instanceof Error ? err.message : 'Unable to download agreement PDF',
+        'error',
+      );
     }
   }
 
-  async function handleIssue(id: string) {
-    setError(null);
+  async function handleDuplicate(row: AgreementRecord) {
     try {
-      const updated = await apiFetch<AgreementRecord>(`/agreements/${id}/issue`, {
-        method: 'POST',
-        body: JSON.stringify({}),
-      });
-      setSelected(updated);
-      await loadData();
+      setBusyAction(true);
+      const duplicated = await apiFetch<AgreementRecord>(
+        `/agreements/${row._id}/duplicate`,
+        { method: 'POST' },
+      );
+      showToast(
+        `Duplicated into draft ${duplicated.agreementCode}`,
+        'success',
+      );
+      await loadAgreements();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to issue agreement');
+      showToast(
+        err instanceof Error ? err.message : 'Unable to duplicate agreement',
+        'error',
+      );
+    } finally {
+      setBusyAction(false);
     }
   }
 
-  async function handleMarkSigned(id: string) {
-    setError(null);
+  async function confirmDelete() {
+    if (!deleteTarget) return;
     try {
-      const updated = await apiFetch<AgreementRecord>(`/agreements/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: AgreementStatus.SIGNED }),
-      });
-      setSelected(updated);
-      await loadData();
+      setBusyAction(true);
+      await apiFetch(`/agreements/${deleteTarget._id}`, { method: 'DELETE' });
+      showToast(`Deleted ${deleteTarget.agreementCode}`, 'success');
+      if (selectedAgreement?._id === deleteTarget._id) {
+        setSelectedAgreement(null);
+      }
+      setDeleteTarget(null);
+      await loadAgreements();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update status');
+      showToast(
+        err instanceof Error ? err.message : 'Unable to delete agreement',
+        'error',
+      );
+    } finally {
+      setBusyAction(false);
     }
   }
 
-  async function handleUploadPdf(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selected || !pdfFile) return;
-    setUploading(true);
-    setError(null);
+  async function handleWorkflowAction(action: string) {
+    if (!selectedAgreement) return;
     try {
-      const form = new FormData();
-      form.append('file', pdfFile);
-      if (pdfNote.trim()) form.append('note', pdfNote.trim());
+      setBusyAction(true);
       const updated = await apiFetch<AgreementRecord>(
-        `/agreements/${selected._id}/upload-pdf`,
+        `/agreements/${selectedAgreement._id}/workflow`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            action,
+            note: workflowNote.trim() || undefined,
+          }),
+        },
+      );
+      setSelectedAgreement(updated);
+      setWorkflowNote('');
+      showToast(`Updated status to ${updated.status}`, 'success');
+      await loadAgreements();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Workflow transition failed',
+        'error',
+      );
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function handleUploadSignedScan(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedAgreement || !uploadFile) return;
+    try {
+      setBusyAction(true);
+      const form = new FormData();
+      form.append('file', uploadFile);
+      if (uploadNote.trim()) form.append('note', uploadNote.trim());
+      const res = await authorizedFetch(
+        `/agreements/${selectedAgreement._id}/upload-pdf`,
         { method: 'POST', body: form },
       );
-      setSelected(updated);
-      setPdfFile(null);
-      setPdfNote('');
-      await loadData();
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody?.message || 'Upload failed');
+      }
+      const updated = (await res.json()) as AgreementRecord;
+      setSelectedAgreement(updated);
+      setUploadFile(null);
+      setUploadNote('');
+      showToast('Uploaded signed PDF version', 'success');
+      await loadAgreements();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'PDF upload failed');
+      showToast(
+        err instanceof Error ? err.message : 'Unable to upload PDF scan',
+        'error',
+      );
     } finally {
-      setUploading(false);
+      setBusyAction(false);
     }
   }
 
-  const columns: ColumnDef<AgreementRecord>[] = [
-    {
-      key: 'code',
-      header: 'Agreement No.',
-      render: (r) => (
-        <button
-          type="button"
-          onClick={() => apiFetch<AgreementRecord>(`/agreements/${r._id}`).then(setSelected)}
-          className="font-bold text-lcw-blue hover:underline"
-        >
-          {r.agreementCode}
-        </button>
+  function handleExportCsv() {
+    if (rows.length === 0) {
+      showToast('No agreements to export', 'info');
+      return;
+    }
+    const headers = [
+      'Agreement Code',
+      'Type',
+      'Title',
+      'Customer',
+      'Status',
+      'Contract Value',
+      'Taxable',
+      'GST Total',
+      'Advance',
+      'Balance',
+      'Start Date',
+      'End Date',
+    ];
+    const escapeCsv = (v: unknown) =>
+      `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvLines = [
+      headers.join(','),
+      ...rows.map((r) =>
+        [
+          r.agreementCode,
+          r.agreementType,
+          r.title,
+          getAgreementCustomerLabel(r),
+          r.status,
+          r.contractValue ?? 0,
+          r.taxableAmount ?? 0,
+          r.totalTax ?? 0,
+          r.advanceAmount ?? 0,
+          r.balanceAmount ?? 0,
+          r.startDate ? new Date(r.startDate).toISOString().slice(0, 10) : '',
+          r.endDate ? new Date(r.endDate).toISOString().slice(0, 10) : '',
+        ]
+          .map(escapeCsv)
+          .join(','),
       ),
-    },
-    {
-      key: 'customer',
-      header: 'Customer / Project',
-      render: (r) => (
-        <div>
-          <p className="font-semibold text-lcw-navy">{r.customerId?.name || 'Customer'}</p>
-          <p className="text-xs text-slate-500">
-            {r.projectId ? `${r.projectId.projectCode} — ${r.projectId.title}` : r.agreementType.replace(/_/g, ' ')}
-          </p>
-        </div>
-      ),
-    },
-    {
-      key: 'title',
-      header: 'Title',
-      render: (r) => <span className="text-xs font-medium text-lcw-navy">{r.title}</span>,
-    },
-    {
-      key: 'value',
-      header: 'Contract Value',
-      render: (r) => (
-        <span className="font-bold text-lcw-navy">
-          Rs. {(r.contractValue || 0).toLocaleString('en-IN')}
-        </span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      render: (r) => <StatusBadge status={r.status} />,
-    },
-    {
-      key: 'actions',
-      header: 'Actions',
-      render: (r) => (
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => apiFetch<AgreementRecord>(`/agreements/${r._id}`).then(setSelected)}
-            className="text-xs font-bold text-lcw-blue hover:underline"
-          >
-            Inspect
-          </button>
-          <button
-            type="button"
-            onClick={() => setPreviewDoc(r)}
-            className="text-xs font-bold text-lcw-blue hover:underline"
-          >
-            Preview
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              downloadApiFile(`/agreements/${r._id}/pdf`, `${r.agreementCode}.pdf`).catch(
-                (err) => setError(err instanceof Error ? err.message : 'Download failed'),
-              )
-            }
-            className="text-xs font-bold text-lcw-navy hover:underline"
-          >
-            PDF
-          </button>
-        </div>
-      ),
-    },
-  ];
+    ].join('\n');
+
+    const blob = new Blob([csvLines], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lcw-agreements-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  const columns: ColumnDef<AgreementRecord>[] = useMemo(
+    () => [
+      {
+        key: 'agreementCode',
+        header: 'Agreement No.',
+        render: (r) => (
+          <div>
+            <button
+              type="button"
+              onClick={() => setSelectedAgreement(r)}
+              className="font-mono text-xs font-bold text-lcw-blue hover:underline"
+            >
+              {r.agreementCode}
+            </button>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1">
+              {r.isDraft && (
+                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                  DRAFT
+                </span>
+              )}
+              {r.isManual && (
+                <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
+                  MANUAL
+                </span>
+              )}
+            </div>
+          </div>
+        ),
+        sortValue: (r) => r.agreementCode,
+      },
+      {
+        key: 'title',
+        header: 'Title & Division',
+        render: (r) => (
+          <div className="max-w-[230px]">
+            <p className="truncate font-semibold text-lcw-navy">{r.title}</p>
+            <p className="text-[11px] font-medium text-slate-500">
+              {String(r.agreementType).replace(/_/g, ' ')}
+            </p>
+          </div>
+        ),
+        sortValue: (r) => r.title,
+      },
+      {
+        key: 'customer',
+        header: 'Customer / Site',
+        render: (r) => (
+          <div className="max-w-[210px]">
+            <p className="truncate font-medium text-slate-800">
+              {getAgreementCustomerLabel(r)}
+            </p>
+            {r.installationAddress && (
+              <p className="truncate text-[11px] text-slate-500">
+                {r.installationAddress}
+              </p>
+            )}
+          </div>
+        ),
+        sortValue: (r) => getAgreementCustomerLabel(r),
+      },
+      {
+        key: 'contractValue',
+        header: 'Contract Value',
+        render: (r) => (
+          <div>
+            <p className="font-bold text-lcw-navy">
+              {formatInrClient(r.contractValue)}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Adv: {formatInrClient(r.advanceAmount)}
+            </p>
+          </div>
+        ),
+        sortValue: (r) => r.contractValue || 0,
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        render: (r) => <StatusBadge status={r.status} />,
+        sortValue: (r) => r.status,
+      },
+      {
+        key: 'updatedAt',
+        header: 'Updated / Validity',
+        render: (r) => (
+          <div className="text-xs text-slate-600">
+            <p>
+              {r.updatedAt
+                ? new Date(r.updatedAt).toLocaleDateString('en-IN')
+                : '-'}
+            </p>
+            {r.endDate && (
+              <p className="text-[11px] text-slate-400">
+                Ends {new Date(r.endDate).toLocaleDateString('en-IN')}
+              </p>
+            )}
+          </div>
+        ),
+        sortValue: (r) => r.updatedAt || '',
+      },
+      {
+        key: 'actions',
+        header: 'Actions',
+        render: (r) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPdfPreviewTarget(r)}
+              className="rounded-md bg-lcw-navy px-2.5 py-1 text-[11px] font-bold text-white hover:bg-lcw-navy/90"
+            >
+              Preview
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadPdf(r)}
+              className="rounded-md border border-lcw-blue/40 bg-lcw-light px-2.5 py-1 text-[11px] font-bold text-lcw-blue hover:bg-sky-100"
+            >
+              PDF
+            </button>
+            {canWrite && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => router.push(`/agreements/editor?id=${r._id}`)}
+                  className="rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-lcw-navy hover:bg-slate-100"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => handleDuplicate(r)}
+                  className="rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(r)}
+                  className="rounded-md border border-rose-200 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50"
+                >
+                  Delete
+                </button>
+              </>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [canWrite, busyAction, router],
+  );
 
   return (
     <CrmShell
-      title="Agreements & Contracts"
-      subtitle="Create agreements manually or from templates, upload signed PDFs, track versions, and lock contract values"
-      actions={
-        hasPermission('projects.write') && (
+      title="Agreement Management"
+      subtitle="CCTV, Lift & Elevator, Electrical & Manual Engineering Agreements — A4 Print-Ready PDF Engine"
+    >
+      {/* Top Action Strip */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div>
+          <h2 className="text-sm font-bold text-lcw-navy">
+            Agreement Templates & Builder
+          </h2>
+          <p className="text-xs text-slate-500">
+            Create structured agreements linked to CRM customers or generate standalone manual agreements.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {canWrite && (
+            <>
+              <Link
+                href="/agreements/editor"
+                className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95"
+              >
+                + Create Agreement
+              </Link>
+              <Link
+                href="/agreements/editor?mode=manual"
+                className="rounded-lg border border-lcw-navy bg-lcw-navy px-4 py-2 text-xs font-bold text-white hover:bg-lcw-navy/90"
+              >
+                + Manual Agreement
+              </Link>
+            </>
+          )}
+          {canManageTemplates && (
+            <Link
+              href="/agreements/templates"
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-lcw-navy hover:bg-slate-50"
+            >
+              Agreement Templates
+            </Link>
+          )}
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
-            className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white hover:bg-lcw-navy"
+            onClick={handleExportCsv}
+            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            + New Agreement
+            Export CSV
           </button>
-        )
-      }
-    >
-      {error && (
-        <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">
-          {error}
         </div>
-      )}
+      </div>
 
-      <div className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-lcw-white p-4 sm:grid-cols-3">
+      {/* 6 KPI Summary Cards */}
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
+        <StatCard
+          label="Total Agreements"
+          value={stats.total}
+          hint="Non-archived"
+          icon="agreements"
+          accent="navy"
+        />
+        <StatCard
+          label="Drafts"
+          value={stats.draft}
+          hint="In preparation"
+          icon="documents"
+          accent="orange"
+        />
+        <StatCard
+          label="Sent / Approval"
+          value={stats.sentForApproval}
+          hint="Review & signing"
+          icon="notifications"
+          accent="blue"
+        />
+        <StatCard
+          label="Active / Signed"
+          value={stats.active}
+          hint="In execution"
+          icon="projects"
+          accent="emerald"
+        />
+        <StatCard
+          label="Expiring (30d)"
+          value={stats.expiring}
+          hint="Upcoming renewals"
+          icon="amc"
+          accent="orange"
+        />
+        <StatCard
+          label="Completed"
+          value={stats.completed}
+          hint="Handed over"
+          icon="reports"
+          accent="blue"
+        />
+      </div>
+
+      {/* Filter Bar */}
+      <div className="mb-5 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-6">
         <input
+          type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search agreement code or title..."
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-lcw-navy"
+          placeholder="Search agreement no., title, customer..."
+          className="rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-lcw-blue md:col-span-2"
         />
+        <select
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-lcw-blue"
+        >
+          <option value="">All Service Types</option>
+          <option value={AgreementType.CCTV_INSTALLATION}>
+            CCTV & Security Installation
+          </option>
+          <option value={AgreementType.ELEVATOR_INSTALLATION}>
+            Lift & Elevator Installation
+          </option>
+          <option value={AgreementType.ELECTRICAL_WORK}>
+            Electrical Services Installation
+          </option>
+          <option value={AgreementType.AMC}>AMC / Maintenance</option>
+          <option value={AgreementType.MANUAL}>Manual Custom Agreement</option>
+          <option value={AgreementType.PROJECT}>Turnkey Project</option>
+        </select>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-lcw-navy"
+          className="rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-lcw-blue"
         >
-          <option value="">All Statuses</option>
+          <option value="">All Active Statuses</option>
           {Object.values(AgreementStatus).map((st) => (
             <option key={st} value={st}>
-              {st}
+              {st.replace(/_/g, ' ')}
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          onClick={loadData}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-lcw-navy hover:border-lcw-blue"
-        >
-          Refresh
-        </button>
+        <input
+          type="date"
+          value={dateFrom}
+          onChange={(e) => setDateFrom(e.target.value)}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-lcw-blue"
+        />
+        <div className="flex items-center gap-2">
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-lcw-blue"
+          />
+          {(search || typeFilter || statusFilter || dateFrom || dateTo) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setTypeFilter('');
+                setStatusFilter('');
+                setDateFrom('');
+                setDateTo('');
+              }}
+              className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Reset
+            </button>
+          )}
+        </div>
       </div>
 
+      {/* Agreements Table */}
       <DataTable
-        columns={columns}
         rows={rows}
+        columns={columns}
         rowKey={(r) => r._id}
-        emptyMessage="No agreements created yet."
+        loading={loading}
+        error={error}
+        emptyMessage="No agreements matched the current filters. Create a new template-driven or manual agreement to get started."
       />
 
-      <Modal open={createOpen} title="Create Agreement" onClose={() => setCreateOpen(false)}>
-        <form onSubmit={handleCreate} className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="text-xs font-bold text-lcw-navy">Agreement Template / Type</label>
-              <select
-                value={agreementType}
-                onChange={(e) => applyTemplate(e.target.value as AgreementType)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                {Object.values(AgreementType).map((t) => (
-                  <option key={t} value={t}>
-                    {t.replace(/_/g, ' ')}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-bold text-lcw-navy">Contract Value (INR)</label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={contractValue}
-                onChange={(e) => setContractValue(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="text-xs font-bold text-lcw-navy">Customer *</label>
-              <select
-                required
-                value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="">Select customer...</option>
-                {customers.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {c.customerCode} — {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-bold text-lcw-navy">Linked Project (Optional)</label>
-              <select
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="">None (Customer-level)</option>
-                {projects.map((p) => (
-                  <option key={p._id} value={p._id}>
-                    {p.projectCode} — {p.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-lcw-navy">Agreement Title *</label>
-            <input
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="text-xs font-bold text-lcw-navy">Start Date</label>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-bold text-lcw-navy">End Date</label>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <input
-            value={paymentTerms}
-            onChange={(e) => setPaymentTerms(e.target.value)}
-            placeholder="Payment Terms"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            value={advanceTerms}
-            onChange={(e) => setAdvanceTerms(e.target.value)}
-            placeholder="Advance Payment Terms"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            value={milestoneTerms}
-            onChange={(e) => setMilestoneTerms(e.target.value)}
-            placeholder="Milestone Payment Terms"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <textarea
-            rows={2}
-            value={warrantyConditions}
-            onChange={(e) => setWarrantyConditions(e.target.value)}
-            placeholder="Warranty & AMC Conditions"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <input
-              value={customerSignatureName}
-              onChange={(e) => setCustomerSignatureName(e.target.value)}
-              placeholder="Customer Signatory Name"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              value={companySignatoryName}
-              onChange={(e) => setCompanySignatoryName(e.target.value)}
-              placeholder="Company Authorized Signatory"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <label className="flex items-center gap-2 text-xs font-semibold text-lcw-navy">
-            <input
-              type="checkbox"
-              checked={issueImmediately}
-              onChange={(e) => setIssueImmediately(e.target.checked)}
-            />
-            Issue formal monthly agreement number (`LCW-AGR-...`) immediately (unchecked saves as Draft)
-          </label>
-
-          <button
-            type="submit"
-            className="w-full rounded-lg bg-lcw-navy py-2.5 text-sm font-bold text-lcw-white hover:bg-lcw-blue"
-          >
-            Save Agreement
-          </button>
-        </form>
-      </Modal>
-
+      {/* Inspect & Workflow Modal */}
       <Modal
-        open={Boolean(selected)}
-        title={selected ? `Agreement ${selected.agreementCode}` : ''}
-        onClose={() => setSelected(null)}
+        open={Boolean(selectedAgreement)}
+        title={
+          selectedAgreement
+            ? `${selectedAgreement.agreementCode} — ${selectedAgreement.title}`
+            : 'Agreement Details'
+        }
+        onClose={() => setSelectedAgreement(null)}
       >
-        {selected && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-lcw-bg p-3">
+        {selectedAgreement && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
               <div>
-                <p className="text-sm font-bold text-lcw-navy">{selected.title}</p>
-                <p className="text-xs text-slate-600">
-                  {selected.customerId?.name} • Contract: Rs.{' '}
-                  {(selected.contractValue || 0).toLocaleString('en-IN')}
+                <p className="text-[11px] font-semibold uppercase text-slate-500">
+                  Customer
+                </p>
+                <p className="font-bold text-lcw-navy">
+                  {getAgreementCustomerLabel(selectedAgreement)}
                 </p>
               </div>
-              <StatusBadge status={selected.status} />
-            </div>
-
-            <div className="space-y-1 text-xs text-slate-700">
-              {selected.paymentTerms && <p><b>Payment Terms:</b> {selected.paymentTerms}</p>}
-              {selected.advanceTerms && <p><b>Advance Terms:</b> {selected.advanceTerms}</p>}
-              {selected.milestoneTerms && <p><b>Milestone Terms:</b> {selected.milestoneTerms}</p>}
-              {selected.warrantyConditions && (
-                <p><b>Warranty:</b> {selected.warrantyConditions}</p>
-              )}
-              {selected.amcConditions && <p><b>AMC:</b> {selected.amcConditions}</p>}
-              {selected.customerSignatureName && (
-                <p><b>Customer Signatory:</b> {selected.customerSignatureName}</p>
-              )}
-              {selected.companySignatoryName && (
-                <p><b>LCW Signatory:</b> {selected.companySignatoryName}</p>
-              )}
+              <div>
+                <p className="text-[11px] font-semibold uppercase text-slate-500">
+                  Current Status
+                </p>
+                <div className="mt-1">
+                  <StatusBadge status={selectedAgreement.status} />
+                </div>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase text-slate-500">
+                  Contract Total (Incl. Tax)
+                </p>
+                <p className="font-bold text-lcw-navy">
+                  {formatInrClient(selectedAgreement.contractValue)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase text-slate-500">
+                  Signature Mode
+                </p>
+                <p className="font-semibold text-slate-700">
+                  {selectedAgreement.customerSignatureMode || 'MANUAL_PRINT'}
+                </p>
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {selected.isDraft && hasPermission('projects.write') && (
-                <button
-                  type="button"
-                  onClick={() => handleIssue(selected._id)}
-                  className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-white"
-                >
-                  Issue Agreement No.
-                </button>
-              )}
-              {!selected.isDraft &&
-                selected.status === AgreementStatus.ACTIVE &&
-                hasPermission('projects.write') && (
-                  <button
-                    type="button"
-                    onClick={() => handleMarkSigned(selected._id)}
-                    className="rounded-lg bg-lcw-navy px-3 py-1.5 text-xs font-bold text-lcw-white"
-                  >
-                    Mark Signed
-                  </button>
-                )}
               <button
                 type="button"
-                onClick={() =>
-                  downloadApiFile(
-                    `/agreements/${selected._id}/pdf`,
-                    `${selected.agreementCode}.pdf`,
-                  )
-                }
-                className="rounded-lg border border-lcw-navy px-3 py-1.5 text-xs font-bold text-lcw-navy"
+                onClick={() => setPdfPreviewTarget(selectedAgreement)}
+                className="rounded-lg bg-lcw-navy px-3 py-1.5 font-bold text-white"
               >
-                Download / Print PDF
+                Preview A4 PDF
               </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadPdf(selectedAgreement)}
+                className="rounded-lg bg-lcw-blue px-3 py-1.5 font-bold text-white"
+              >
+                Download PDF
+              </button>
+              {canWrite && (
+                <Link
+                  href={`/agreements/editor?id=${selectedAgreement._id}`}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 font-bold text-lcw-navy"
+                >
+                  Open Full 10-Step Editor
+                </Link>
+              )}
             </div>
 
-            {hasPermission('projects.write') && (
+            {canWrite && (
+              <div className="rounded-lg border border-slate-200 p-3">
+                <h4 className="font-bold text-lcw-navy">Status Workflow</h4>
+                <input
+                  type="text"
+                  value={workflowNote}
+                  onChange={(e) => setWorkflowNote(e.target.value)}
+                  placeholder="Optional workflow / approval remark..."
+                  className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs outline-none focus:border-lcw-blue"
+                />
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {WORKFLOW_BUTTONS.map((btn) => {
+                    if (btn.requiresApprovalRole && !canApprove) return null;
+                    return (
+                      <button
+                        key={btn.action}
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => handleWorkflowAction(btn.action)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${btn.tone}`}
+                      >
+                        {btn.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {canWrite && (
               <form
-                onSubmit={handleUploadPdf}
-                className="space-y-2 rounded-lg border border-slate-200 p-3"
+                onSubmit={handleUploadSignedScan}
+                className="rounded-lg border border-slate-200 p-3"
               >
-                <p className="text-xs font-bold text-lcw-navy">
-                  Upload Signed / Supporting PDF Version
-                </p>
-                <input
-                  type="file"
-                  accept="application/pdf"
-                  onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
-                  className="w-full text-xs"
-                />
-                <input
-                  value={pdfNote}
-                  onChange={(e) => setPdfNote(e.target.value)}
-                  placeholder="Version note (e.g. Customer countersigned copy)"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                />
+                <h4 className="font-bold text-lcw-navy">
+                  Upload Scanned Signed PDF Version
+                </h4>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    onChange={(e) =>
+                      setUploadFile(e.target.files?.[0] || null)
+                    }
+                    className="text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={uploadNote}
+                    onChange={(e) => setUploadNote(e.target.value)}
+                    placeholder="Version note..."
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
                 <button
                   type="submit"
-                  disabled={!pdfFile || uploading}
-                  className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-white disabled:opacity-50"
+                  disabled={!uploadFile || busyAction}
+                  className="mt-2 rounded-lg bg-lcw-navy px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
                 >
-                  {uploading ? 'Uploading...' : 'Upload PDF Version'}
+                  Upload Signed PDF
                 </button>
               </form>
             )}
 
-            {selected.versions && selected.versions.length > 0 && (
-              <div className="space-y-1">
-                <p className="text-xs font-bold text-lcw-navy">Uploaded PDF Versions</p>
-                {selected.versions.map((v) => (
-                  <div
-                    key={v.version}
-                    className="flex items-center justify-between rounded border border-slate-200 px-3 py-1.5 text-xs"
-                  >
-                    <span>
-                      v{v.version} — {v.fileName} {v.note ? `(${v.note})` : ''}
-                    </span>
-                    <span className="text-slate-500">
-                      {new Date(v.uploadedAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {selectedAgreement.activityLogs &&
+              selectedAgreement.activityLogs.length > 0 && (
+                <div>
+                  <h4 className="mb-1.5 font-bold text-lcw-navy">
+                    Activity Timeline
+                  </h4>
+                  <ul className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                    {selectedAgreement.activityLogs
+                      .slice()
+                      .reverse()
+                      .map((log, i) => (
+                        <li key={i} className="flex justify-between gap-2 text-[11px]">
+                          <span className="text-slate-700">{log.summary}</span>
+                          <span className="shrink-0 text-slate-400">
+                            {log.actorName} •{' '}
+                            {new Date(log.at).toLocaleDateString('en-IN')}
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
           </div>
         )}
       </Modal>
 
+      {/* Delete Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        title="Confirm Agreement Deletion"
+        onClose={() => setDeleteTarget(null)}
+      >
+        {deleteTarget && (
+          <div className="space-y-4 text-sm">
+            <p className="text-slate-700">
+              Are you sure you want to permanently delete{' '}
+              <span className="font-bold text-lcw-navy">
+                {deleteTarget.agreementCode}
+              </span>{' '}
+              ({deleteTarget.title})? This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={confirmDelete}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700"
+              >
+                {busyAction ? 'Deleting...' : 'Delete Permanently'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* PDF Preview Modal */}
       <PdfPreviewModal
-        open={Boolean(previewDoc)}
-        title={previewDoc ? `Agreement Preview — ${previewDoc.agreementCode}` : ''}
-        fileName={`${previewDoc?.agreementCode || 'agreement'}.pdf`}
-        pdfPath={previewDoc ? `/agreements/${previewDoc._id}/pdf` : undefined}
-        onClose={() => setPreviewDoc(null)}
+        open={Boolean(pdfPreviewTarget)}
+        title={
+          pdfPreviewTarget
+            ? `${pdfPreviewTarget.agreementCode} — ${pdfPreviewTarget.title}`
+            : 'Agreement PDF'
+        }
+        fileName={
+          pdfPreviewTarget ? `${pdfPreviewTarget.agreementCode}.pdf` : 'agreement.pdf'
+        }
+        pdfPath={
+          pdfPreviewTarget
+            ? `/agreements/${pdfPreviewTarget._id}/pdf?inline=true`
+            : undefined
+        }
+        onClose={() => setPdfPreviewTarget(null)}
       />
     </CrmShell>
   );

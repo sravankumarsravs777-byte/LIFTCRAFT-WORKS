@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { EmptyState } from './ui/EmptyState';
+import { LoadingSkeleton } from './ui/LoadingSkeleton';
 
 export interface ColumnDef<T> {
   key: string;
@@ -12,10 +13,12 @@ export interface ColumnDef<T> {
 
 interface DataTableProps<T> {
   columns: ColumnDef<T>[];
-  rows: T[];
+  rows?: T[] | null;
   rowKey: (row: T) => string;
   emptyMessage?: string;
   pageSize?: number;
+  loading?: boolean;
+  error?: string | null;
 }
 
 export function DataTable<T>({
@@ -24,17 +27,24 @@ export function DataTable<T>({
   rowKey,
   emptyMessage = 'No records found.',
   pageSize = 25,
+  loading = false,
+  error = null,
 }: DataTableProps<T>) {
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
 
-  const sortedRows = useMemo(() => {
-    if (!sortKey) return rows;
+  const safeRows = useMemo<T[]>(
+    () => (Array.isArray(rows) ? rows : []),
+    [rows],
+  );
+
+  const sortedRows = useMemo<T[]>(() => {
+    if (!sortKey) return safeRows;
     const col = columns.find((c) => c.key === sortKey);
-    if (!col?.sortValue) return rows;
+    if (!col?.sortValue) return safeRows;
     const getter = col.sortValue;
-    return [...rows].sort((a, b) => {
+    return [...safeRows].sort((a, b) => {
       const av = getter(a);
       const bv = getter(b);
       if (typeof av === 'number' && typeof bv === 'number') {
@@ -44,7 +54,7 @@ export function DataTable<T>({
         ? String(av).localeCompare(String(bv))
         : String(bv).localeCompare(String(av));
     });
-  }, [rows, columns, sortKey, sortDir]);
+  }, [safeRows, columns, sortKey, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -54,7 +64,19 @@ export function DataTable<T>({
     return sortedRows.slice(start, start + pageSize);
   }, [sortedRows, pageSize, safePage]);
 
-  if (rows.length === 0) {
+  if (loading && safeRows.length === 0) {
+    return <LoadingSkeleton variant="table" count={5} />;
+  }
+
+  if (error && safeRows.length === 0) {
+    return (
+      <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+        {error}
+      </div>
+    );
+  }
+
+  if (safeRows.length === 0) {
     return <EmptyState description={emptyMessage} />;
   }
 

@@ -3,9 +3,13 @@
 import React, { useState } from 'react';
 
 interface FaqItem {
-  category: string;
+  category?: string;
   question: string;
   answer: string;
+}
+
+interface FaqAccordionProps {
+  items?: FaqItem[];
 }
 
 const FAQ_ITEMS: FaqItem[] = [
@@ -53,12 +57,12 @@ const FAQ_ITEMS: FaqItem[] = [
   },
 ];
 
-export function FaqAccordion() {
+export function FaqAccordion({ items = FAQ_ITEMS }: FaqAccordionProps) {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
     <div className="space-y-3">
-      {FAQ_ITEMS.map((item, idx) => {
+      {items.map((item, idx) => {
         const isOpen = openIndex === idx;
         return (
           <div
@@ -74,9 +78,11 @@ export function FaqAccordion() {
               className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left sm:px-6"
             >
               <div>
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-lcw-blue">
-                  {item.category}
-                </span>
+                {item.category && (
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-lcw-blue">
+                    {item.category}
+                  </span>
+                )}
                 <span className="mt-0.5 block text-sm font-bold text-lcw-navy sm:text-base">
                   {item.question}
                 </span>

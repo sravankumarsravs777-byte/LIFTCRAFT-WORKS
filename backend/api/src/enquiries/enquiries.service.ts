@@ -47,6 +47,7 @@ export class EnquiriesService {
       location: string;
       projectDescription: string;
       attachmentKeys?: string[];
+      sourcePage?: string;
       websiteHoneypot?: string;
     },
     ipAddress?: string,
@@ -72,6 +73,15 @@ export class EnquiriesService {
       ? crypto.createHash('sha256').update(ipAddress).digest('hex')
       : undefined;
 
+    const existingDuplicate = await this.enquiryModel
+      .findOne({
+        mobile,
+        leadStatus: { $nin: [LeadStatus.LOST, LeadStatus.CONVERTED, LeadStatus.WON] },
+      })
+      .sort({ createdAt: -1 })
+      .select('_id enquiryCode')
+      .lean();
+
     const enquiry = await this.enquiryModel.create({
       enquiryCode,
       source: EnquirySource.WEBSITE,
@@ -82,6 +92,8 @@ export class EnquiriesService {
       location: dto.location.trim(),
       projectDescription: dto.projectDescription.trim(),
       attachmentKeys: (dto.attachmentKeys || []).slice(0, 5),
+      sourcePage: dto.sourcePage?.trim() || undefined,
+      duplicateOfEnquiryId: existingDuplicate?._id,
       leadStatus: LeadStatus.NEW,
       ipHash,
     });

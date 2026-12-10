@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import React from 'react';
 import { LCW_BRAND } from '@lcw/shared';
+import { SERVICE_PAGES } from '../../lib/services-data';
 
 const SOLUTION_GROUPS = [
   {
@@ -131,6 +132,42 @@ export default function ProductsPage() {
             </div>
           </div>
         ))}
+
+        <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-sm sm:p-8">
+          <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
+            Complete Service Directory
+          </p>
+          <h2 className="mt-1 text-2xl font-extrabold text-lcw-navy">
+            All Dedicated Engineering Service Pages
+          </h2>
+          <div className="mt-6 grid gap-6 md:grid-cols-3">
+            {[
+              { group: 'lifts' as const, heading: 'Lifts & Elevators' },
+              { group: 'cctv' as const, heading: 'CCTV & Security Systems' },
+              { group: 'electrical' as const, heading: 'Electrical Services' },
+            ].map((col) => (
+              <div key={col.group}>
+                <h3 className="border-b border-slate-100 pb-2 text-sm font-bold text-lcw-navy">
+                  {col.heading}
+                </h3>
+                <ul className="mt-3 space-y-2 text-xs font-semibold">
+                  {SERVICE_PAGES.filter((s) => s.divisionGroup === col.group).map(
+                    (svc) => (
+                      <li key={svc.slug}>
+                        <Link
+                          href={`/services/${svc.slug}`}
+                          className="text-slate-600 transition-colors hover:text-lcw-blue"
+                        >
+                          {svc.title} &rarr;
+                        </Link>
+                      </li>
+                    ),
+                  )}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
 
         <div className="rounded-2xl bg-lcw-navy p-8 text-lcw-white sm:flex sm:items-center sm:justify-between">
           <div>

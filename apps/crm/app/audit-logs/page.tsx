@@ -4,7 +4,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
+import { useAuth } from '../../hooks/useAuth';
 import { apiFetch } from '../../modules/api-client';
+import { downloadCsv } from '../../modules/csv-export';
 
 interface AuditLogRecord {
   _id: string;
@@ -18,12 +20,16 @@ interface AuditLogRecord {
 }
 
 export default function AuditLogsPage() {
+  const { user, loading, hasPermission } = useAuth();
+  const canRead = hasPermission('audit.read');
   const [rows, setRows] = useState<AuditLogRecord[]>([]);
   const [actionFilter, setActionFilter] = useState('');
   const [entityFilter, setEntityFilter] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const loadLogs = useCallback(async () => {
+    if (loading || !user || !canRead) return;
+    setError(null);
     try {
       const qs = new URLSearchParams({ limit: '50' });
       if (actionFilter.trim()) qs.set('action', actionFilter.trim());
@@ -35,7 +41,7 @@ export default function AuditLogsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load audit logs');
     }
-  }, [actionFilter, entityFilter]);
+  }, [actionFilter, entityFilter, canRead, loading, user]);
 
   useEffect(() => {
     loadLogs();
@@ -92,6 +98,30 @@ export default function AuditLogsPage() {
     <CrmShell
       title="Audit Logs"
       subtitle="Immutable compliance trail of user actions, KYC document views, approvals, reassignments, and data changes"
+      actions={
+        rows.length > 0 && (
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv(
+                `lcw-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['Timestamp', 'Action', 'Actor', 'Role', 'Entity', 'Entity ID'],
+                rows.map((r) => [
+                  new Date(r.createdAt).toISOString(),
+                  r.action,
+                  r.actorUserId?.fullName || 'System',
+                  r.actorRole || '',
+                  r.entityType,
+                  r.entityId,
+                ]),
+              )
+            }
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-lcw-navy shadow-sm hover:border-lcw-blue hover:text-lcw-blue"
+          >
+            Export CSV
+          </button>
+        )
+      }
     >
       {error && (
         <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">

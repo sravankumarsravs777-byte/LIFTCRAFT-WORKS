@@ -138,6 +138,26 @@ export class UploadsService {
     ) {
       return 'image/webp';
     }
+    // AVIF: ....ftypavif
+    if (
+      buf.subarray(4, 8).toString('ascii') === 'ftyp' &&
+      buf.subarray(8, 12).toString('ascii') === 'avif'
+    ) {
+      return 'image/avif';
+    }
+    // MP4: ....ftyp
+    if (buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+      return 'video/mp4';
+    }
+    // WebM: 1A 45 DF A3 (EBML header)
+    if (
+      buf[0] === 0x1a &&
+      buf[1] === 0x45 &&
+      buf[2] === 0xdf &&
+      buf[3] === 0xa3
+    ) {
+      return 'video/webm';
+    }
     // PDF: %PDF
     if (buf.subarray(0, 4).toString('ascii') === '%PDF') {
       return 'application/pdf';
@@ -162,7 +182,9 @@ export class UploadsService {
     const maxBytes =
       detectedMime === 'application/pdf'
         ? UPLOAD_LIMITS.MAX_PDF_BYTES
-        : UPLOAD_LIMITS.MAX_IMAGE_BYTES;
+        : detectedMime.startsWith('video/')
+          ? UPLOAD_LIMITS.MAX_VIDEO_BYTES
+          : UPLOAD_LIMITS.MAX_IMAGE_BYTES;
     if (file.buffer.length > maxBytes) {
       throw new BadRequestException(
         `File exceeds maximum allowed size (${Math.round(maxBytes / (1024 * 1024))} MB)`,
@@ -216,6 +238,9 @@ export class UploadsService {
       'image/jpeg': '.jpg',
       'image/png': '.png',
       'image/webp': '.webp',
+      'image/avif': '.avif',
+      'video/mp4': '.mp4',
+      'video/webm': '.webm',
       'application/pdf': '.pdf',
     };
     const ext = extMap[mimeType] || '.bin';
