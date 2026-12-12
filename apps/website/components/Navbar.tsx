@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { SERVICE_PAGES } from '../lib/services-data';
 import { BrandLogo } from './BrandLogo';
+import { useMobileNav } from './MobileNavContext';
 
 const LIFT_NAV = SERVICE_PAGES.filter((s) => s.divisionGroup === 'lifts');
 const CCTV_NAV = SERVICE_PAGES.filter(
@@ -14,17 +16,63 @@ const ELECTRICAL_NAV = SERVICE_PAGES.filter(
   (s) => s.divisionGroup === 'electrical' && s.slug !== 'electrical-services',
 );
 
+const MOBILE_SERVICE_GROUPS = [
+  { key: 'lifts', label: 'Lifts & Elevators', items: LIFT_NAV },
+  { key: 'cctv', label: 'CCTV & Security', items: CCTV_NAV },
+  { key: 'electrical', label: 'Electrical Services', items: ELECTRICAL_NAV },
+] as const;
+
 export function Navbar() {
   const pathname = usePathname();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const { mobileMenuOpen: mobileOpen, setMobileMenuOpen: setMobileOpen } =
+    useMobileNav();
   const [servicesOpen, setServicesOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [mounted, setMounted] = useState(false);
   const megaRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const wasMobileOpenRef = useRef(false);
+
+  const closeMobileDrawer = useCallback(
+    (restoreFocus = false) => {
+      setMobileOpen(false);
+      setOpenGroups({});
+      if (restoreFocus) {
+        requestAnimationFrame(() => {
+          menuTriggerRef.current?.focus();
+        });
+      }
+    },
+    [setMobileOpen],
+  );
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (mobileOpen && !wasMobileOpenRef.current) {
+      requestAnimationFrame(() => {
+        closeButtonRef.current?.focus();
+      });
+    }
+    wasMobileOpenRef.current = mobileOpen;
+  }, [mobileOpen]);
+
+  useEffect(() => {
+    setMobileOpen(false);
+    setServicesOpen(false);
+    setOpenGroups({});
+  }, [pathname, setMobileOpen]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setServicesOpen(false);
-        setMobileOpen(false);
+        if (mobileOpen) {
+          closeMobileDrawer(true);
+        }
       }
     }
     function onOutside(e: MouseEvent) {
@@ -32,18 +80,30 @@ export function Navbar() {
         setServicesOpen(false);
       }
     }
+    const mq = window.matchMedia('(min-width: 1024px)');
+    function onMediaChange(e: MediaQueryListEvent) {
+      if (e.matches) {
+        setMobileOpen(false);
+        setOpenGroups({});
+      }
+    }
+
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('mousedown', onOutside);
+    mq.addEventListener('change', onMediaChange);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousedown', onOutside);
+      mq.removeEventListener('change', onMediaChange);
     };
-  }, []);
+  }, [mobileOpen, closeMobileDrawer, setMobileOpen]);
 
-  useEffect(() => {
-    setMobileOpen(false);
-    setServicesOpen(false);
-  }, [pathname]);
+  function toggleServiceGroup(key: string) {
+    setOpenGroups((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  }
 
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname.startsWith(href);
@@ -262,10 +322,11 @@ export function Navbar() {
 
         {/* Mobile Menu Toggle */}
         <button
+          ref={menuTriggerRef}
           type="button"
-          className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-200 bg-lcw-white px-3 py-2 text-sm font-semibold text-lcw-navy transition-colors hover:bg-lcw-bg lg:hidden"
-          onClick={() => setMobileOpen((prev) => !prev)}
-          aria-label="Toggle navigation menu"
+          className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-200 bg-lcw-white px-3.5 py-2 text-sm font-semibold text-lcw-navy transition-colors hover:bg-lcw-bg focus:outline-none focus:ring-2 focus:ring-lcw-blue lg:hidden"
+          onClick={() => (mobileOpen ? closeMobileDrawer(true) : setMobileOpen(true))}
+          aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
           aria-expanded={mobileOpen}
           aria-controls="lcw-mobile-navigation"
         >
@@ -273,151 +334,236 @@ export function Navbar() {
         </button>
       </div>
 
-      {/* Mobile Drawer */}
-      {mobileOpen && (
-        <div
-          id="lcw-mobile-navigation"
-          className="max-h-[82dvh] overflow-y-auto border-t border-slate-200 bg-lcw-white px-page-xs py-4 shadow-md mobile:px-page-mobile lg:hidden"
-        >
-          <div className="flex flex-col gap-1.5">
-            <Link
-              href="/"
-              onClick={() => setMobileOpen(false)}
-              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                isActive('/')
-                  ? 'bg-lcw-bg text-lcw-blue'
-                  : 'text-lcw-navy hover:bg-lcw-bg'
-              }`}
-            >
-              Home
-            </Link>
-            <Link
-              href="/about"
-              onClick={() => setMobileOpen(false)}
-              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                isActive('/about') || isActive('/about-us')
-                  ? 'bg-lcw-bg text-lcw-blue'
-                  : 'text-lcw-navy hover:bg-lcw-bg'
-              }`}
-            >
-              About Us
-            </Link>
+      {/* Full-Height Mobile Drawer (portaled to body to avoid backdrop-blur fixed containment) */}
+      {mounted &&
+        mobileOpen &&
+        createPortal(
+          <div
+            id="lcw-mobile-navigation"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile navigation menu"
+            className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col bg-lcw-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:hidden"
+          >
+            {/* Fixed Top Drawer Header */}
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-lcw-white px-4 py-3 sm:px-6">
+              <Link
+                href="/"
+                className="shrink-0 focus:outline-none focus:ring-2 focus:ring-lcw-blue"
+                onClick={() => closeMobileDrawer(false)}
+              >
+                <BrandLogo variant="light" />
+              </Link>
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={() => closeMobileDrawer(true)}
+                aria-label="Close navigation menu"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-200 bg-lcw-white px-3.5 py-2 text-sm font-semibold text-lcw-navy transition-colors hover:bg-lcw-bg focus:outline-none focus:ring-2 focus:ring-lcw-blue"
+              >
+                Close
+              </button>
+            </div>
 
-            <div className="my-1 space-y-3 border-y border-slate-100 py-3">
-              {[
-                { label: 'Lifts & Elevators', items: LIFT_NAV },
-                { label: 'CCTV & Security', items: CCTV_NAV },
-                { label: 'Electrical Services', items: ELECTRICAL_NAV },
-              ].map((group) => (
-                <div key={group.label}>
-                  <p className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-lcw-blue">
-                    {group.label}
+            {/* Scrollable Navigation Content */}
+            <nav
+              aria-label="Mobile Navigation"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
+            >
+              <div className="mx-auto flex max-w-2xl flex-col gap-1.5 pb-6">
+                <Link
+                  href="/"
+                  onClick={() => closeMobileDrawer(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 py-2.5 text-base font-semibold transition-colors ${
+                    isActive('/')
+                      ? 'bg-lcw-bg text-lcw-blue'
+                      : 'text-lcw-navy hover:bg-lcw-bg'
+                  }`}
+                >
+                  Home
+                </Link>
+                <Link
+                  href="/about"
+                  onClick={() => closeMobileDrawer(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 py-2.5 text-base font-semibold transition-colors ${
+                    isActive('/about') || isActive('/about-us')
+                      ? 'bg-lcw-bg text-lcw-blue'
+                      : 'text-lcw-navy hover:bg-lcw-bg'
+                  }`}
+                >
+                  About Us
+                </Link>
+
+                {/* Collapsible Services Accordion */}
+                <div className="my-2 space-y-2 rounded-xl border border-slate-200 bg-lcw-bg/60 p-2.5">
+                  <p className="px-2 pb-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Services
                   </p>
-                  <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
-                    {group.items.map((svc) => (
-                      <Link
-                        key={svc.slug}
-                        href={`/services/${svc.slug}`}
-                        onClick={() => setMobileOpen(false)}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                          pathname === `/services/${svc.slug}`
-                            ? 'bg-lcw-bg font-bold text-lcw-blue'
-                            : 'text-lcw-navy hover:bg-lcw-bg hover:text-lcw-blue'
-                        }`}
+                  {MOBILE_SERVICE_GROUPS.map((group) => {
+                    const isExpanded = Boolean(openGroups[group.key]);
+                    const buttonId = `mobile-service-trigger-${group.key}`;
+                    const panelId = `mobile-service-panel-${group.key}`;
+                    return (
+                      <div
+                        key={group.key}
+                        className="rounded-lg border border-slate-200/80 bg-lcw-white"
                       >
-                        {svc.title}
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
+                        <button
+                          id={buttonId}
+                          type="button"
+                          onClick={() => toggleServiceGroup(group.key)}
+                          aria-expanded={isExpanded}
+                          aria-controls={panelId}
+                          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-bold text-lcw-navy transition-colors hover:bg-lcw-bg focus:outline-none focus:ring-2 focus:ring-lcw-blue"
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="truncate">{group.label}</span>
+                            <span className="rounded-full bg-lcw-bg px-2 py-0.5 text-[11px] font-semibold text-lcw-blue">
+                              {group.items.length}
+                            </span>
+                          </span>
+                          <svg
+                            className={`h-4 w-4 shrink-0 text-lcw-blue transition-transform duration-200 ${
+                              isExpanded ? 'rotate-180' : ''
+                            }`}
+                            viewBox="0 0 20 20"
+                            fill="currentColor"
+                            aria-hidden="true"
+                          >
+                            <path
+                              fillRule="evenodd"
+                              d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                              clipRule="evenodd"
+                            />
+                          </svg>
+                        </button>
 
-            <Link
-              href="/products"
-              onClick={() => setMobileOpen(false)}
-              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                isActive('/products')
-                  ? 'bg-lcw-bg text-lcw-blue'
-                  : 'text-lcw-navy hover:bg-lcw-bg'
-              }`}
-            >
-              Products &amp; Solutions
-            </Link>
-            <Link
-              href="/projects"
-              onClick={() => setMobileOpen(false)}
-              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                isActive('/projects')
-                  ? 'bg-lcw-bg text-lcw-blue'
-                  : 'text-lcw-navy hover:bg-lcw-bg'
-              }`}
-            >
-              Projects
-            </Link>
-            <Link
-              href="/testimonials"
-              onClick={() => setMobileOpen(false)}
-              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                isActive('/testimonials')
-                  ? 'bg-lcw-bg text-lcw-blue'
-                  : 'text-lcw-navy hover:bg-lcw-bg'
-              }`}
-            >
-              Testimonials
-            </Link>
-            <Link
-              href="/amc-services"
-              onClick={() => setMobileOpen(false)}
-              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                isActive('/amc-services')
-                  ? 'bg-lcw-bg text-lcw-blue'
-                  : 'text-lcw-navy hover:bg-lcw-bg'
-              }`}
-            >
-              AMC Services
-            </Link>
-            <Link
-              href="/blog"
-              onClick={() => setMobileOpen(false)}
-              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                isActive('/blog')
-                  ? 'bg-lcw-bg text-lcw-blue'
-                  : 'text-lcw-navy hover:bg-lcw-bg'
-              }`}
-            >
-              Engineering Blog
-            </Link>
-            <Link
-              href="/contact"
-              onClick={() => setMobileOpen(false)}
-              className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                isActive('/contact')
-                  ? 'bg-lcw-bg text-lcw-blue'
-                  : 'text-lcw-navy hover:bg-lcw-bg'
-              }`}
-            >
-              Contact
-            </Link>
-            <div className="mt-3 grid grid-cols-1 gap-2.5 mobile:grid-cols-2">
-              <Link
-                href="/contact"
-                onClick={() => setMobileOpen(false)}
-                className="flex min-h-11 items-center justify-center rounded-full border border-slate-300 px-4 py-2.5 text-center text-sm font-semibold text-lcw-navy"
-              >
-                Contact Us
-              </Link>
-              <Link
-                href="/quote"
-                onClick={() => setMobileOpen(false)}
-                className="flex min-h-11 items-center justify-center rounded-full bg-lcw-blue px-4 py-2.5 text-center text-sm font-semibold text-lcw-white"
-              >
-                Get a Quote
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
+                        <div
+                          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                            isExpanded
+                              ? 'grid-rows-[1fr] opacity-100'
+                              : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                          }`}
+                        >
+                          <div
+                            id={panelId}
+                            role="region"
+                            aria-labelledby={buttonId}
+                            aria-hidden={!isExpanded}
+                            className="overflow-hidden"
+                          >
+                            <div className="grid grid-cols-1 gap-1 border-t border-slate-100 px-2 py-2 sm:grid-cols-2">
+                              {group.items.map((svc) => (
+                                <Link
+                                  key={svc.slug}
+                                  href={`/services/${svc.slug}`}
+                                  tabIndex={isExpanded ? 0 : -1}
+                                  onClick={() => closeMobileDrawer(false)}
+                                  className={`flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                                    pathname === `/services/${svc.slug}`
+                                      ? 'bg-lcw-bg font-bold text-lcw-blue'
+                                      : 'text-lcw-navy hover:bg-lcw-bg hover:text-lcw-blue'
+                                  }`}
+                                >
+                                  {svc.title}
+                                </Link>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <Link
+                  href="/products"
+                  onClick={() => closeMobileDrawer(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 py-2.5 text-base font-semibold transition-colors ${
+                    isActive('/products')
+                      ? 'bg-lcw-bg text-lcw-blue'
+                      : 'text-lcw-navy hover:bg-lcw-bg'
+                  }`}
+                >
+                  Products &amp; Solutions
+                </Link>
+                <Link
+                  href="/projects"
+                  onClick={() => closeMobileDrawer(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 py-2.5 text-base font-semibold transition-colors ${
+                    isActive('/projects')
+                      ? 'bg-lcw-bg text-lcw-blue'
+                      : 'text-lcw-navy hover:bg-lcw-bg'
+                  }`}
+                >
+                  Projects
+                </Link>
+                <Link
+                  href="/testimonials"
+                  onClick={() => closeMobileDrawer(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 py-2.5 text-base font-semibold transition-colors ${
+                    isActive('/testimonials')
+                      ? 'bg-lcw-bg text-lcw-blue'
+                      : 'text-lcw-navy hover:bg-lcw-bg'
+                  }`}
+                >
+                  Testimonials
+                </Link>
+                <Link
+                  href="/amc-services"
+                  onClick={() => closeMobileDrawer(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 py-2.5 text-base font-semibold transition-colors ${
+                    isActive('/amc-services')
+                      ? 'bg-lcw-bg text-lcw-blue'
+                      : 'text-lcw-navy hover:bg-lcw-bg'
+                  }`}
+                >
+                  AMC Services
+                </Link>
+                <Link
+                  href="/blog"
+                  onClick={() => closeMobileDrawer(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 py-2.5 text-base font-semibold transition-colors ${
+                    isActive('/blog')
+                      ? 'bg-lcw-bg text-lcw-blue'
+                      : 'text-lcw-navy hover:bg-lcw-bg'
+                  }`}
+                >
+                  Engineering Blog
+                </Link>
+                <Link
+                  href="/contact"
+                  onClick={() => closeMobileDrawer(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 py-2.5 text-base font-semibold transition-colors ${
+                    isActive('/contact')
+                      ? 'bg-lcw-bg text-lcw-blue'
+                      : 'text-lcw-navy hover:bg-lcw-bg'
+                  }`}
+                >
+                  Contact
+                </Link>
+
+                <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-slate-200 pt-4 mobile:grid-cols-2">
+                  <Link
+                    href="/contact"
+                    onClick={() => closeMobileDrawer(false)}
+                    className="flex min-h-11 items-center justify-center rounded-full border border-slate-300 bg-lcw-white px-4 py-2.5 text-center text-sm font-semibold text-lcw-navy transition-colors hover:bg-lcw-bg"
+                  >
+                    Contact Us
+                  </Link>
+                  <Link
+                    href="/quote"
+                    onClick={() => closeMobileDrawer(false)}
+                    className="flex min-h-11 items-center justify-center rounded-full bg-lcw-blue px-4 py-2.5 text-center text-sm font-semibold text-lcw-white shadow-sm transition-colors hover:bg-blue-700"
+                  >
+                    Get a Quote
+                  </Link>
+                </div>
+              </div>
+            </nav>
+          </div>,
+          document.body,
+        )}
     </header>
   );
 }

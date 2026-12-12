@@ -1,8 +1,17 @@
+'use client';
+
 import Link from 'next/link';
 import React from 'react';
 import { LCW_CONTACT } from '../lib/contact-config';
+import { useMobileNav } from './MobileNavContext';
 
 export function FloatingContactButtons() {
+  const { mobileMenuOpen } = useMobileNav();
+
+  if (mobileMenuOpen) {
+    return null;
+  }
+
   return (
     <>
       {/* Desktop / Tablet Floating WhatsApp & Call */}
@@ -50,12 +59,12 @@ export function FloatingContactButtons() {
 
       {/* Sticky Mobile Action Bar (<640px) */}
       <div
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-slate-200 bg-lcw-white/95 shadow-[0_-4px_16px_rgba(7,26,50,0.08)] backdrop-blur-md sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-slate-200 bg-lcw-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(7,26,50,0.08)] backdrop-blur-md sm:hidden"
         aria-label="Mobile Quick Enquiry Bar"
       >
         <a
           href={LCW_CONTACT.phoneHref}
-          className="flex items-center justify-center gap-1.5 py-3 text-xs font-bold text-lcw-navy hover:bg-lcw-bg"
+          className="flex min-h-11 items-center justify-center gap-1.5 py-3 text-xs font-bold text-lcw-navy hover:bg-lcw-bg"
         >
           <span>Call</span>
         </a>
@@ -63,13 +72,13 @@ export function FloatingContactButtons() {
           href={LCW_CONTACT.whatsappHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-center gap-1.5 border-x border-slate-200 bg-[#25D366]/10 py-3 text-xs font-bold text-emerald-800"
+          className="flex min-h-11 items-center justify-center gap-1.5 border-x border-slate-200 bg-[#25D366]/10 py-3 text-xs font-bold text-emerald-800"
         >
           <span>WhatsApp</span>
         </a>
         <Link
           href="/quote"
-          className="flex items-center justify-center bg-lcw-blue py-3 text-xs font-bold text-lcw-white"
+          className="flex min-h-11 items-center justify-center bg-lcw-blue py-3 text-xs font-bold text-lcw-white"
         >
           Get a Quote
         </Link>

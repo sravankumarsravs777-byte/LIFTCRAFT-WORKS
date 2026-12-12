@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import '../styles/globals.css';
 import { BackToTopButton } from '../components/BackToTopButton';
 import { FloatingContactButtons } from '../components/FloatingContactButtons';
@@ -8,8 +8,15 @@ import {
   getOrganizationSchema,
   JsonLd,
 } from '../components/JsonLd';
+import { MobileNavProvider } from '../components/MobileNavContext';
 import { Navbar } from '../components/Navbar';
 import { LCW_CONTACT } from '../lib/contact-config';
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(LCW_CONTACT.website),
@@ -42,11 +49,13 @@ export default function RootLayout({
       <body className="flex min-h-screen flex-col bg-lcw-bg font-sans text-lcw-navy antialiased">
         <JsonLd data={getOrganizationSchema()} />
         <JsonLd data={getLocalBusinessSchema()} />
-        <Navbar />
-        <main className="flex-1">{children}</main>
-        <Footer />
-        <FloatingContactButtons />
-        <BackToTopButton />
+        <MobileNavProvider>
+          <Navbar />
+          <main className="flex-1">{children}</main>
+          <Footer />
+          <FloatingContactButtons />
+          <BackToTopButton />
+        </MobileNavProvider>
       </body>
     </html>
   );

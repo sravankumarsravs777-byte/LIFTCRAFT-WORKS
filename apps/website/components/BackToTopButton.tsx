@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useMobileNav } from './MobileNavContext';
 
 export function BackToTopButton() {
   const [visible, setVisible] = useState(false);
+  const { mobileMenuOpen } = useMobileNav();
 
   useEffect(() => {
     function onScroll() {
@@ -13,7 +15,7 @@ export function BackToTopButton() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  if (!visible) return null;
+  if (!visible || mobileMenuOpen) return null;
 
   return (
     <button
