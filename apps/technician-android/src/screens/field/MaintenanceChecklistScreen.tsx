@@ -1,6 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { colors, LcwButton, LcwCard, LcwInput } from '../../components/LcwUi';
+import { StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  colors,
+  LcwButton,
+  LcwCard,
+  LcwInput,
+  LcwScreenContainer,
+} from '../../components/LcwUi';
 import { offlineDb } from '../../database/sqlite';
 import { generateOperationId, syncEngine } from '../../sync/sync-engine';
 
@@ -58,7 +64,7 @@ export function MaintenanceChecklistScreen({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll}>
+    <LcwScreenContainer>
       <LcwCard>
         <Text style={styles.title}>Maintenance Checklist</Text>
         {items.map((item: { itemId: string; label: string }) => (
@@ -90,7 +96,7 @@ export function MaintenanceChecklistScreen({
           variant="blue"
         />
       </LcwCard>
-    </ScrollView>
+    </LcwScreenContainer>
   );
 }
 

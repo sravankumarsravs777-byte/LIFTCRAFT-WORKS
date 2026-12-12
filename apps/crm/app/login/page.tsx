@@ -19,7 +19,7 @@ export default function LoginPage() {
   }, [user, loading, router]);
 
   return (
-    <main className="relative flex min-h-screen w-full items-center overflow-x-hidden bg-gradient-to-br from-[#F4F7FC] via-[#EEF5FF] to-[#DFECFE] text-[#172033]">
+    <main className="relative flex min-h-screen w-full items-center bg-gradient-to-br from-[#F4F7FC] via-[#EEF5FF] to-[#DFECFE] text-[#172033]">
       {/* Subtle architectural background accents matching LCW corporate palette */}
       <div
         className="pointer-events-none absolute -right-28 -top-28 h-[420px] w-[420px] rounded-full bg-[#2563EB]/10 blur-2xl"
@@ -63,9 +63,9 @@ export default function LoginPage() {
                 Manage Your Projects &amp; Services Effortlessly
               </h1>
 
-              {/* Minimal orange accent rule */}
+              {/* Minimal blue accent rule */}
               <div
-                className="mt-3.5 h-1 w-24 rounded-full bg-[#FF8A00]"
+                className="mt-3.5 h-1 w-24 rounded-full bg-[#2563EB]"
                 aria-hidden="true"
               />
 

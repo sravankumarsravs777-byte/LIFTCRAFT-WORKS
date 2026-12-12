@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ProgressStatus } from '@lcw/shared';
 import {
   colors,
   LcwButton,
   LcwCard,
   LcwInput,
+  LcwScreenContainer,
 } from '../../components/LcwUi';
 import { offlineDb } from '../../database/sqlite';
 import { captureSingleGpsFix } from '../../services/gps';
@@ -54,7 +55,7 @@ export function WorkProgressScreen({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll}>
+    <LcwScreenContainer>
       <LcwCard>
         <Text style={styles.title}>Update Work Progress</Text>
         <Text style={styles.sub}>
@@ -106,16 +107,15 @@ export function WorkProgressScreen({
           variant="blue"
         />
       </LcwCard>
-    </ScrollView>
+    </LcwScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, backgroundColor: colors.LIGHT_BACKGROUND, padding: 16 },
   title: { fontSize: 20, fontWeight: '800', color: colors.PRIMARY_NAVY },
   sub: { fontSize: 12, color: colors.TEXT_MUTED, marginVertical: 8 },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
-  option: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8 },
+  option: { paddingHorizontal: 12, paddingVertical: 10, minHeight: 44, justifyContent: 'center', borderRadius: 8 },
   optionLabel: { fontSize: 12, fontWeight: '700' },
   optionLabelActive: { color: colors.WHITE },
   optionLabelInactive: { color: colors.PRIMARY_NAVY },

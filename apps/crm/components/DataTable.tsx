@@ -19,6 +19,7 @@ interface DataTableProps<T> {
   pageSize?: number;
   loading?: boolean;
   error?: string | null;
+  mobileCardRender?: (row: T) => React.ReactNode;
 }
 
 export function DataTable<T>({
@@ -29,6 +30,7 @@ export function DataTable<T>({
   pageSize = 25,
   loading = false,
   error = null,
+  mobileCardRender,
 }: DataTableProps<T>) {
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -91,8 +93,43 @@ export function DataTable<T>({
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-lcw-white shadow-[0_1px_3px_rgba(7,26,50,0.04)]">
-      <div className="overflow-x-auto">
+    <div className="min-w-0">
+      <div className="space-y-3 md:hidden">
+        {pagedRows.map((row) => (
+          <article
+            key={rowKey(row)}
+            className="rounded-xl border border-slate-200 bg-lcw-white p-4 shadow-[0_1px_3px_rgba(7,26,50,0.04)]"
+          >
+            {mobileCardRender ? (
+              mobileCardRender(row)
+            ) : (
+              <dl className="space-y-3">
+                {columns.map((column) => (
+                  <div
+                    key={column.key}
+                    className="grid grid-cols-[minmax(6rem,0.4fr)_minmax(0,1fr)] gap-3 border-b border-slate-100 pb-3 last:border-0 last:pb-0"
+                  >
+                    <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      {column.header}
+                    </dt>
+                    <dd className="min-w-0 text-xs text-lcw-navy">
+                      {column.render(row)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </article>
+        ))}
+      </div>
+
+      <div className="hidden overflow-hidden rounded-xl border border-slate-200/90 bg-lcw-white shadow-[0_1px_3px_rgba(7,26,50,0.04)] md:block">
+        <div
+          className="max-w-full overflow-x-auto"
+          role="region"
+          aria-label="Data table"
+          tabIndex={0}
+        >
         <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
           <thead className="bg-lcw-bg">
             <tr>
@@ -138,10 +175,11 @@ export function DataTable<T>({
             ))}
           </tbody>
         </table>
+        </div>
       </div>
 
       {totalPages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-lcw-bg/50 px-4 py-2.5 text-xs text-slate-600">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-lcw-bg/50 px-3 py-2.5 text-xs text-slate-600 md:mt-0 md:rounded-t-none">
           <span>
             Showing {(safePage - 1) * pageSize + 1}–
             {Math.min(safePage * pageSize, sortedRows.length)} of{' '}
@@ -152,7 +190,7 @@ export function DataTable<T>({
               type="button"
               disabled={safePage <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="rounded-lg border border-slate-200 bg-lcw-white px-2.5 py-1 font-semibold text-lcw-navy hover:border-lcw-orange disabled:opacity-40"
+              className="min-h-11 rounded-lg border border-slate-200 bg-lcw-white px-3 py-2 font-semibold text-lcw-navy hover:border-lcw-blue disabled:opacity-40"
             >
               Prev
             </button>
@@ -163,7 +201,7 @@ export function DataTable<T>({
               type="button"
               disabled={safePage >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="rounded-lg border border-slate-200 bg-lcw-white px-2.5 py-1 font-semibold text-lcw-navy hover:border-lcw-orange disabled:opacity-40"
+              className="min-h-11 rounded-lg border border-slate-200 bg-lcw-white px-3 py-2 font-semibold text-lcw-navy hover:border-lcw-blue disabled:opacity-40"
             >
               Next
             </button>

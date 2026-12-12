@@ -1109,7 +1109,7 @@ export default function FinancePage() {
                 placeholder="Line item description"
                 className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
               />
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <input
                   type="number"
                   min="0.01"

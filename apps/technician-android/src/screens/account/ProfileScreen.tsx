@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import {
   colors,
   LcwBadge,
   LcwButton,
   LcwCard,
   LcwInput,
+  LcwScreenContainer,
 } from '../../components/LcwUi';
 import {
   getMobileApiBaseUrl,
@@ -30,7 +31,7 @@ export function ProfileScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll}>
+    <LcwScreenContainer>
       <LcwCard>
         <Text style={styles.code}>{session?.technicianCode}</Text>
         <Text style={styles.name}>
@@ -47,7 +48,7 @@ export function ProfileScreen() {
           value={apiUrl}
           onChangeText={setApiUrl}
           autoCapitalize="none"
-          placeholder="https://api.liftcraftworks.com/api/v1"
+          placeholder="https://api.liftcraftworks.in/api/v1"
         />
         {savedNotice && (
           <Text style={styles.saved}>API Base URL saved securely.</Text>
@@ -60,7 +61,7 @@ export function ProfileScreen() {
       </LcwCard>
 
       <LcwButton title="Sign Out" onPress={logout} variant="navy" />
-    </ScrollView>
+    </LcwScreenContainer>
   );
 }
 

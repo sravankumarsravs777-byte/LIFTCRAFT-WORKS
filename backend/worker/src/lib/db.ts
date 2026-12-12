@@ -7,6 +7,7 @@ export const COLLECTIONS = {
   ROLES: 'roles',
   PERMISSIONS: 'permissions',
   TECHNICIANS: 'technicians',
+  TECHNICIAN_REGISTRATION_REQUESTS: 'technicianRegistrationRequests',
   AUDIT_LOGS: 'auditLogs',
   NOTIFICATIONS: 'notifications',
   CUSTOMERS: 'customers',
@@ -15,24 +16,26 @@ export const COLLECTIONS = {
   PROJECTS: 'projects',
   SITES: 'sites',
   JOBS: 'jobs',
-  GPS_EVENTS: 'gpsEvents',
+  ASSIGNMENTS: 'assignments',
+  GPS_EVENTS: 'gpsCheckins',
   MATERIALS: 'materials',
   MATERIAL_REQUESTS: 'materialRequests',
   INVENTORY_TRANSACTIONS: 'inventoryTransactions',
   AMC_CONTRACTS: 'amcContracts',
   AGREEMENTS: 'agreements',
-  AGREEMENT_TEMPLATES: 'agreementTemplates',
-  DOCUMENTS: 'documents',
+  AGREEMENT_TEMPLATES: 'agreement_templates',
+  DOCUMENTS: 'documentRecords',
+  VERIFICATION_DOCUMENTS: 'verificationDocuments',
   ADVANCES: 'advances',
   INVOICES: 'invoices',
   PAYMENTS: 'payments',
   EXPENSES: 'expenses',
-  SETTINGS: 'settings',
-  EMPLOYEE_ATTENDANCE: 'employeeAttendance',
-  EMPLOYEE_LEAVES: 'employeeLeaves',
+  SETTINGS: 'paymentSettings',
+  EMPLOYEE_ATTENDANCE: 'attendanceRecords',
+  EMPLOYEE_LEAVES: 'leaveRequests',
   SYNC_OPERATIONS: 'syncOperations',
-  MOBILE_PROGRESS: 'mobileProgress',
-  MOBILE_REPORTS: 'mobileReports',
+  MOBILE_PROGRESS: 'siteProgress',
+  MOBILE_REPORTS: 'siteReports',
   MEDIA_ASSETS: 'media_assets',
   WEBSITE_PAGES: 'website_pages',
   PORTFOLIO_PROJECTS: 'portfolio_projects',
@@ -62,6 +65,10 @@ export class WorkerDb {
 
   checkRateLimit(bucketKey: string, limit: number, windowMs: number) {
     return this.pool.checkRateLimit(bucketKey, limit, windowMs);
+  }
+
+  ensureTechnicianOnboardingIndexes(): Promise<void> {
+    return this.pool.ensureTechnicianOnboardingIndexes();
   }
 
   async find<T = Record<string, unknown>>(

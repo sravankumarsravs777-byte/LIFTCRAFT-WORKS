@@ -62,14 +62,14 @@ export function BlogPreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-lcw-navy/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex flex-col bg-lcw-navy/80 p-2 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Article Preview"
     >
       {/* Top Preview Bar */}
-      <div className="mx-auto mb-3 flex w-full max-w-6xl items-center justify-between rounded-xl bg-white px-5 py-3 shadow">
-        <div className="flex items-center gap-3">
+      <div className="mx-auto mb-3 flex w-full max-w-6xl flex-col gap-2 rounded-xl bg-white px-3 py-3 shadow sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs font-bold uppercase tracking-wider text-lcw-navy">
             Live Website Preview
           </span>
@@ -111,7 +111,7 @@ export function BlogPreviewModal({
           }`}
         >
           <article>
-            <header className="bg-lcw-navy px-6 py-10 text-white sm:px-10">
+            <header className="bg-lcw-navy px-4 py-8 text-white sm:px-10 sm:py-10">
               <p className="text-[11px] font-semibold text-slate-300">
                 Home / Engineering Blog / {categoryLabel}
               </p>
@@ -131,7 +131,7 @@ export function BlogPreviewModal({
               </div>
             </header>
 
-            <div className="space-y-6 p-6 sm:p-10">
+            <div className="space-y-6 p-4 sm:p-10">
               <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 {resolvedCover && (
                   <figure className="mb-6">

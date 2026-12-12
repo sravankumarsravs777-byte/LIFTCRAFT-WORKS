@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { colors, LcwButton, LcwCard, LcwInput } from '../../components/LcwUi';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  colors,
+  LcwButton,
+  LcwCard,
+  LcwInput,
+  LcwScreenContainer,
+} from '../../components/LcwUi';
 import { offlineDb } from '../../database/sqlite';
 import { generateOperationId, syncEngine } from '../../sync/sync-engine';
 
@@ -47,7 +53,7 @@ export function SiteReportScreen({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll}>
+    <LcwScreenContainer>
       <LcwCard>
         <Text style={styles.title}>Submit Site Report</Text>
         <View style={styles.chips}>
@@ -117,15 +123,14 @@ export function SiteReportScreen({
           variant="blue"
         />
       </LcwCard>
-    </ScrollView>
+    </LcwScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, backgroundColor: colors.LIGHT_BACKGROUND, padding: 16 },
   title: { fontSize: 20, fontWeight: '800', color: colors.PRIMARY_NAVY, marginBottom: 12 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
-  chip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  chip: { paddingHorizontal: 12, paddingVertical: 10, minHeight: 44, justifyContent: 'center', borderRadius: 8 },
   chipLabel: { fontSize: 11, fontWeight: '700' },
   chipLabelActive: { color: colors.WHITE },
   chipLabelInactive: { color: colors.PRIMARY_NAVY },

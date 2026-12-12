@@ -120,7 +120,7 @@ export function TopNavHeader({
               type="button"
               onClick={onOpenMobileMenu}
               aria-label="Open navigation menu"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-lcw-navy transition-colors hover:border-lcw-orange hover:bg-lcw-bg lg:hidden"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-lcw-navy transition-colors hover:border-lcw-blue hover:bg-lcw-bg lg:hidden"
             >
               <CrmIcon name="menu" className="h-5 w-5" />
             </button>
@@ -132,7 +132,7 @@ export function TopNavHeader({
               onClick={onToggleCollapse}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-lcw-navy transition-colors hover:border-lcw-orange hover:bg-lcw-bg lg:inline-flex"
+              className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-lcw-navy transition-colors hover:border-lcw-blue hover:bg-lcw-bg lg:inline-flex"
             >
               <CrmIcon name="panelLeft" className="h-4 w-4" />
             </button>
@@ -156,7 +156,7 @@ export function TopNavHeader({
                 onClick={() => setQuickAddOpen((prev) => !prev)}
                 aria-expanded={quickAddOpen}
                 aria-haspopup="menu"
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-lcw-orange px-3 text-xs font-bold text-lcw-white shadow-sm transition-colors hover:bg-[#E67C00]"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-lcw-blue px-3 text-xs font-bold text-lcw-white shadow-sm transition-colors hover:bg-blue-700"
               >
                 <CrmIcon name="plus" className="h-4 w-4" />
                 <span className="hidden sm:inline">Quick Add</span>
@@ -178,9 +178,9 @@ export function TopNavHeader({
                         setQuickAddOpen(false);
                         router.push(act.href);
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-lcw-navy hover:bg-lcw-bg hover:text-lcw-orange"
+                      className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-lcw-navy hover:bg-lcw-bg hover:text-lcw-blue"
                     >
-                      <CrmIcon name={act.icon} className="h-4 w-4 text-lcw-orange" />
+                      <CrmIcon name={act.icon} className="h-4 w-4 text-lcw-blue" />
                       <span>{act.label}</span>
                     </button>
                   ))}
@@ -200,7 +200,7 @@ export function TopNavHeader({
               onClick={() => setProfileOpen((prev) => !prev)}
               aria-expanded={profileOpen}
               aria-haspopup="menu"
-              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-lcw-white px-2 py-1.5 text-left transition-colors hover:border-lcw-orange/60 hover:bg-lcw-bg"
+              className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-lcw-white px-2 py-1.5 text-left transition-colors hover:border-lcw-blue/60 hover:bg-lcw-bg"
             >
               <span className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-lcw-navy text-[11px] font-bold text-lcw-white">
                 {user.avatarUrl ? (

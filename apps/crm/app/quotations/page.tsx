@@ -708,8 +708,41 @@ export default function QuotationsPage() {
               </span>
             </div>
 
-            <div className="overflow-x-auto rounded-lg border border-slate-200">
-              <table className="w-full text-left text-xs">
+            <div className="space-y-2 md:hidden">
+              {selected.items.map((item, idx) => (
+                <article
+                  key={idx}
+                  className="rounded-lg border border-slate-200 bg-lcw-bg/50 p-3"
+                >
+                  <p className="font-bold text-lcw-navy">{item.description}</p>
+                  <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <dt className="text-slate-500">Type</dt>
+                      <dd className="font-semibold">{item.itemType}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Quantity</dt>
+                      <dd className="font-semibold">{item.quantity} {item.unit}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Rate</dt>
+                      <dd className="font-semibold">Rs. {item.unitPrice.toLocaleString('en-IN')}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Total</dt>
+                      <dd className="font-semibold">Rs. {item.lineTotal.toLocaleString('en-IN')}</dd>
+                    </div>
+                  </dl>
+                </article>
+              ))}
+            </div>
+            <div
+              className="hidden max-w-full overflow-x-auto rounded-lg border border-slate-200 md:block"
+              role="region"
+              aria-label="Quotation line items"
+              tabIndex={0}
+            >
+              <table className="w-full min-w-[620px] text-left text-xs">
                 <thead className="bg-lcw-bg text-lcw-navy">
                   <tr>
                     <th className="px-3 py-2">Type</th>

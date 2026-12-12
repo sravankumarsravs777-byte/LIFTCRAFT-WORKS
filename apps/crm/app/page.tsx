@@ -4,7 +4,6 @@ import Link from 'next/link';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BusinessDivision,
-  InvoiceStatus,
   LeadStatus,
   QuotationStatus,
   VerificationStatus,
@@ -102,17 +101,6 @@ interface QuotationSummaryRow {
   customerId?: { name: string };
 }
 
-interface InvoiceSummaryRow {
-  _id: string;
-  invoiceCode: string;
-  grandTotal: number;
-  balanceDue: number;
-  status: InvoiceStatus;
-  isDraft: boolean;
-  dueDate?: string;
-  customerId?: { name: string };
-}
-
 interface TechnicianSummaryRow {
   _id: string;
   technicianCode: string;
@@ -161,7 +149,6 @@ export default function CrmDashboardPage() {
   const [financeExtra, setFinanceExtra] = useState<FinanceExtraSummary | null>(null);
   const [enquiries, setEnquiries] = useState<EnquirySummaryRow[]>([]);
   const [quotations, setQuotations] = useState<QuotationSummaryRow[]>([]);
-  const [invoices, setInvoices] = useState<InvoiceSummaryRow[]>([]);
   const [technicians, setTechnicians] = useState<TechnicianSummaryRow[]>([]);
   const [expiringAmcs, setExpiringAmcs] = useState<AmcExpiringRow[]>([]);
   const [loadingData, setLoadingData] = useState(true);
@@ -224,13 +211,6 @@ export default function CrmDashboardPage() {
         apiFetch<FinanceExtraSummary>('/finance/summary')
           .then((res) => {
             if (active) setFinanceExtra(res);
-          })
-          .catch(() => {}),
-      );
-      requests.push(
-        apiFetch<{ items: InvoiceSummaryRow[] }>('/finance/invoices?limit=50')
-          .then((res) => {
-            if (active) setInvoices(res.items || []);
           })
           .catch(() => {}),
       );
@@ -761,8 +741,28 @@ export default function CrmDashboardPage() {
                   No active or planned projects yet. Create or convert a project from Quotations/Agreements.
                 </div>
               ) : (
-                <div className="mt-3 overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                <>
+                  <div className="mt-3 space-y-2 md:hidden">
+                    {(summary?.activeProjectsList || []).map((proj) => (
+                      <article key={proj._id} className="rounded-lg border border-slate-100 p-3">
+                        <p className="font-bold text-lcw-navy">{proj.title}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {proj.projectCode} • {proj.customerId?.companyName || proj.customerId?.name || 'Customer'}
+                        </p>
+                        <div className="mt-2 flex items-center justify-between gap-3 text-xs">
+                          <span className="font-semibold text-lcw-blue">{proj.progressPercent ?? 0}%</span>
+                          <StatusBadge status={proj.status} />
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                  <div
+                  className="mt-3 hidden max-w-full overflow-x-auto md:block"
+                  role="region"
+                  aria-label="Active projects"
+                  tabIndex={0}
+                >
+                  <table className="w-full min-w-[560px] text-left text-xs">
                     <thead className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       <tr>
                         <th className="py-2 pr-3">Project / Customer</th>
@@ -826,7 +826,8 @@ export default function CrmDashboardPage() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                  </div>
+                </>
               )}
             </section>
 
@@ -850,9 +851,9 @@ export default function CrmDashboardPage() {
                   </Link>
                 )}
               </div>
-              {summary && summary.recentActivities.length > 0 ? (
+              {(summary?.recentActivities?.length ?? 0) > 0 ? (
                 <ul className="mt-3 divide-y divide-slate-100">
-                  {summary.recentActivities.slice(0, 6).map((act) => (
+                  {(summary?.recentActivities || []).slice(0, 6).map((act) => (
                     <li key={act._id} className="py-2.5 text-xs">
                       <p className="font-semibold text-lcw-navy">
                         {act.action.replace(/_/g, ' ')}{' '}

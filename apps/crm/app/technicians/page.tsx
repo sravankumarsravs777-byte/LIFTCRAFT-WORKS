@@ -1,360 +1,618 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { VerificationStatus } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { ResponsiveForm } from '../../components/ui/ResponsiveForm';
+import { ResponsiveToolbar } from '../../components/ui/ResponsiveToolbar';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch, getApiBaseUrl } from '../../modules/api-client';
-
-interface KycDocRef {
-  _id: string;
-  documentCategory: 'IDENTITY_PROOF' | 'ADDRESS_PROOF';
-  documentType: string;
-  documentContainsAddress: boolean;
-  maskedDocumentNumber?: string;
-  reviewStatus: string;
-}
+import { apiFetch } from '../../modules/api-client';
 
 interface TechnicianRecord {
   _id: string;
   technicianCode: string;
+  fullName?: string;
   firstName: string;
   lastName: string;
   mobile: string;
   email?: string;
-  specializations: string[];
+  address?: string;
+  emergencyContact?: string;
+  joiningDate?: string;
+  department?: string;
+  designation?: string;
+  serviceAreas?: string[];
+  reportingManagerId?: string;
+  specializations?: string[];
+  experienceYears?: number;
+  skills?: string[];
   verificationStatus: VerificationStatus;
-  verificationRemarks?: string;
   isActive: boolean;
-  documents?: KycDocRef[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+interface TechnicianHistoryEntry {
+  _id: string;
+  action: string;
+  actorRole?: string;
+  createdAt?: string;
+  afterState?: Record<string, unknown>;
+}
+
+type TechnicianForm = {
+  fullName: string;
+  mobile: string;
+  email: string;
+  address: string;
+  emergencyContact: string;
+  joiningDate: string;
+  department: string;
+  designation: string;
+  serviceAreas: string;
+  reportingManagerId: string;
+};
+
+const EMPTY_FORM: TechnicianForm = {
+  fullName: '',
+  mobile: '',
+  email: '',
+  address: '',
+  emergencyContact: '',
+  joiningDate: new Date().toISOString().slice(0, 10),
+  department: 'Field Operations',
+  designation: 'Technician',
+  serviceAreas: '',
+  reportingManagerId: '',
+};
+
+function technicianName(technician: TechnicianRecord): string {
+  return technician.fullName || `${technician.firstName} ${technician.lastName}`;
+}
+
+function formFromTechnician(technician: TechnicianRecord): TechnicianForm {
+  return {
+    fullName: technicianName(technician),
+    mobile: technician.mobile,
+    email: technician.email || '',
+    address: technician.address || '',
+    emergencyContact: technician.emergencyContact || '',
+    joiningDate: technician.joiningDate || new Date().toISOString().slice(0, 10),
+    department: technician.department || 'Field Operations',
+    designation: technician.designation || 'Technician',
+    serviceAreas: (technician.serviceAreas || []).join(', '),
+    reportingManagerId: technician.reportingManagerId || '',
+  };
+}
+
+function buildPayload(form: TechnicianForm) {
+  return {
+    fullName: form.fullName.trim(),
+    mobile: form.mobile.trim(),
+    email: form.email.trim(),
+    address: form.address.trim(),
+    emergencyContact: form.emergencyContact.trim(),
+    joiningDate: form.joiningDate,
+    department: form.department.trim(),
+    designation: form.designation.trim(),
+    serviceAreas: form.serviceAreas
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean),
+    reportingManagerId: form.reportingManagerId.trim() || undefined,
+  };
 }
 
 export default function TechniciansPage() {
-  const { hasPermission } = useAuth();
-  const [tab, setTab] = useState<'pending' | 'all'>('pending');
-  const [pendingRows, setPendingRows] = useState<TechnicianRecord[]>([]);
-  const [allRows, setAllRows] = useState<TechnicianRecord[]>([]);
-  const [selected, setSelected] = useState<TechnicianRecord | null>(null);
-  const [remarks, setRemarks] = useState('');
-  const [signedPreview, setSignedPreview] = useState<{
-    url: string;
-    label: string;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
+  const { user, loading, hasPermission } = useAuth();
+  const canRead = hasPermission('technicians.read');
+  const canWrite = hasPermission('technicians.write');
   const canVerify = hasPermission('technicians.verify');
+  const [rows, setRows] = useState<TechnicianRecord[]>([]);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [departmentFilter, setDepartmentFilter] = useState('ALL');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<TechnicianRecord | null>(null);
+  const [profileTarget, setProfileTarget] = useState<TechnicianRecord | null>(null);
+  const [profileHistory, setProfileHistory] = useState<TechnicianHistoryEntry[]>([]);
+  const [form, setForm] = useState<TechnicianForm>(EMPTY_FORM);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const loadData = useCallback(async () => {
+    if (loading || !user || !canRead) return;
+    setError(null);
     try {
-      const allRes = await apiFetch<{ items: TechnicianRecord[] }>(
+      const response = await apiFetch<{ items: TechnicianRecord[] }>(
         '/technicians?limit=100',
       );
-      setAllRows(allRes.items);
-
-      if (canVerify) {
-        const pendRes = await apiFetch<TechnicianRecord[]>(
-          '/verification/pending',
-        );
-        setPendingRows(pendRes);
-      }
+      setRows(Array.isArray(response.items) ? response.items : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load technicians');
     }
-  }, [canVerify]);
+  }, [canRead, loading, user]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  async function handleViewKycDocument(doc: KycDocRef) {
-    setError(null);
-    try {
-      const res = await apiFetch<{ signedPath: string; expiresInSeconds: number }>(
-        `/verification/documents/${doc._id}/signed-url`,
-      );
-      const apiOrigin = getApiBaseUrl().replace(/\/api\/v1\/?$/, '');
-      setSignedPreview({
-        url: `${apiOrigin}${res.signedPath}`,
-        label: `${doc.documentCategory.replace(/_/g, ' ')} — ${doc.documentType} (Valid ${res.expiresInSeconds}s)`,
-      });
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to fetch signed document',
-      );
-    }
-  }
+  const departments = useMemo(
+    () =>
+      Array.from(
+        new Set(rows.map((row) => row.department).filter(Boolean)),
+      ) as string[],
+    [rows],
+  );
 
-  async function handleDecision(status: VerificationStatus) {
-    if (!selected) return;
+  const filteredRows = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return rows.filter((row) => {
+      const matchesSearch =
+        !query ||
+        [
+          row.technicianCode,
+          technicianName(row),
+          row.mobile,
+          row.email,
+          row.department,
+          row.designation,
+        ]
+          .filter(Boolean)
+          .some((value) => String(value).toLowerCase().includes(query));
+      const matchesStatus =
+        statusFilter === 'ALL' ||
+        (statusFilter === 'ACTIVE' ? row.isActive : !row.isActive);
+      const matchesDepartment =
+        departmentFilter === 'ALL' || row.department === departmentFilter;
+      return matchesSearch && matchesStatus && matchesDepartment;
+    });
+  }, [departmentFilter, rows, search, statusFilter]);
+
+  async function handleCreate(event: React.FormEvent) {
+    event.preventDefault();
     setError(null);
+    setBusy(true);
     try {
-      await apiFetch(`/verification/${selected._id}/decision`, {
+      const created = await apiFetch<{
+        technicianCode: string;
+        setupUrl: string;
+      }>('/technicians', {
         method: 'POST',
-        body: JSON.stringify({ status, remarks: remarks.trim() || undefined }),
+        body: JSON.stringify(buildPayload(form)),
       });
-      setSelected(null);
-      setSignedPreview(null);
-      setRemarks('');
+      setCreateOpen(false);
+      setForm(EMPTY_FORM);
+      setNotice(
+        `${created.technicianCode} created. Send the secure setup invitation to the technician.`,
+      );
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Decision failed');
+      setError(err instanceof Error ? err.message : 'Technician creation failed');
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function handleToggleActive(tech: TechnicianRecord) {
+  async function handleUpdate(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editTarget) return;
+    setError(null);
+    setBusy(true);
     try {
-      await apiFetch(`/technicians/${tech._id}/status`, {
+      await apiFetch(`/technicians/${editTarget._id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ isActive: !tech.isActive }),
+        body: JSON.stringify(buildPayload(form)),
       });
+      setEditTarget(null);
+      setNotice(`${editTarget.technicianCode} updated.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Technician update failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleStatus(technician: TechnicianRecord) {
+    setError(null);
+    setBusy(true);
+    try {
+      await apiFetch(`/technicians/${technician._id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: !technician.isActive }),
+      });
+      setNotice(
+        `${technician.technicianCode} ${
+          technician.isActive ? 'deactivated' : 'activated'
+        }.`,
+      );
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Status update failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleInvitation(technician: TechnicianRecord) {
+    setError(null);
+    setBusy(true);
+    try {
+      const invitation = await apiFetch<{
+        setupUrl: string;
+        setupExpiresAt: string;
+      }>(`/technicians/${technician._id}/setup-invitation`, {
+        method: 'POST',
+      });
+      setNotice(
+        `Setup invitation created for ${technician.technicianCode}; expires ${new Date(
+          invitation.setupExpiresAt,
+        ).toLocaleString()}.`,
+      );
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(invitation.setupUrl);
+        setNotice((current) => `${current} Link copied to clipboard.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invitation failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openProfile(technician: TechnicianRecord) {
+    setProfileTarget(technician);
+    setProfileHistory([]);
+    try {
+      const response = await apiFetch<{ items: TechnicianHistoryEntry[] }>(
+        `/technicians/${technician._id}/history`,
+      );
+      setProfileHistory(response.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load status history');
     }
   }
 
   const columns: ColumnDef<TechnicianRecord>[] = [
     {
-      key: 'code',
-      header: 'Technician ID',
-      render: (r) => (
-        <span className="font-bold text-lcw-navy">{r.technicianCode}</span>
+      key: 'technician',
+      header: 'Technician',
+      sortValue: technicianName,
+      render: (row) => (
+        <div>
+          <p className="font-semibold text-lcw-navy">
+            {row.technicianCode} • {technicianName(row)}
+          </p>
+          <p className="text-xs text-slate-500">
+            {row.mobile} {row.email ? `• ${row.email}` : ''}
+          </p>
+        </div>
       ),
     },
     {
-      key: 'name',
-      header: 'Technician',
-      render: (r) => (
+      key: 'department',
+      header: 'Department',
+      sortValue: (row) => row.department || '',
+      render: (row) => (
         <div>
-          <p className="font-semibold text-lcw-navy">
-            {r.firstName} {r.lastName}
-          </p>
-          <p className="text-xs text-slate-500">{r.mobile}</p>
+          <p className="text-xs font-semibold text-lcw-navy">{row.department || '—'}</p>
+          <p className="text-xs text-slate-500">{row.designation || '—'}</p>
         </div>
       ),
     },
     {
       key: 'verification',
-      header: 'KYC Status',
-      render: (r) => <StatusBadge status={r.verificationStatus} />,
+      header: 'KYC',
+      render: (row) => <StatusBadge status={row.verificationStatus} />,
     },
     {
-      key: 'active',
-      header: 'Active',
-      render: (r) => (
-        <StatusBadge status={r.isActive ? 'ACTIVE' : 'INACTIVE'} />
+      key: 'status',
+      header: 'Account',
+      render: (row) => (
+        <StatusBadge status={row.isActive ? 'ACTIVE' : 'INACTIVE'} />
       ),
     },
     {
       key: 'actions',
       header: 'Actions',
-      render: (r) => (
+      render: (row) => (
         <div className="flex flex-wrap gap-2">
-          {canVerify && r.documents && (
+          <button
+            type="button"
+            onClick={() => openProfile(row)}
+            className="rounded-md border border-slate-300 px-3 py-1 text-xs font-semibold text-lcw-navy"
+          >
+            View
+          </button>
+          {canWrite && (
             <button
               type="button"
               onClick={() => {
-                setSelected(r);
-                setSignedPreview(null);
-                setRemarks(r.verificationRemarks || '');
+                setEditTarget(row);
+                setForm(formFromTechnician(row));
               }}
               className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
             >
-              Verify KYC
+              Edit
             </button>
           )}
-          {canVerify && r.verificationStatus === VerificationStatus.VERIFIED && (
-            <button
-              type="button"
-              onClick={() => handleToggleActive(r)}
-              className="rounded-md border border-slate-300 px-3 py-1 text-xs font-semibold text-lcw-navy"
-            >
-              {r.isActive ? 'Deactivate' : 'Activate'}
-            </button>
+          {canVerify && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleStatus(row)}
+                className="rounded-md border border-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-blue disabled:opacity-50"
+              >
+                {row.isActive ? 'Deactivate' : 'Activate'}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleInvitation(row)}
+                className="rounded-md border border-slate-300 px-3 py-1 text-xs font-semibold text-lcw-navy disabled:opacity-50"
+              >
+                Setup Link
+              </button>
+            </>
           )}
         </div>
       ),
     },
   ];
 
-  const activeRows =
-    tab === 'pending' && canVerify
-      ? pendingRows
-      : allRows.map((t) => ({
-          ...t,
-          documents:
-            pendingRows.find((p) => p._id === t._id)?.documents || t.documents,
-        }));
+  const formFields = (
+    <>
+      <ResponsiveForm>
+        {[
+          ['fullName', 'Full Name *', 'text'],
+          ['mobile', 'Mobile Number *', 'tel'],
+          ['email', 'Email *', 'email'],
+          ['emergencyContact', 'Emergency Contact *', 'tel'],
+          ['joiningDate', 'Joining Date *', 'date'],
+          ['department', 'Department *', 'text'],
+          ['designation', 'Designation *', 'text'],
+          ['reportingManagerId', 'Reporting Manager User ID', 'text'],
+        ].map(([key, label, type]) => (
+          <label key={key} className="text-xs font-semibold text-lcw-navy">
+            {label}
+            <input
+              required={label.endsWith('*')}
+              type={type}
+              value={form[key as keyof TechnicianForm]}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  [key]: event.target.value,
+                }))
+              }
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal outline-none focus:border-lcw-blue"
+            />
+          </label>
+        ))}
+      </ResponsiveForm>
+      <label className="mt-3 block text-xs font-semibold text-lcw-navy">
+        Address *
+        <textarea
+          required
+          rows={3}
+          value={form.address}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, address: event.target.value }))
+          }
+          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal outline-none focus:border-lcw-blue"
+        />
+      </label>
+      <label className="mt-3 block text-xs font-semibold text-lcw-navy">
+        Service Areas (comma separated)
+        <input
+          value={form.serviceAreas}
+          onChange={(event) =>
+            setForm((current) => ({
+              ...current,
+              serviceAreas: event.target.value,
+            }))
+          }
+          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal outline-none focus:border-lcw-blue"
+        />
+      </label>
+    </>
+  );
 
   return (
     <CrmShell
-      title="Technician Management & KYC Verification"
-      subtitle="Audit-logged identity/address verification, approval workflow, and active field status"
+      title="Technician Management"
+      subtitle="Create, update, activate, and invite technicians through secure account setup"
+      actions={
+        canWrite ? (
+          <button
+            type="button"
+            onClick={() => {
+              setForm(EMPTY_FORM);
+              setCreateOpen(true);
+            }}
+            className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white"
+          >
+            + Add Technician
+          </button>
+        ) : null
+      }
     >
       {error && (
-        <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">
+        <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
           {error}
         </div>
       )}
+      {notice && (
+        <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-semibold text-lcw-navy">
+          {notice}
+        </div>
+      )}
 
-      <div className="mb-4 flex gap-2">
-        {canVerify && (
-          <button
-            type="button"
-            onClick={() => setTab('pending')}
-            className={`rounded-lg px-4 py-2 text-xs font-bold ${
-              tab === 'pending'
-                ? 'bg-lcw-blue text-lcw-white'
-                : 'border border-slate-200 bg-lcw-white text-lcw-navy'
-            }`}
+      <ResponsiveToolbar className="mb-4 tablet:grid tablet:grid-cols-3">
+        <label className="text-xs font-semibold text-lcw-navy">
+          Search
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Name, ID, mobile, email..."
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+          />
+        </label>
+        <label className="text-xs font-semibold text-lcw-navy">
+          Account Status
+          <select
+            value={statusFilter}
+            onChange={(event) =>
+              setStatusFilter(event.target.value as typeof statusFilter)
+            }
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
           >
-            Pending Verification ({pendingRows.length})
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setTab('all')}
-          className={`rounded-lg px-4 py-2 text-xs font-bold ${
-            tab === 'all' || !canVerify
-              ? 'bg-lcw-blue text-lcw-white'
-              : 'border border-slate-200 bg-lcw-white text-lcw-navy'
-          }`}
-        >
-          All Technicians ({allRows.length})
-        </button>
-      </div>
+            <option value="ALL">All statuses</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+          </select>
+        </label>
+        <label className="text-xs font-semibold text-lcw-navy">
+          Department
+          <select
+            value={departmentFilter}
+            onChange={(event) => setDepartmentFilter(event.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+          >
+            <option value="ALL">All departments</option>
+            {departments.map((department) => (
+              <option key={department} value={department}>
+                {department}
+              </option>
+            ))}
+          </select>
+        </label>
+      </ResponsiveToolbar>
 
       <DataTable
         columns={columns}
-        rows={activeRows}
-        rowKey={(r) => r._id}
-        emptyMessage="No technicians in this queue."
+        rows={filteredRows}
+        rowKey={(row) => row._id}
+        emptyMessage="No technicians match the current filters."
       />
 
+      <Modal open={createOpen} title="Add Technician" onClose={() => setCreateOpen(false)}>
+        <form onSubmit={handleCreate}>
+          {formFields}
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-lcw-navy"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white disabled:opacity-50"
+            >
+              Create Technician
+            </button>
+          </div>
+        </form>
+      </Modal>
+
       <Modal
-        open={Boolean(selected)}
-        title={
-          selected
-            ? `Verify Technician ${selected.technicianCode} (${selected.firstName} ${selected.lastName})`
-            : ''
-        }
-        onClose={() => {
-          setSelected(null);
-          setSignedPreview(null);
-        }}
+        open={Boolean(editTarget)}
+        title={`Edit ${editTarget?.technicianCode || 'Technician'}`}
+        onClose={() => setEditTarget(null)}
       >
-        {selected && (
-          <div className="space-y-4 text-sm">
-            <div className="rounded-lg bg-lcw-bg p-3 text-xs">
-              <p>
-                <strong>Notice:</strong> Viewing KYC documents is strictly
-                audit-logged under UIDAI &amp; Indian privacy compliance.
+        <form onSubmit={handleUpdate}>
+          {formFields}
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setEditTarget(null)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-lcw-navy"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white disabled:opacity-50"
+            >
+              Save Changes
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(profileTarget)}
+        title={profileTarget ? technicianName(profileTarget) : 'Technician Profile'}
+        onClose={() => setProfileTarget(null)}
+      >
+        {profileTarget && (
+          <div className="grid gap-3 text-sm md:grid-cols-2">
+            {[
+              ['Technician ID', profileTarget.technicianCode],
+              ['Mobile', profileTarget.mobile],
+              ['Email', profileTarget.email || '—'],
+              ['Department', profileTarget.department || '—'],
+              ['Designation', profileTarget.designation || '—'],
+              ['Joining Date', profileTarget.joiningDate || '—'],
+              ['Emergency Contact', profileTarget.emergencyContact || '—'],
+              ['Reporting Manager', profileTarget.reportingManagerId || '—'],
+              ['Service Areas', (profileTarget.serviceAreas || []).join(', ') || '—'],
+              ['Skills', (profileTarget.skills || []).join(', ') || '—'],
+              ['Experience', profileTarget.experienceYears !== undefined ? `${profileTarget.experienceYears} years` : '—'],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-lg bg-lcw-bg p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  {label}
+                </p>
+                <p className="mt-1 font-semibold text-lcw-navy">{value}</p>
+              </div>
+            ))}
+            <div className="md:col-span-2 rounded-lg bg-lcw-bg p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                Address
+              </p>
+              <p className="mt-1 font-semibold text-lcw-navy">
+                {profileTarget.address || '—'}
               </p>
             </div>
-
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-lcw-navy">
-                Submitted Verification Documents
-              </h4>
-              {(selected.documents || []).length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  No documents uploaded yet.
-                </p>
-              ) : (
-                selected.documents!.map((doc) => (
-                  <div
-                    key={doc._id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-xs"
-                  >
-                    <div>
-                      <p className="font-bold text-lcw-navy">
-                        {doc.documentCategory.replace(/_/g, ' ')} —{' '}
-                        {doc.documentType}
+            <div className="md:col-span-2">
+              <p className="text-xs font-bold uppercase text-lcw-navy">
+                Status History
+              </p>
+              {profileHistory.length ? (
+                <div className="mt-2 space-y-2">
+                  {profileHistory.map((entry) => (
+                    <div
+                      key={entry._id}
+                      className="rounded-lg border border-slate-200 p-3"
+                    >
+                      <p className="text-xs font-semibold text-lcw-navy">
+                        {entry.action.replace(/_/g, ' ')}
                       </p>
-                      <p className="text-slate-500">
-                        {doc.maskedDocumentNumber
-                          ? `ID: ${doc.maskedDocumentNumber} • `
-                          : ''}
-                        Address Included:{' '}
-                        {doc.documentContainsAddress ? 'Yes' : 'No'}
+                      <p className="text-[11px] text-slate-500">
+                        {entry.actorRole || 'System'} •{' '}
+                        {entry.createdAt
+                          ? new Date(entry.createdAt).toLocaleString()
+                          : 'Unknown time'}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleViewKycDocument(doc)}
-                      className="rounded bg-lcw-navy px-3 py-1.5 text-xs font-semibold text-lcw-white"
-                    >
-                      View Secure File
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-
-            {signedPreview && (
-              <div className="rounded-lg border border-lcw-blue/40 bg-lcw-bg p-3">
-                <p className="mb-2 text-xs font-bold text-lcw-blue">
-                  {signedPreview.label}
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-slate-500">
+                  No recorded technician history.
                 </p>
-                <img
-                  src={signedPreview.url}
-                  alt={signedPreview.label}
-                  className="max-h-64 w-auto rounded border border-slate-300 bg-lcw-white"
-                />
-                <a
-                  href={signedPreview.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-2 inline-block text-xs font-semibold text-lcw-blue underline"
-                >
-                  Open in new tab (90s signed link)
-                </a>
-              </div>
-            )}
-
-            <div className="space-y-2 border-t pt-3">
-              <textarea
-                rows={2}
-                placeholder="Verification remarks or resubmission reason..."
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-              />
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleDecision(VerificationStatus.VERIFIED)}
-                  className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white"
-                >
-                  Approve &amp; Activate
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDecision(VerificationStatus.UNDER_REVIEW)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-lcw-navy"
-                >
-                  Mark Under Review
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleDecision(VerificationStatus.RESUBMIT_REQUIRED)
-                  }
-                  className="rounded-lg border border-lcw-navy px-4 py-2 text-xs font-bold text-lcw-navy"
-                >
-                  Request Resubmission
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDecision(VerificationStatus.REJECTED)}
-                  className="rounded-lg bg-lcw-navy px-4 py-2 text-xs font-bold text-lcw-white"
-                >
-                  Reject
-                </button>
-              </div>
+              )}
             </div>
           </div>
         )}

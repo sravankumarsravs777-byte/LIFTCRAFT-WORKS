@@ -1475,8 +1475,13 @@ function AgreementEditorInner() {
                         </div>
                       </div>
 
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-xs">
+                      <div
+                        className="max-w-full overflow-x-auto rounded-lg border border-slate-200"
+                        role="region"
+                        aria-label="CCTV camera schedule"
+                        tabIndex={0}
+                      >
+                        <table className="w-full min-w-[760px] text-xs">
                           <thead className="bg-slate-100 text-lcw-navy">
                             <tr>
                               <th className="p-2 text-left">Cam No</th>
@@ -1832,8 +1837,13 @@ function AgreementEditorInner() {
                   </button>
                 </div>
 
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
-                  <table className="w-full text-xs">
+                <div
+                  className="max-w-full overflow-x-auto rounded-lg border border-slate-200"
+                  role="region"
+                  aria-label="Agreement line items"
+                  tabIndex={0}
+                >
+                  <table className="w-full min-w-[920px] text-xs">
                     <thead className="bg-lcw-navy text-white">
                       <tr>
                         <th className="p-2 text-left">Description & Spec</th>

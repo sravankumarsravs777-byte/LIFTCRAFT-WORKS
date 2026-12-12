@@ -20,6 +20,14 @@ export enum UserStatus {
   INACTIVE = 'INACTIVE',
   SUSPENDED = 'SUSPENDED',
   PENDING_VERIFICATION = 'PENDING_VERIFICATION',
+  PENDING_SETUP = 'PENDING_SETUP',
+}
+
+export enum TechnicianRegistrationStatus {
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  NEEDS_INFORMATION = 'NEEDS_INFORMATION',
 }
 
 export enum BusinessDivision {

@@ -223,14 +223,14 @@ export function MediaPickerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-lcw-navy/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-lcw-navy/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
-      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4">
           <div>
             <h2 className="text-base font-bold text-lcw-navy">{title}</h2>
             <p className="text-xs text-slate-500">
@@ -247,7 +247,7 @@ export function MediaPickerModal({
         </div>
 
         {/* Upload Dropzone */}
-        <div className="border-b border-slate-200 bg-lcw-bg/60 px-6 py-3">
+        <div className="border-b border-slate-200 bg-lcw-bg/60 px-4 py-3 sm:px-6">
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -313,13 +313,13 @@ export function MediaPickerModal({
         </div>
 
         {/* Filters */}
-        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-6 py-3">
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by title, filename, tags..."
-            className="w-64 rounded-lg border border-slate-200 px-3 py-1.5 text-xs focus:border-lcw-blue focus:outline-none"
+            className="w-full min-w-0 rounded-lg border border-slate-200 px-3 py-1.5 text-xs focus:border-lcw-blue focus:outline-none sm:w-64"
           />
           <select
             value={mimeGroup}
@@ -346,8 +346,8 @@ export function MediaPickerModal({
         </div>
 
         {/* Main Split: Grid Left, Details Right */}
-        <div className="grid flex-1 overflow-hidden md:grid-cols-3">
-          <div className="overflow-y-auto p-5 md:col-span-2">
+        <div className="grid min-h-0 flex-1 overflow-hidden md:grid-cols-3">
+          <div className="min-h-0 overflow-y-auto p-3 sm:p-5 md:col-span-2">
             {loading ? (
               <p className="text-xs text-slate-500">Loading media library...</p>
             ) : items.length === 0 ? (

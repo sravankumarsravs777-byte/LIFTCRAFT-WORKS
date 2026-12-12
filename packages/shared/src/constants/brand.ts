@@ -33,9 +33,4 @@ export const LCW_BRAND = {
     WEBSITE: 'liftcraftworks.in',
     DIVISIONS_TAGLINE: 'ELEVATORS | SECURITY | ELECTRICAL',
   },
-  DOMAINS: {
-    WEBSITE: 'https://liftcraftworks.in',
-    CRM: 'https://crm.liftcraftworks.in',
-    API: 'https://api.liftcraftworks.in',
-  },
 } as const;

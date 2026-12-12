@@ -7,11 +7,19 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { colors, LcwBadge, LcwCard } from '../../components/LcwUi';
+import {
+  colors,
+  LcwBadge,
+  LcwCard,
+  useLcwResponsiveLayout,
+} from '../../components/LcwUi';
 import { CachedJobRow, offlineDb } from '../../database/sqlite';
 import { syncEngine } from '../../sync/sync-engine';
 
 export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
+  const { isTablet, isLandscape, gutter, contentWidth } =
+    useLcwResponsiveLayout();
+  const jobColumns = isTablet ? (isLandscape ? 3 : 2) : isLandscape ? 2 : 1;
   const [jobs, setJobs] = useState<CachedJobRow[]>([]);
   const [filterTab, setFilterTab] = useState<'ACTIVE' | 'HISTORY' | 'ALL'>('ACTIVE');
   const [refreshing, setRefreshing] = useState(false);
@@ -38,7 +46,18 @@ export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
 
   return (
     <View style={styles.container}>
-      <View style={styles.tabRow}>
+      <View
+        style={[
+          styles.tabRow,
+          {
+            width: '100%',
+            maxWidth: contentWidth,
+            alignSelf: 'center',
+            paddingHorizontal: gutter,
+            paddingTop: gutter,
+          },
+        ]}
+      >
         {(
           [
             ['ACTIVE', 'Active'],
@@ -69,9 +88,22 @@ export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
       </View>
 
       <FlatList
+        key={`jobs-cols-${jobColumns}`}
+        numColumns={jobColumns}
         data={filteredJobs}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
+        columnWrapperStyle={
+          jobColumns > 1 ? { gap: 12 } : undefined
+        }
+        contentContainerStyle={[
+          styles.list,
+          {
+            width: '100%',
+            maxWidth: contentWidth,
+            alignSelf: 'center',
+            padding: gutter,
+          },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -92,6 +124,7 @@ export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
         }
         renderItem={({ item }) => (
           <TouchableOpacity
+            style={jobColumns > 1 ? styles.gridItem : undefined}
             onPress={() =>
               navigation.navigate('JobDetails', { jobId: item.id })
             }
@@ -124,9 +157,14 @@ const styles = StyleSheet.create({
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 8,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingVertical: 10,
     borderRadius: 8,
     alignItems: 'center',
+  },
+  gridItem: {
+    flex: 1,
   },
   tabBtnActive: { backgroundColor: colors.PRIMARY_NAVY },
   tabBtnInactive: {

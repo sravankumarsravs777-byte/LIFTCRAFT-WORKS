@@ -101,8 +101,13 @@ export function MonthlyRevenueChart({ data }: { data: MonthlyPoint[] }) {
         })}
       </div>
 
-      <div className="mt-5 overflow-x-auto border-t border-slate-100 pt-3">
-        <table className="w-full text-left text-xs">
+      <div
+        className="mt-5 max-w-full overflow-x-auto border-t border-slate-100 pt-3"
+        role="region"
+        aria-label="Monthly financial summary"
+        tabIndex={0}
+      >
+        <table className="w-full min-w-[480px] text-left text-xs">
           <thead className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
             <tr>
               <th className="py-1.5 pr-3">Month</th>

@@ -393,7 +393,7 @@ export default function AgreementTemplatesPage() {
                 </h3>
                 <div className="mt-3 flex flex-wrap items-center gap-4">
                   <img
-                    src={logoPreviewUrl || '/images/lcw-logo.png'}
+                    src={logoPreviewUrl || '/brand/lcw-logo.png'}
                     alt="Template Brand Logo"
                     className="h-12 w-auto rounded border border-slate-200 bg-white p-1"
                   />

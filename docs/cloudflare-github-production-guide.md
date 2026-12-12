@@ -87,9 +87,10 @@ Under **GitHub Repository → Settings → Secrets and variables → Actions** (
 - **Secrets (required):**
   - `CLOUDFLARE_API_TOKEN` — permissions: **Workers Scripts: Edit**, **Cloudflare Pages: Edit**, **Account Settings: Read**
   - `CLOUDFLARE_ACCOUNT_ID` — your Cloudflare Account ID
-- **Variables (required for `staging` workflow runs):**
-  - `STAGING_API_BASE_URL` — `https://<staging-worker-host>/api/v1` (both `deploy-website.yml` and `deploy-crm.yml` fail fast on staging if missing)
-  - Optional: `STAGING_SITE_URL` (defaults to `https://staging.lcw-website.pages.dev`), `STAGING_CRM_URL` (defaults to `https://staging.lcw-crm.pages.dev`)
+- **Optional staging override variables:**
+  - `STAGING_API_BASE_URL` (defaults to `https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1`)
+  - `STAGING_SITE_URL` (defaults to `https://staging.lcw-website.pages.dev`)
+  - `STAGING_CRM_URL` (defaults to `https://staging.lcw-crm.pages.dev`)
 
 ---
 

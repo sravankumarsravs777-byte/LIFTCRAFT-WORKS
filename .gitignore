@@ -19,6 +19,7 @@ dist/
 build/
 .next/
 apps/crm/.next-dev/
+apps/website/.next-dev/
 out/
 *.tsbuildinfo
 
@@ -54,3 +55,9 @@ keystore.properties
 
 # Local dev media storage
 backend/api/storage/
+
+# React Native generated Android bundle
+apps/technician-android/android/app/src/main/assets/index.android.bundle
+
+# React Native Metro generated Android resources
+apps/technician-android/android/app/src/main/res/drawable-*/metrowatchfolders_*.png

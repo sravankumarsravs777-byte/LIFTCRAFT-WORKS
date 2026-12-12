@@ -90,7 +90,6 @@ export interface LcwPdfRenderPayload {
 
 const C = LCW_BRAND.PDF_COLORS;
 const PAGE_W = 595.28; // A4 width (210 mm)
-const PAGE_H = 841.89; // A4 height (297 mm)
 const MARGIN_X = 36; // ~12.7 mm
 const CONTENT_W = PAGE_W - MARGIN_X * 2; // 523.28 pt
 const HEADER_BOTTOM_Y = 98;

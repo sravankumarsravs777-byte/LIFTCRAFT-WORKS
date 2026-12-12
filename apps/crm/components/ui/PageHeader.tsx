@@ -17,14 +17,14 @@ export function PageHeader({
   actions,
 }: PageHeaderProps) {
   return (
-    <div className="mb-6 flex flex-col gap-3 border-b border-slate-200/80 pb-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-4 flex flex-col gap-3 border-b border-slate-200/80 pb-4 sm:mb-6 tablet:flex-row tablet:items-end tablet:justify-between">
       <div className="min-w-0">
         {breadcrumbs && breadcrumbs.length > 0 && (
           <div className="mb-1.5">
             <Breadcrumb items={breadcrumbs} />
           </div>
         )}
-        <h1 className="truncate text-xl font-bold tracking-tight text-lcw-navy sm:text-2xl">
+        <h1 className="break-words text-fluid-h3 font-bold tracking-tight text-lcw-navy tablet:text-fluid-h2">
           {title}
         </h1>
         {subtitle && (
@@ -32,7 +32,9 @@ export function PageHeader({
         )}
       </div>
       {actions && (
-        <div className="flex flex-wrap items-center gap-2.5">{actions}</div>
+        <div className="flex w-full flex-wrap items-stretch gap-2.5 tablet:w-auto tablet:items-center">
+          {actions}
+        </div>
       )}
     </div>
   );

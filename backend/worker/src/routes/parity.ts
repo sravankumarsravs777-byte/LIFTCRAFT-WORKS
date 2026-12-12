@@ -1,3 +1,4 @@
+import { LCW_ID_PREFIXES } from '@lcw/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
@@ -92,14 +93,13 @@ const routes: RouteSpec[] = [
 
   { method:'GET', path:'/technicians', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.read', action:'list' },
   { method:'GET', path:'/technicians/:id', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.read', action:'get' },
-  { method:'PATCH', path:'/technicians/:id/status', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.write', action:'update' },
 
   { method:'POST', path:'/verification/profile-photo', collection:COLLECTIONS.TECHNICIANS, technician:true, action:'action' },
-  { method:'POST', path:'/verification/documents', collection:COLLECTIONS.DOCUMENTS, technician:true, action:'create' },
+  { method:'POST', path:'/verification/documents', collection:COLLECTIONS.VERIFICATION_DOCUMENTS, technician:true, action:'create' },
   { method:'GET', path:'/verification/my-status', collection:COLLECTIONS.TECHNICIANS, technician:true, action:'get' },
-  { method:'GET', path:'/verification/pending', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.write', action:'list' },
-  { method:'GET', path:'/verification/documents/:docId/signed-url', collection:COLLECTIONS.DOCUMENTS, technician:true, action:'get' },
-  { method:'POST', path:'/verification/:technicianId/decision', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.write', action:'action' },
+  { method:'GET', path:'/verification/pending', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.verify', action:'list' },
+  { method:'GET', path:'/verification/documents/:docId/signed-url', collection:COLLECTIONS.VERIFICATION_DOCUMENTS, technician:true, action:'get' },
+  { method:'POST', path:'/verification/:technicianId/decision', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.verify', action:'action' },
 
   { method:'GET', path:'/amc', collection:COLLECTIONS.AMC_CONTRACTS, permission:'projects.read', action:'list' },
   { method:'GET', path:'/amc/expiring', collection:COLLECTIONS.AMC_CONTRACTS, permission:'reports.read', action:'list' },
@@ -154,43 +154,43 @@ const routes: RouteSpec[] = [
   { method:'POST', path:'/mobile/progress', collection:COLLECTIONS.MOBILE_PROGRESS, technician:true, action:'create' },
   { method:'POST', path:'/mobile/reports', collection:COLLECTIONS.MOBILE_REPORTS, technician:true, action:'create' },
 
-  { method:'GET', path:'/settings/terms-templates', collection:COLLECTIONS.SETTINGS, permission:'settings.read', action:'list' },
-  { method:'GET', path:'/settings/payment', collection:COLLECTIONS.SETTINGS, permission:'settings.read', action:'get' },
-  { method:'PUT', path:'/settings/payment', collection:COLLECTIONS.SETTINGS, permission:'settings.write', action:'update' },
-  { method:'POST', path:'/settings/payment/upi-qr', collection:COLLECTIONS.SETTINGS, permission:'settings.write', action:'action' },
-  { method:'DELETE', path:'/settings/payment/upi-qr', collection:COLLECTIONS.SETTINGS, permission:'settings.write', action:'action' },
-  { method:'GET', path:'/settings/payment/upi-qr-image', collection:COLLECTIONS.SETTINGS, permission:'settings.read', action:'get' },
-  { method:'POST', path:'/settings/payment/signature', collection:COLLECTIONS.SETTINGS, permission:'settings.write', action:'action' },
-  { method:'DELETE', path:'/settings/payment/signature', collection:COLLECTIONS.SETTINGS, permission:'settings.write', action:'action' },
-  { method:'GET', path:'/settings/payment/signature-image', collection:COLLECTIONS.SETTINGS, permission:'settings.read', action:'get' },
-  { method:'POST', path:'/settings/payment/seal', collection:COLLECTIONS.SETTINGS, permission:'settings.write', action:'action' },
-  { method:'DELETE', path:'/settings/payment/seal', collection:COLLECTIONS.SETTINGS, permission:'settings.write', action:'action' },
-  { method:'GET', path:'/settings/payment/seal-image', collection:COLLECTIONS.SETTINGS, permission:'settings.read', action:'get' },
+  { method:'GET', path:'/settings/terms-templates', collection:COLLECTIONS.SETTINGS, permission:'projects.read', action:'list' },
+  { method:'GET', path:'/settings/payment', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'get' },
+  { method:'PUT', path:'/settings/payment', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'update' },
+  { method:'POST', path:'/settings/payment/upi-qr', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'action' },
+  { method:'DELETE', path:'/settings/payment/upi-qr', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'action' },
+  { method:'GET', path:'/settings/payment/upi-qr-image', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'get' },
+  { method:'POST', path:'/settings/payment/signature', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'action' },
+  { method:'DELETE', path:'/settings/payment/signature', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'action' },
+  { method:'GET', path:'/settings/payment/signature-image', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'get' },
+  { method:'POST', path:'/settings/payment/seal', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'action' },
+  { method:'DELETE', path:'/settings/payment/seal', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'action' },
+  { method:'GET', path:'/settings/payment/seal-image', collection:COLLECTIONS.SETTINGS, permission:'settings.payment.manage', action:'get' },
 
-  { method:'GET', path:'/agreements/templates', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'agreements.read', action:'list' },
-  { method:'GET', path:'/agreements/templates/:key', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'agreements.read', action:'get' },
-  { method:'PATCH', path:'/agreements/templates/:id', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'agreements.write', action:'update' },
-  { method:'GET', path:'/agreements/templates/:id/versions', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'agreements.read', action:'list' },
-  { method:'POST', path:'/agreements/templates/:id/logo', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'agreements.write', action:'action' },
-  { method:'GET', path:'/agreements/templates/:id/logo-image', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'agreements.read', action:'get' },
-  { method:'POST', path:'/agreements/preview-pdf', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.read', action:'pdf' },
-  { method:'GET', path:'/agreements', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.read', action:'list' },
-  { method:'GET', path:'/agreements/:id', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.read', action:'get' },
-  { method:'GET', path:'/agreements/:id/pdf', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.read', action:'pdf' },
-  { method:'POST', path:'/agreements', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.write', action:'create' },
-  { method:'PATCH', path:'/agreements/:id', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.write', action:'update' },
-  { method:'DELETE', path:'/agreements/:id', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.write', action:'delete' },
-  { method:'POST', path:'/agreements/:id/duplicate', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.write', action:'action' },
-  { method:'POST', path:'/agreements/:id/workflow', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.write', action:'action' },
-  { method:'POST', path:'/agreements/:id/issue', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.write', action:'action' },
-  { method:'POST', path:'/agreements/:id/customer-signature', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.write', action:'action' },
-  { method:'GET', path:'/agreements/:id/customer-signature-image', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.read', action:'get' },
-  { method:'POST', path:'/agreements/:id/upload-pdf', collection:COLLECTIONS.AGREEMENTS, permission:'agreements.write', action:'action' },
-  { method:'GET', path:'/documents', collection:COLLECTIONS.DOCUMENTS, permission:'agreements.read', action:'list' },
-  { method:'POST', path:'/documents', collection:COLLECTIONS.DOCUMENTS, permission:'agreements.write', action:'create' },
-  { method:'POST', path:'/documents/:id/versions', collection:COLLECTIONS.DOCUMENTS, permission:'agreements.write', action:'action' },
-  { method:'GET', path:'/documents/:id/signed-url', collection:COLLECTIONS.DOCUMENTS, permission:'agreements.read', action:'get' },
-  { method:'POST', path:'/documents/preview-pdf', collection:COLLECTIONS.DOCUMENTS, permission:'agreements.read', action:'pdf' },
+  { method:'GET', path:'/agreements/templates', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'projects.read', action:'list' },
+  { method:'GET', path:'/agreements/templates/:key', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'projects.read', action:'get' },
+  { method:'PATCH', path:'/agreements/templates/:id', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'agreements.templates.manage', action:'update' },
+  { method:'GET', path:'/agreements/templates/:id/versions', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'projects.read', action:'list' },
+  { method:'POST', path:'/agreements/templates/:id/logo', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'agreements.templates.manage', action:'action' },
+  { method:'GET', path:'/agreements/templates/:id/logo-image', collection:COLLECTIONS.AGREEMENT_TEMPLATES, permission:'projects.read', action:'get' },
+  { method:'POST', path:'/agreements/preview-pdf', collection:COLLECTIONS.AGREEMENTS, permission:'projects.read', action:'pdf' },
+  { method:'GET', path:'/agreements', collection:COLLECTIONS.AGREEMENTS, permission:'projects.read', action:'list' },
+  { method:'GET', path:'/agreements/:id', collection:COLLECTIONS.AGREEMENTS, permission:'projects.read', action:'get' },
+  { method:'GET', path:'/agreements/:id/pdf', collection:COLLECTIONS.AGREEMENTS, permission:'projects.read', action:'pdf' },
+  { method:'POST', path:'/agreements', collection:COLLECTIONS.AGREEMENTS, permission:'projects.write', action:'create' },
+  { method:'PATCH', path:'/agreements/:id', collection:COLLECTIONS.AGREEMENTS, permission:'projects.write', action:'update' },
+  { method:'DELETE', path:'/agreements/:id', collection:COLLECTIONS.AGREEMENTS, permission:'projects.write', action:'delete' },
+  { method:'POST', path:'/agreements/:id/duplicate', collection:COLLECTIONS.AGREEMENTS, permission:'projects.write', action:'action' },
+  { method:'POST', path:'/agreements/:id/workflow', collection:COLLECTIONS.AGREEMENTS, permission:'projects.write', action:'action' },
+  { method:'POST', path:'/agreements/:id/issue', collection:COLLECTIONS.AGREEMENTS, permission:'projects.write', action:'action' },
+  { method:'POST', path:'/agreements/:id/customer-signature', collection:COLLECTIONS.AGREEMENTS, permission:'projects.write', action:'action' },
+  { method:'GET', path:'/agreements/:id/customer-signature-image', collection:COLLECTIONS.AGREEMENTS, permission:'projects.read', action:'get' },
+  { method:'POST', path:'/agreements/:id/upload-pdf', collection:COLLECTIONS.AGREEMENTS, permission:'projects.write', action:'action' },
+  { method:'GET', path:'/documents', collection:COLLECTIONS.DOCUMENTS, permission:'projects.read', action:'list' },
+  { method:'POST', path:'/documents', collection:COLLECTIONS.DOCUMENTS, permission:'projects.write', action:'create' },
+  { method:'POST', path:'/documents/:id/versions', collection:COLLECTIONS.DOCUMENTS, permission:'projects.write', action:'action' },
+  { method:'GET', path:'/documents/:id/signed-url', collection:COLLECTIONS.DOCUMENTS, permission:'projects.read', action:'get' },
+  { method:'POST', path:'/documents/preview-pdf', collection:COLLECTIONS.DOCUMENTS, permission:'projects.read', action:'pdf' },
 
   { method:'POST', path:'/sync/push', technician:true, action:'create', collection:COLLECTIONS.SYNC_OPERATIONS },
   { method:'GET', path:'/sync/pull', technician:true, action:'list', collection:COLLECTIONS.SYNC_OPERATIONS },
@@ -201,7 +201,7 @@ const routes: RouteSpec[] = [
 
 const bodySchema = z.record(z.unknown()).refine((value) => Object.keys(value).length <= 200);
 
-function pagination(c: any, collection: string) {
+function pagination(c: any) {
   const page = Math.max(1, Number(c.req.query('page') || 1));
   const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') || 20)));
   const sortField = c.req.query('sort') || 'createdAt';
@@ -223,6 +223,123 @@ function pdfResponse(c: any, title: string) {
 }
 
 export const parityRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
+
+parityRoutes.get('/dashboard/summary', requireAuth, requirePermissions('dashboard.read'), async (c) => {
+  const db = new WorkerDb(c.env);
+  const [
+    totalCustomers,
+    totalEnquiries,
+    newEnquiries,
+    totalProjects,
+    activeProjects,
+    totalSites,
+    activeTechnicians,
+    assignedJobs,
+    completedJobs,
+    pendingMaterialRequests,
+    pendingQuotations,
+    activeProjectsList,
+    todaysServiceJobs,
+    recentActivities,
+    invoices,
+    payments,
+    expenses,
+  ] = await Promise.all([
+    db.count(COLLECTIONS.CUSTOMERS),
+    db.count(COLLECTIONS.ENQUIRIES),
+    db.count(COLLECTIONS.ENQUIRIES, { leadStatus: 'NEW' }),
+    db.count(COLLECTIONS.PROJECTS),
+    db.count(COLLECTIONS.PROJECTS, { status: { $in: ['PLANNED', 'IN_PROGRESS'] } }),
+    db.count(COLLECTIONS.SITES),
+    db.count(COLLECTIONS.TECHNICIANS, { isActive: true }),
+    db.count(COLLECTIONS.JOBS, { status: { $in: ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS'] } }),
+    db.count(COLLECTIONS.JOBS, { status: 'COMPLETED' }),
+    db.count(COLLECTIONS.MATERIAL_REQUESTS, { status: 'PENDING' }),
+    db.count(COLLECTIONS.QUOTATIONS, { status: { $in: ['DRAFT', 'SENT', 'VIEWED'] } }),
+    db.find<Record<string, unknown>>(
+      COLLECTIONS.PROJECTS,
+      { status: { $in: ['PLANNED', 'IN_PROGRESS'] } },
+      { sort: { updatedAt: -1 }, limit: 6 },
+    ),
+    db.find<Record<string, unknown>>(
+      COLLECTIONS.JOBS,
+      { status: { $in: ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS'] } },
+      { sort: { scheduledDate: 1 }, limit: 6 },
+    ),
+    db.find<Record<string, unknown>>(
+      COLLECTIONS.AUDIT_LOGS,
+      {},
+      { sort: { createdAt: -1 }, limit: 8 },
+    ),
+    db.find<{ grandTotal?: number; balanceDue?: number }>(COLLECTIONS.INVOICES, {}, { limit: 100 }),
+    db.find<{ amount?: number }>(COLLECTIONS.PAYMENTS, {}, { limit: 100 }),
+    db.find<{ amount?: number }>(COLLECTIONS.EXPENSES, {}, { limit: 100 }),
+  ]);
+
+  const totalInvoiced = invoices.reduce((sum, inv) => sum + Number(inv.grandTotal || 0), 0);
+  const outstandingBalance = invoices.reduce((sum, inv) => sum + Number(inv.balanceDue || 0), 0);
+  const totalCollected = payments.reduce((sum, pay) => sum + Number(pay.amount || 0), 0);
+  const totalExpenses = expenses.reduce((sum, exp) => sum + Number(exp.amount || 0), 0);
+
+  return ok(c, {
+    totalCustomers,
+    totalEnquiries,
+    newEnquiries,
+    totalProjects,
+    activeProjects,
+    totalSites,
+    activeTechnicians,
+    assignedJobs,
+    pendingMaterialRequests,
+    completedJobs,
+    pendingQuotations,
+    totalInvoiced,
+    totalCollected,
+    outstandingBalance,
+    totalExpenses,
+    amcRenewalsCount: 0,
+    todaysServiceJobsCount: todaysServiceJobs.length,
+    todaysServiceJobs: todaysServiceJobs.map((j) => serializeDoc(j)),
+    activeProjectsList: activeProjectsList.map((p) => serializeDoc(p)),
+    monthlyAnalytics: [],
+    recentActivities: recentActivities.map((a) => serializeDoc(a)),
+  });
+});
+
+parityRoutes.get('/finance/summary', requireAuth, requirePermissions('finance.read'), async (c) => {
+  const db = new WorkerDb(c.env);
+  const [invoices, payments, expenses] = await Promise.all([
+    db.find<{ grandTotal?: number; balanceDue?: number; dueDate?: string; status?: string }>(
+      COLLECTIONS.INVOICES,
+      {},
+      { limit: 100 },
+    ),
+    db.find<{ amount?: number }>(COLLECTIONS.PAYMENTS, {}, { limit: 100 }),
+    db.find<{ amount?: number }>(COLLECTIONS.EXPENSES, {}, { limit: 100 }),
+  ]);
+  const now = Date.now();
+  const overdueInvoicesCount = invoices.filter(
+    (inv) => Number(inv.balanceDue || 0) > 0 && inv.dueDate && new Date(inv.dueDate).getTime() < now,
+  ).length;
+  return ok(c, {
+    overdueInvoicesCount,
+    totalInvoiced: invoices.reduce((s, i) => s + Number(i.grandTotal || 0), 0),
+    totalCollected: payments.reduce((s, p) => s + Number(p.amount || 0), 0),
+    outstandingBalance: invoices.reduce((s, i) => s + Number(i.balanceDue || 0), 0),
+    totalExpenses: expenses.reduce((s, e) => s + Number(e.amount || 0), 0),
+  });
+});
+
+parityRoutes.get('/amc/expiring', requireAuth, requirePermissions('projects.read'), async (c) => {
+  const db = new WorkerDb(c.env);
+  const cutoff = new Date(Date.now() + 30 * 86400 * 1000);
+  const contracts = await db.find<Record<string, unknown>>(
+    COLLECTIONS.AMC_CONTRACTS,
+    { $or: [{ endDate: { $lte: cutoff } }, { nextServiceDate: { $lte: cutoff } }] },
+    { sort: { endDate: 1 }, limit: 25 },
+  );
+  return ok(c, contracts.map((doc) => serializeDoc(doc)));
+});
 
 for (const spec of routes) {
   const guards = [requireAuth];
@@ -250,7 +367,7 @@ for (const spec of routes) {
     }
 
     if (spec.action === 'list') {
-      const { page, limit, sort } = pagination(c, spec.collection);
+      const { page, limit, sort } = pagination(c);
       const filter: Record<string, unknown> = {};
       for (const key of ['status', 'category', 'action', 'entityType', 'actorUserId', 'customerId', 'projectId', 'invoiceId', 'advanceId', 'division']) {
         const value = c.req.query(key);
@@ -259,8 +376,19 @@ for (const spec of routes) {
       const search = c.req.query('search')?.trim();
       if (search) filter.$or = [
         { name: { $regex: search, $options: 'i' } },
+        { companyName: { $regex: search, $options: 'i' } },
+        { primaryMobile: { $regex: search, $options: 'i' } },
+        { mobile: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } },
         { title: { $regex: search, $options: 'i' } },
         { code: { $regex: search, $options: 'i' } },
+        { customerCode: { $regex: search, $options: 'i' } },
+        { enquiryCode: { $regex: search, $options: 'i' } },
+        { quotationCode: { $regex: search, $options: 'i' } },
+        { technicianCode: { $regex: search, $options: 'i' } },
+        { projectCode: { $regex: search, $options: 'i' } },
+        { jobCode: { $regex: search, $options: 'i' } },
+        { invoiceCode: { $regex: search, $options: 'i' } },
       ];
       const siteId = c.req.param('siteId');
       if (siteId) {
@@ -316,7 +444,10 @@ for (const spec of routes) {
         return ok(c, serializeDoc(updated), spec.action === 'create' ? 201 : 200);
       }
       const body = (raw || {}) as Record<string, unknown>;
-      const doc = { ...body, createdAt: now, updatedAt: now };
+      const doc: Record<string, unknown> = { ...body, createdAt: now, updatedAt: now };
+      if (spec.collection === COLLECTIONS.CUSTOMERS && !doc.customerCode) {
+        doc.customerCode = await db.nextCode('CUSTOMER', LCW_ID_PREFIXES.CUSTOMER);
+      }
       const inserted = await db.insertOne(spec.collection, doc);
       await recordAuditLog(db, { actorUserId: actor?.userId, actorRole: actor?.role, action: `${spec.collection.toUpperCase()}_CREATED`, entityType: spec.collection, entityId: String(inserted.insertedId), afterState: doc });
       return ok(c, serializeDoc({ _id: inserted.insertedId, ...doc }), 201);

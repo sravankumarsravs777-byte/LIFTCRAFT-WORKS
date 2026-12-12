@@ -118,7 +118,7 @@ export default function DocumentsRepositoryPage() {
   );
   const [placeOfSupply, setPlaceOfSupply] = useState('Telangana (36)');
   const [gstRatePercent, setGstRatePercent] = useState('18');
-  const [discountPercent, setDiscountPercent] = useState('0');
+  const [discountPercent] = useState('0');
   const [otherCharges, setOtherCharges] = useState('0');
   const [applyRoundOff, setApplyRoundOff] = useState(true);
   const [dueDate, setDueDate] = useState('');

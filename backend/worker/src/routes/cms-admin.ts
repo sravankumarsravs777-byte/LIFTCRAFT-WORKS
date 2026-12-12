@@ -325,7 +325,7 @@ cmsAdminRoutes.post('/testimonials', requirePermissions('testimonials.write'), a
   return ok(c, serializeDoc({ _id: inserted.insertedId, ...doc }), 201);
 });
 
-cmsAdminRoutes.post('/testimonials/:id/approve', requirePermissions('testimonials.publish'), async (c) => {
+cmsAdminRoutes.post('/testimonials/:id/approve', requirePermissions('testimonials.approve'), async (c) => {
   const oid = toObjectId(c.req.param('id'));
   if (!oid) return fail(c, 400, 'Invalid testimonial ID');
   const body = (await c.req.json().catch(() => ({}))) as {

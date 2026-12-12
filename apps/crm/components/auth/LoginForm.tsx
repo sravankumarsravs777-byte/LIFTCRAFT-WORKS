@@ -186,7 +186,7 @@ export function LoginForm() {
       {/* Header */}
       <div className="text-center">
         <div className="mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-[#2563EB]/20 bg-[#EFF6FF] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#2563EB]">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#FF8A00]" aria-hidden="true" />
+          <span className="h-1.5 w-1.5 rounded-full bg-[#2563EB]" aria-hidden="true" />
           Internal Enterprise Portal
         </div>
         <h2 className="text-2xl font-bold tracking-tight text-[#071A32]">

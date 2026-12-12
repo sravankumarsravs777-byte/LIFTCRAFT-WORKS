@@ -1,14 +1,22 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  RefreshControlProps,
+  ScrollView,
+  StyleProp,
   StyleSheet,
   Text,
   TextInput,
   TextInputProps,
   TouchableOpacity,
   View,
+  ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
-import { LCW_BRAND } from '@lcw/shared';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LCW_BRAND, LCW_LAYOUT_TOKENS } from '@lcw/shared';
 
 export const colors = {
   ...LCW_BRAND.COLORS,
@@ -19,8 +27,95 @@ export const colors = {
   LIGHT_BACKGROUND: '#F5F6F8',
 };
 
+export function useLcwResponsiveLayout() {
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const isTablet = width >= 768;
+  const isLandscape = width > height;
+  const gutter = width < 375 ? 12 : width < 640 ? 16 : isTablet ? 24 : 20;
+  const columns = isTablet ? (isLandscape ? 4 : 3) : 2;
+  const contentWidth = Math.min(width - gutter * 2, 980);
+
+  return {
+    width,
+    height,
+    isTablet,
+    isLandscape,
+    gutter,
+    columns,
+    contentWidth,
+    safeInsets: insets,
+  };
+}
+
+export function LcwScreenContainer({
+  children,
+  scrollable = true,
+  keyboardAware = true,
+  refreshControl,
+  contentStyle,
+}: {
+  children: React.ReactNode;
+  scrollable?: boolean;
+  keyboardAware?: boolean;
+  refreshControl?: React.ReactElement<RefreshControlProps>;
+  contentStyle?: StyleProp<ViewStyle>;
+}) {
+  const { contentWidth, gutter, safeInsets } = useLcwResponsiveLayout();
+
+  const innerContent = (
+    <View
+      style={[
+        {
+          width: '100%',
+          maxWidth: contentWidth,
+          alignSelf: 'center',
+          paddingHorizontal: gutter,
+          paddingTop: gutter,
+          paddingBottom: Math.max(gutter, safeInsets.bottom + LCW_LAYOUT_TOKENS.spacing[4]),
+        },
+        contentStyle,
+      ]}
+    >
+      {children}
+    </View>
+  );
+
+  const body = scrollable ? (
+    <ScrollView
+      style={styles.screenRoot}
+      contentContainerStyle={styles.screenScrollContent}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={refreshControl}
+    >
+      {innerContent}
+    </ScrollView>
+  ) : (
+    <View style={styles.screenRoot}>{innerContent}</View>
+  );
+
+  if (!keyboardAware) {
+    return body;
+  }
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.screenRoot}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 24}
+    >
+      {body}
+    </KeyboardAvoidingView>
+  );
+}
+
 export function LcwCard({ children }: { children: React.ReactNode }) {
-  return <View style={styles.card}>{children}</View>;
+  const { isTablet, gutter } = useLcwResponsiveLayout();
+  return (
+    <View style={[styles.card, { padding: isTablet ? 24 : gutter }]}>
+      {children}
+    </View>
+  );
 }
 
 export function LcwButton({
@@ -45,12 +140,14 @@ export function LcwButton({
   const buttonTextStyle =
     variant === 'outline' ? styles.buttonTextOutline : styles.buttonTextFilled;
 
+  const { isTablet } = useLcwResponsiveLayout();
   return (
     <TouchableOpacity
       onPress={onPress}
       disabled={disabled || loading}
       style={[
         styles.button,
+        isTablet && styles.buttonTablet,
         buttonVariantStyle,
         (disabled || loading) && styles.buttonDisabled,
       ]}
@@ -106,6 +203,13 @@ export function LcwBadge({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
+  screenRoot: {
+    flex: 1,
+    backgroundColor: colors.LIGHT_BACKGROUND,
+  },
+  screenScrollContent: {
+    flexGrow: 1,
+  },
   card: {
     backgroundColor: colors.WHITE,
     borderRadius: 12,
@@ -114,9 +218,13 @@ const styles = StyleSheet.create({
     borderColor: colors.BORDER_SUBTLE,
     marginBottom: 12,
   },
+  buttonTablet: {
+    minHeight: 48,
+  },
   button: {
     borderRadius: 10,
-    paddingVertical: 13,
+    minHeight: 44,
+    paddingVertical: 12,
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
@@ -166,8 +274,8 @@ const styles = StyleSheet.create({
     borderColor: colors.BORDER_SUBTLE,
     borderRadius: 10,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingVertical: 12,
+    fontSize: 16,
     color: colors.PRIMARY_NAVY,
   },
   badge: {

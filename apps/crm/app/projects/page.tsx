@@ -421,7 +421,7 @@ export default function ProjectsPage() {
       >
         {finSummary && (
           <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 mobile:grid-cols-2 sm:grid-cols-3">
               <div className="rounded-lg bg-lcw-bg p-2.5">
                 <p className="text-slate-500">Original Contract</p>
                 <p className="text-sm font-bold text-lcw-navy">

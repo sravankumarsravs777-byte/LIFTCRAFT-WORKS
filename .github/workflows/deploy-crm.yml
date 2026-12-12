@@ -6,11 +6,11 @@ on:
       environment:
         description: Target environment
         required: true
-        default: production
+        default: staging
         type: choice
         options:
-          - production
           - staging
+          - production
 
 jobs:
   build_and_deploy:
@@ -28,18 +28,17 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Validate required Cloudflare secrets and environment variables
+      - name: Enforce production branch protection and validate Cloudflare secrets
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          STAGING_API_URL: ${{ vars.STAGING_API_BASE_URL }}
         run: |
-          if [ -z "$CF_API_TOKEN" ] || [ -z "$CF_ACCOUNT_ID" ]; then
-            echo "Missing required secrets CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID"
+          if [ "${{ inputs.environment }}" = "production" ] && [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            echo "Production deployments are blocked unless triggered from the main branch (current ref: ${{ github.ref }})."
             exit 1
           fi
-          if [ "${{ inputs.environment }}" = "staging" ] && [ -z "$STAGING_API_URL" ]; then
-            echo "Missing required GitHub Actions variable STAGING_API_BASE_URL for staging deployment"
+          if [ -z "$CF_API_TOKEN" ] || [ -z "$CF_ACCOUNT_ID" ]; then
+            echo "Missing required secrets CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID"
             exit 1
           fi
       - run: pnpm install --frozen-lockfile
@@ -48,18 +47,33 @@ jobs:
       - name: Build static CRM for Cloudflare Pages
         env:
           NODE_ENV: production
-          NEXT_PUBLIC_API_BASE_URL: ${{ inputs.environment == 'staging' && vars.STAGING_API_BASE_URL || 'https://api.liftcraftworks.in/api/v1' }}
+          NEXT_PUBLIC_API_BASE_URL: ${{ inputs.environment == 'staging' && (vars.STAGING_API_BASE_URL || 'https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1') || 'https://api.liftcraftworks.in/api/v1' }}
           NEXT_PUBLIC_CRM_URL: ${{ inputs.environment == 'staging' && (vars.STAGING_CRM_URL || 'https://staging.lcw-crm.pages.dev') || 'https://crm.liftcraftworks.in' }}
           NEXT_PUBLIC_SITE_URL: ${{ inputs.environment == 'staging' && (vars.STAGING_SITE_URL || 'https://staging.lcw-website.pages.dev') || 'https://liftcraftworks.in' }}
         run: pnpm run build:crm
-      - name: Verify static export and no localhost URLs in CRM output
+      - name: Verify static export and expected API URL in CRM output
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          EXPECTED_API_URL: ${{ inputs.environment == 'staging' && (vars.STAGING_API_BASE_URL || 'https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1') || 'https://api.liftcraftworks.in/api/v1' }}
         run: |
           if [ ! -f apps/crm/out/index.html ]; then
             echo "Missing apps/crm/out/index.html static export"
             exit 1
           fi
-          if grep -rnE "http://localhost|http://127\.0\.0\.1" apps/crm/out; then
+          if grep -rnE "http://localhost|http://127\.0\.0\.1|localhost:4000" apps/crm/out; then
             echo "Found localhost URL in CRM build output"
+            exit 1
+          fi
+          if ! grep -rnF "$EXPECTED_API_URL" apps/crm/out >/dev/null; then
+            echo "Missing expected API URL ($EXPECTED_API_URL) in CRM build output"
+            exit 1
+          fi
+          if [ "$TARGET_ENV" = "staging" ] && grep -rnF "api.liftcraftworks.in" apps/crm/out; then
+            echo "Production API URL leaked into staging CRM build output"
+            exit 1
+          fi
+          if [ "$TARGET_ENV" = "production" ] && grep -rnF "workers.dev" apps/crm/out; then
+            echo "Staging workers.dev API URL leaked into production CRM build output"
             exit 1
           fi
       - name: Deploy CRM to Cloudflare Pages

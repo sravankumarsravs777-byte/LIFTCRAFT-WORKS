@@ -19,6 +19,7 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
   private client: MongoClient | null = null;
   private connectPromise: Promise<MongoClient> | null = null;
   private rateLimitInitialized = false;
+  private onboardingIndexesInitialized = false;
 
   private ensureRateLimitTable(): void {
     if (this.rateLimitInitialized) return;
@@ -66,6 +67,38 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
       throw new Error('MONGODB_DB_NAME is not configured in Worker environment');
     }
     return this.client!.db(dbName);
+  }
+
+  async ensureTechnicianOnboardingIndexes(): Promise<void> {
+    if (this.onboardingIndexesInitialized) return;
+    const db = await this.getDb();
+    await Promise.all([
+      db.collection('users').createIndex({ mobile: 1 }, { unique: true }),
+      db.collection('users').createIndex(
+        { email: 1 },
+        { unique: true, sparse: true },
+      ),
+      db.collection('technicians').createIndex(
+        { technicianCode: 1 },
+        { unique: true },
+      ),
+      db.collection('technicians').createIndex(
+        { userId: 1 },
+        { unique: true },
+      ),
+      db.collection('technicianRegistrationRequests').createIndex(
+        { requestCode: 1 },
+        { unique: true },
+      ),
+      db.collection('technicianRegistrationRequests').createIndex(
+        { activeRegistrationKey: 1 },
+        { unique: true, sparse: true },
+      ),
+      db.collection('technicianRegistrationRequests').createIndex(
+        { status: 1, submittedAt: -1 },
+      ),
+    ]);
+    this.onboardingIndexesInitialized = true;
   }
 
   private resetClient(): void {
@@ -131,15 +164,33 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
     };
   }
 
-  async ping(): Promise<{ ok: boolean; dbName: string }> {
+  private shouldResetOnError(err: unknown): boolean {
+    if (!err || typeof err !== 'object') return false;
+    const name = 'name' in err ? String((err as { name?: unknown }).name || '') : '';
+    const msg = 'message' in err ? String((err as { message?: unknown }).message || '') : '';
+    return (
+      /MongoNetwork|MongoServerSelection|MongoTopologyClosed|MongoPoolCleared/i.test(name) ||
+      /topology was destroyed|client was closed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|SSL alert|socket/i.test(msg)
+    );
+  }
+
+  private async runWithDb<T>(operation: (db: Db) => Promise<T>): Promise<T> {
     try {
       const db = await this.getDb();
-      await db.admin().ping();
-      return { ok: true, dbName: db.databaseName };
+      return await operation(db);
     } catch (err) {
-      this.resetClient();
+      if (this.shouldResetOnError(err)) {
+        this.resetClient();
+      }
       throw err;
     }
+  }
+
+  async ping(): Promise<{ ok: boolean; dbName: string }> {
+    return this.runWithDb(async (db) => {
+      await db.admin().ping();
+      return { ok: true, dbName: db.databaseName };
+    });
   }
 
   async find(
@@ -147,8 +198,7 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
     filterEjson?: string,
     options?: FindQueryOptions,
   ): Promise<string> {
-    try {
-      const db = await this.getDb();
+    return this.runWithDb(async (db) => {
       const filter = this.parsePayload(filterEjson);
       let cursor = db.collection(collectionName).find(filter, {
         projection: options?.projection,
@@ -158,10 +208,7 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
       if (options?.limit && options.limit > 0) cursor = cursor.limit(options.limit);
       const docs = await cursor.toArray();
       return this.stringifyResult(docs);
-    } catch (err) {
-      this.resetClient();
-      throw err;
-    }
+    });
   }
 
   async findOne(
@@ -169,44 +216,32 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
     filterEjson: string,
     options?: { projection?: Record<string, 0 | 1>; sort?: Record<string, 1 | -1> },
   ): Promise<string | null> {
-    try {
-      const db = await this.getDb();
+    return this.runWithDb(async (db) => {
       const filter = this.parsePayload(filterEjson);
       const doc = await db.collection(collectionName).findOne(filter, {
         projection: options?.projection,
         sort: options?.sort,
       });
       return doc ? this.stringifyResult(doc) : null;
-    } catch (err) {
-      this.resetClient();
-      throw err;
-    }
+    });
   }
 
   async count(collectionName: string, filterEjson?: string): Promise<number> {
-    try {
-      const db = await this.getDb();
+    return this.runWithDb(async (db) => {
       const filter = this.parsePayload(filterEjson);
-      return await db.collection(collectionName).countDocuments(filter);
-    } catch (err) {
-      this.resetClient();
-      throw err;
-    }
+      return db.collection(collectionName).countDocuments(filter);
+    });
   }
 
   async insertOne(collectionName: string, docEjson: string): Promise<string> {
-    try {
-      const db = await this.getDb();
+    return this.runWithDb(async (db) => {
       const doc = this.parsePayload(docEjson);
       const result = await db.collection(collectionName).insertOne(doc);
       return this.stringifyResult({
         insertedId: result.insertedId,
         acknowledged: result.acknowledged,
       });
-    } catch (err) {
-      this.resetClient();
-      throw err;
-    }
+    });
   }
 
   async updateOne(
@@ -215,8 +250,7 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
     updateEjson: string,
     upsert = false,
   ): Promise<{ matchedCount: number; modifiedCount: number }> {
-    try {
-      const db = await this.getDb();
+    return this.runWithDb(async (db) => {
       const filter = this.parsePayload(filterEjson);
       const update = this.parsePayload(updateEjson);
       const res = await db
@@ -226,10 +260,7 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
         matchedCount: res.matchedCount,
         modifiedCount: res.modifiedCount,
       };
-    } catch (err) {
-      this.resetClient();
-      throw err;
-    }
+    });
   }
 
   async updateMany(
@@ -237,8 +268,7 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
     filterEjson: string,
     updateEjson: string,
   ): Promise<{ matchedCount: number; modifiedCount: number }> {
-    try {
-      const db = await this.getDb();
+    return this.runWithDb(async (db) => {
       const filter = this.parsePayload(filterEjson);
       const update = this.parsePayload(updateEjson);
       const res = await db.collection(collectionName).updateMany(filter, update);
@@ -246,10 +276,7 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
         matchedCount: res.matchedCount,
         modifiedCount: res.modifiedCount,
       };
-    } catch (err) {
-      this.resetClient();
-      throw err;
-    }
+    });
   }
 
   async findOneAndUpdate(
@@ -258,8 +285,7 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
     updateEjson: string,
     upsert = false,
   ): Promise<string | null> {
-    try {
-      const db = await this.getDb();
+    return this.runWithDb(async (db) => {
       const filter = this.parsePayload(filterEjson);
       const update = this.parsePayload(updateEjson);
       const doc = await db.collection(collectionName).findOneAndUpdate(filter, update, {
@@ -267,30 +293,22 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
         returnDocument: 'after',
       });
       return doc ? this.stringifyResult(doc) : null;
-    } catch (err) {
-      this.resetClient();
-      throw err;
-    }
+    });
   }
 
   async deleteOne(
     collectionName: string,
     filterEjson: string,
   ): Promise<{ deletedCount: number }> {
-    try {
-      const db = await this.getDb();
+    return this.runWithDb(async (db) => {
       const filter = this.parsePayload(filterEjson);
       const res = await db.collection(collectionName).deleteOne(filter);
       return { deletedCount: res.deletedCount };
-    } catch (err) {
-      this.resetClient();
-      throw err;
-    }
+    });
   }
 
   async nextCode(key: string, prefix: string): Promise<string> {
-    try {
-      const db = await this.getDb();
+    return this.runWithDb(async (db) => {
       const doc = await db.collection<{ _id: string; seq: number }>('counters').findOneAndUpdate(
         { _id: key },
         { $inc: { seq: 1 } },
@@ -298,9 +316,6 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
       );
       const seq = typeof doc?.seq === 'number' ? doc.seq : 1;
       return formatLcwCode(prefix, seq);
-    } catch (err) {
-      this.resetClient();
-      throw err;
-    }
+    });
   }
 }

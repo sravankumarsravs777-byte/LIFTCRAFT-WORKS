@@ -332,7 +332,11 @@ export function RichTextArticleEditor({
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-lcw-bg/80 px-4 py-2.5">
+      <div
+        className="flex max-w-full flex-wrap items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-lcw-bg/80 px-4 py-2.5"
+        role="toolbar"
+        aria-label="Rich text formatting"
+      >
         <button
           type="button"
           onClick={() => editor.chain().focus().setParagraph().run()}
@@ -517,7 +521,11 @@ export function RichTextArticleEditor({
 
       {/* Table Context Toolbar */}
       {editor.isActive('table') && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-lcw-light/50 px-4 py-2 text-xs">
+        <div
+          className="flex max-w-full flex-wrap items-center gap-2 overflow-x-auto border-b border-slate-200 bg-lcw-light/50 px-4 py-2 text-xs"
+          role="toolbar"
+          aria-label="Table actions"
+        >
           <span className="font-bold text-lcw-navy">Table Actions:</span>
           <button
             type="button"
@@ -552,7 +560,11 @@ export function RichTextArticleEditor({
 
       {/* Selected Image Controls */}
       {selectedImageAttrs && (
-        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-blue-50/70 px-4 py-2 text-xs">
+        <div
+          className="flex max-w-full flex-wrap items-center gap-3 overflow-x-auto border-b border-slate-200 bg-blue-50/70 px-4 py-2 text-xs"
+          role="toolbar"
+          aria-label="Image settings"
+        >
           <span className="font-bold text-lcw-navy">Image Settings:</span>
           <div className="flex items-center gap-1">
             {['50%', '75%', '100%'].map((w) => (
@@ -598,7 +610,7 @@ export function RichTextArticleEditor({
               editor.chain().focus().updateAttributes('image', { alt: val }).run();
             }}
             placeholder="Image alt text"
-            className="w-48 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+            className="w-full min-w-0 rounded border border-slate-300 bg-white px-2 py-1 text-xs sm:w-48"
           />
           <input
             value={selectedImageAttrs.title}
@@ -608,7 +620,7 @@ export function RichTextArticleEditor({
               editor.chain().focus().updateAttributes('image', { title: val }).run();
             }}
             placeholder="Image caption"
-            className="w-48 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+            className="w-full min-w-0 rounded border border-slate-300 bg-white px-2 py-1 text-xs sm:w-48"
           />
         </div>
       )}

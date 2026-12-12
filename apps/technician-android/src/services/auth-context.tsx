@@ -5,7 +5,6 @@ import React, {
   useEffect,
   useState,
 } from 'react';
-import { BusinessDivision } from '@lcw/shared';
 import { CachedSessionRecord, offlineDb } from '../database/sqlite';
 import {
   clearAuthTokens,
@@ -19,15 +18,6 @@ interface AuthContextValue {
   session: CachedSessionRecord | null;
   initializing: boolean;
   login: (mobile: string, password: string) => Promise<void>;
-  register: (dto: {
-    firstName: string;
-    lastName: string;
-    mobile: string;
-    email?: string;
-    password: string;
-    specializations: BusinessDivision[];
-    consentAccepted: boolean;
-  }) => Promise<void>;
   refreshSessionFromServer: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -106,53 +96,6 @@ export function TechnicianAuthProvider({
     await syncEngine.syncNow().catch(() => {});
   }, []);
 
-  const register = useCallback(
-    async (dto: {
-      firstName: string;
-      lastName: string;
-      mobile: string;
-      email?: string;
-      password: string;
-      specializations: BusinessDivision[];
-      consentAccepted: boolean;
-    }) => {
-      const res = await mobileApiFetch<{
-        accessToken: string;
-        refreshToken: string;
-        technician: {
-          id: string;
-          technicianCode: string;
-          firstName: string;
-          lastName: string;
-          mobile: string;
-          email?: string;
-          verificationStatus: string;
-          isActive: boolean;
-        };
-      }>('/auth/technician/register', {
-        method: 'POST',
-        body: JSON.stringify(dto),
-      });
-
-      await saveAuthTokens(res.accessToken, res.refreshToken);
-      const nextSession: CachedSessionRecord = {
-        userId: res.technician.id,
-        technicianId: res.technician.id,
-        technicianCode: res.technician.technicianCode,
-        firstName: res.technician.firstName,
-        lastName: res.technician.lastName,
-        mobile: res.technician.mobile,
-        email: res.technician.email,
-        verificationStatus: res.technician.verificationStatus,
-        isActive: res.technician.isActive,
-      };
-      await offlineDb.saveSession(nextSession);
-      setSession(nextSession);
-      await syncEngine.init();
-    },
-    [],
-  );
-
   const refreshSessionFromServer = useCallback(async () => {
     const current = await offlineDb.getSession();
     if (!current) return;
@@ -189,7 +132,6 @@ export function TechnicianAuthProvider({
         session,
         initializing,
         login,
-        register,
         refreshSessionFromServer,
         logout,
       }}

@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   Image,
   StatusBar,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
 } from 'react-native';
 import { LCW_BRAND } from '@lcw/shared';
 import { colors } from '../../components/LcwUi';
+import { LcwPageLoader } from '../../components/LcwPageLoader';
 
 export function SplashScreen() {
   return (
@@ -24,11 +24,7 @@ export function SplashScreen() {
       </View>
       <Text style={styles.title}>{LCW_BRAND.COMPANY_NAME}</Text>
       <Text style={styles.subtitle}>Technician Field Operations</Text>
-      <ActivityIndicator
-        size="large"
-        color={colors.SECONDARY_BLUE}
-        style={styles.loader}
-      />
+      <LcwPageLoader label="Preparing your workspace..." />
     </View>
   );
 }
@@ -62,8 +58,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     marginTop: 6,
-  },
-  loader: {
-    marginTop: 28,
   },
 });

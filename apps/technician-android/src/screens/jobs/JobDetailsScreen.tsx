@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import {
   colors,
   LcwBadge,
   LcwButton,
   LcwCard,
+  LcwScreenContainer,
+  useLcwResponsiveLayout,
 } from '../../components/LcwUi';
 import {
   CachedJobRow,
@@ -21,6 +23,8 @@ export function JobDetailsScreen({
   navigation: any;
 }) {
   const { jobId } = route.params;
+  const { isTablet, isLandscape } = useLcwResponsiveLayout();
+  const useTwoCol = isTablet || isLandscape;
   const [job, setJob] = useState<CachedJobRow | null>(null);
   const [site, setSite] = useState<CachedSiteRow | null>(null);
 
@@ -35,16 +39,16 @@ export function JobDetailsScreen({
 
   if (!job) {
     return (
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <LcwScreenContainer keyboardAware={false}>
         <LcwCard>
           <Text>Loading job details...</Text>
         </LcwCard>
-      </ScrollView>
+      </LcwScreenContainer>
     );
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll}>
+    <LcwScreenContainer keyboardAware={false}>
       <LcwCard>
         <Text style={styles.code}>
           {job.job_code} • {job.project_code}
@@ -113,72 +117,97 @@ export function JobDetailsScreen({
         </View>
       )}
 
-      {site && (
-        <LcwButton
-          title="Site Details & Contact"
-          onPress={() =>
-            navigation.navigate('SiteDetails', { siteId: site.id })
-          }
-          variant="outline"
-        />
-      )}
-      <LcwButton
-        title="GPS Check-In"
-        onPress={() =>
-          navigation.navigate('GpsCheckIn', { jobId: job.id, jobCode: job.job_code })
-        }
-        variant="blue"
-      />
-      <LcwButton
-        title="Update Work Progress"
-        onPress={() =>
-          navigation.navigate('WorkProgress', { jobId: job.id, jobCode: job.job_code })
-        }
-        variant="navy"
-      />
-      <LcwButton
-        title="Maintenance Checklist"
-        onPress={() =>
-          navigation.navigate('MaintenanceChecklist', {
-            jobId: job.id,
-            checklistJson: job.checklist_json,
-          })
-        }
-        variant="outline"
-      />
-      <LcwButton
-        title="Upload Site / Before / After Photos"
-        onPress={() => navigation.navigate('PhotoUpload', { jobId: job.id })}
-        variant="outline"
-      />
-      <LcwButton
-        title="Material Request & Usage"
-        onPress={() =>
-          navigation.navigate('MaterialRequest', {
-            jobId: job.id,
-            siteId: job.site_id,
-          })
-        }
-        variant="outline"
-      />
-      <LcwButton
-        title="Submit Site Report"
-        onPress={() => navigation.navigate('SiteReport', { jobId: job.id })}
-        variant="outline"
-      />
-      <LcwButton
-        title="GPS Check-Out"
-        onPress={() =>
-          navigation.navigate('GpsCheckOut', { jobId: job.id, jobCode: job.job_code })
-        }
-        variant="navy"
-      />
-    </ScrollView>
+      <View style={useTwoCol ? styles.actionGrid : undefined}>
+        <View style={useTwoCol ? styles.actionGridItem : undefined}>
+          {site && (
+            <LcwButton
+              title="Site Details & Contact"
+              onPress={() =>
+                navigation.navigate('SiteDetails', { siteId: site.id })
+              }
+              variant="outline"
+            />
+          )}
+        </View>
+        <View style={useTwoCol ? styles.actionGridItem : undefined}>
+          <LcwButton
+            title="GPS Check-In"
+            onPress={() =>
+              navigation.navigate('GpsCheckIn', { jobId: job.id, jobCode: job.job_code })
+            }
+            variant="blue"
+          />
+        </View>
+        <View style={useTwoCol ? styles.actionGridItem : undefined}>
+          <LcwButton
+            title="Update Work Progress"
+            onPress={() =>
+              navigation.navigate('WorkProgress', { jobId: job.id, jobCode: job.job_code })
+            }
+            variant="navy"
+          />
+        </View>
+        <View style={useTwoCol ? styles.actionGridItem : undefined}>
+          <LcwButton
+            title="Maintenance Checklist"
+            onPress={() =>
+              navigation.navigate('MaintenanceChecklist', {
+                jobId: job.id,
+                checklistJson: job.checklist_json,
+              })
+            }
+            variant="outline"
+          />
+        </View>
+        <View style={useTwoCol ? styles.actionGridItem : undefined}>
+          <LcwButton
+            title="Upload Site / Before / After Photos"
+            onPress={() => navigation.navigate('PhotoUpload', { jobId: job.id })}
+            variant="outline"
+          />
+        </View>
+        <View style={useTwoCol ? styles.actionGridItem : undefined}>
+          <LcwButton
+            title="Material Request & Usage"
+            onPress={() =>
+              navigation.navigate('MaterialRequest', {
+                jobId: job.id,
+                siteId: job.site_id,
+              })
+            }
+            variant="outline"
+          />
+        </View>
+        <View style={useTwoCol ? styles.actionGridItem : undefined}>
+          <LcwButton
+            title="Submit Site Report"
+            onPress={() => navigation.navigate('SiteReport', { jobId: job.id })}
+            variant="outline"
+          />
+        </View>
+        <View style={useTwoCol ? styles.actionGridItem : undefined}>
+          <LcwButton
+            title="GPS Check-Out"
+            onPress={() =>
+              navigation.navigate('GpsCheckOut', { jobId: job.id, jobCode: job.job_code })
+            }
+            variant="navy"
+          />
+        </View>
+      </View>
+    </LcwScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, backgroundColor: colors.LIGHT_BACKGROUND, padding: 16 },
+  actionGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  actionGridItem: {
+    width: '49%',
+  },
   code: { fontSize: 12, fontWeight: '700', color: colors.SECONDARY_BLUE },
   title: {
     fontSize: 20,

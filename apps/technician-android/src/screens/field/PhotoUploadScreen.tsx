@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ProgressStatus } from '@lcw/shared';
-import { colors, LcwButton, LcwCard, LcwInput } from '../../components/LcwUi';
+import {
+  colors,
+  LcwButton,
+  LcwCard,
+  LcwInput,
+  LcwScreenContainer,
+} from '../../components/LcwUi';
 import { offlineDb } from '../../database/sqlite';
 import {
   pickFromCamera,
@@ -49,7 +55,7 @@ export function PhotoUploadScreen({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll}>
+    <LcwScreenContainer>
       <LcwCard>
         <Text style={styles.title}>Site Photo Upload</Text>
         <Text style={styles.sub}>
@@ -119,16 +125,15 @@ export function PhotoUploadScreen({
           variant="blue"
         />
       </LcwCard>
-    </ScrollView>
+    </LcwScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, backgroundColor: colors.LIGHT_BACKGROUND, padding: 16 },
   title: { fontSize: 20, fontWeight: '800', color: colors.PRIMARY_NAVY },
   sub: { fontSize: 12, color: colors.TEXT_MUTED, marginVertical: 8 },
-  tags: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  tagBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  tagBtn: { paddingHorizontal: 12, paddingVertical: 10, minHeight: 44, justifyContent: 'center', borderRadius: 8 },
   tagLabel: { fontSize: 12, fontWeight: '700' },
   tagLabelActive: { color: colors.WHITE },
   tagLabelInactive: { color: colors.PRIMARY_NAVY },

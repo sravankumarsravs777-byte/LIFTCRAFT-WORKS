@@ -487,7 +487,7 @@ function BlogEditorStudioInner() {
     >
       {/* Sticky Top Publishing Toolbar */}
       <div className="sticky top-16 z-20 -mx-4 mb-6 border-b border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur sm:-mx-6 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col gap-3 tablet:flex-row tablet:flex-wrap tablet:items-center tablet:justify-between">
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -521,7 +521,11 @@ function BlogEditorStudioInner() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="flex max-w-full flex-wrap items-center gap-2 overflow-x-auto pb-1"
+            role="toolbar"
+            aria-label="Article publishing actions"
+          >
             <button
               type="button"
               onClick={runAiAssist}
@@ -957,8 +961,8 @@ function BlogEditorStudioInner() {
 
       {/* Revision History Modal */}
       {revisionsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-lcw-navy/60 p-4">
-          <div className="max-h-[80vh] w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-lcw-navy/60 p-0 sm:items-center sm:p-4">
+          <div className="max-h-[94dvh] w-full max-w-lg overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-h-[80vh] sm:rounded-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <h3 className="text-sm font-bold text-lcw-navy">
                 Article Version History
@@ -1009,8 +1013,8 @@ function BlogEditorStudioInner() {
 
       {/* Human-in-the-loop Writing Assistant Drawer */}
       {assistOpen && assistResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-lcw-navy/60 p-4">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-lcw-navy/60 p-0 sm:items-center sm:p-4">
+          <div className="max-h-[94dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-4 shadow-2xl space-y-4 sm:max-h-[90vh] sm:rounded-2xl sm:p-6">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-lcw-navy">

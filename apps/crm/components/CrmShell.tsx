@@ -51,6 +51,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
     title: 'Field Operations',
     items: [
       { href: '/technicians', label: 'Technicians', icon: 'technicians', permission: 'technicians.read' },
+      { href: '/technician-registration-requests', label: 'Registration Requests', icon: 'technicians', permission: 'technicians.verify' },
       { href: '/employees?tab=attendance', label: 'Attendance', icon: 'attendance', permission: 'employees.read' },
       { href: '/amc', label: 'AMC / Maintenance', icon: 'amc', permission: 'projects.read' },
     ],
@@ -225,7 +226,7 @@ export function CrmShell({
   }
 
   return (
-    <div className="flex min-h-screen bg-lcw-bg text-lcw-text">
+    <div className="flex min-h-screen min-w-0 bg-lcw-bg text-lcw-text">
       {/* Mobile Drawer Backdrop */}
       {sidebarOpen && (
         <div
@@ -359,7 +360,7 @@ export function CrmShell({
           sidebarCollapsed={collapsed}
         />
 
-        <main className="flex-1 p-4 sm:p-6">
+        <main className="min-w-0 flex-1 px-page-xs py-4 mobile:px-page-mobile tablet:px-page-tablet tablet:py-6 desktop:px-page-desktop wide:px-page-wide">
           {!hidePageHeader && (
             <PageHeader title={title} subtitle={subtitle} actions={actions} />
           )}

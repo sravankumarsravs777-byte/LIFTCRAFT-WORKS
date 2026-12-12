@@ -1,4 +1,9 @@
-import { normalizeIndianMobile, UserStatus, UserType } from '@lcw/shared';
+import {
+  normalizeIndianMobile,
+  UserRole,
+  UserStatus,
+  UserType,
+} from '@lcw/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
@@ -67,6 +72,37 @@ const refreshSchema = z.object({
 const logoutSchema = z.object({
   refreshToken: z.string().optional(),
 });
+
+const technicianLoginSchema = z.object({
+  mobile: z.string().trim().min(1),
+  password: z.string().min(1),
+  deviceId: z.string().optional(),
+});
+
+interface TechnicianProfileRecord {
+  _id: unknown;
+  technicianCode: string;
+  userId: unknown;
+  firstName: string;
+  lastName: string;
+  mobile: string;
+  email?: string;
+  verificationStatus: string;
+  isActive: boolean;
+}
+
+function buildTechnicianPayload(tech: TechnicianProfileRecord) {
+  return {
+    id: String(tech._id),
+    technicianCode: tech.technicianCode,
+    firstName: tech.firstName,
+    lastName: tech.lastName,
+    mobile: tech.mobile,
+    email: tech.email,
+    verificationStatus: tech.verificationStatus,
+    isActive: tech.isActive,
+  };
+}
 
 async function issueTokens(
   db: WorkerDb,
@@ -401,4 +437,64 @@ authRoutes.post('/logout', requireAuth, async (c) => {
 
 authRoutes.get('/me', requireAuth, (c) => {
   return ok(c, c.get('user')!);
+});
+
+authRoutes.post('/technician/login', rateLimit('auth-tech-login', 20, 60_000), async (c) => {
+  const rawBody = await c.req.json().catch(() => null);
+  const parsed = technicianLoginSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return fail(c, 400, 'Mobile number and password are required', 'BadRequestException');
+  }
+
+  const mobile = normalizeIndianMobile(parsed.data.mobile);
+  if (!mobile) {
+    return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
+  }
+
+  const db = new WorkerDb(c.env);
+  const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, { mobile });
+  if (!user) {
+    return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
+  }
+  if (user.userType !== UserType.TECHNICIAN) {
+    return fail(
+      c,
+      403,
+      'CRM staff must sign in via the CRM web portal',
+      'ForbiddenException',
+    );
+  }
+  if (user.status === UserStatus.INACTIVE || user.status === UserStatus.SUSPENDED) {
+    return fail(c, 403, 'Account is inactive or suspended', 'ForbiddenException');
+  }
+
+  const valid = await verifyPasswordHash(parsed.data.password, user.passwordHash);
+  if (!valid) {
+    return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
+  }
+
+  const technician = await db.findOne<TechnicianProfileRecord>(COLLECTIONS.TECHNICIANS, {
+    userId: user._id,
+  });
+  if (!technician) {
+    return fail(c, 401, 'Technician profile missing', 'UnauthorizedException');
+  }
+
+  const tokens = await issueTokens(db, c.env, user, parsed.data.deviceId || 'android-app');
+  await recordAuditLog(db, {
+    actorUserId: String(user._id),
+    actorRole: UserRole.TECHNICIAN,
+    action: 'TECHNICIAN_LOGIN',
+    entityType: 'Technician',
+    entityId: String(technician._id),
+  });
+
+  return ok(
+    c,
+    {
+      ...tokens,
+      technician: buildTechnicianPayload(technician),
+    },
+    201,
+  );
 });

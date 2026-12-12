@@ -9,6 +9,7 @@ import { healthRoutes } from './routes/health';
 import { mediaRoutes } from './routes/media';
 import { publicCmsRoutes } from './routes/public-cms';
 import { parityRoutes } from './routes/parity';
+import { technicianOnboardingRoutes } from './routes/technician-onboarding';
 import type { AppVariables, WorkerEnv } from './types';
 
 export { MongoPoolDO };
@@ -18,25 +19,44 @@ const PRODUCTION_ORIGINS = [
   'https://crm.liftcraftworks.in',
 ];
 
+const STAGING_ORIGINS = [
+  'https://staging.lcw-website.pages.dev',
+  'https://staging.lcw-crm.pages.dev',
+];
+
+function normalizeOrigin(raw: string): string | null {
+  try {
+    return new URL(raw.trim()).origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 function resolveAllowedOrigins(env: WorkerEnv): string[] {
   const configured = (env.CORS_ORIGINS || '')
     .split(',')
-    .map((o) => o.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+    .map(normalizeOrigin)
+    .filter((origin): origin is string => Boolean(origin));
 
   const base =
     configured.length > 0
-      ? configured
+      ? [...configured]
       : env.NODE_ENV === 'production'
-        ? PRODUCTION_ORIGINS
-        : ['http://localhost:3000', 'http://localhost:3001'];
+        ? [...PRODUCTION_ORIGINS]
+        : env.NODE_ENV === 'staging'
+          ? [...STAGING_ORIGINS]
+          : ['http://localhost:3000', 'http://localhost:3001'];
 
   if (env.NODE_ENV === 'production') {
     for (const origin of PRODUCTION_ORIGINS) {
       if (!base.includes(origin)) base.push(origin);
     }
+  } else if (env.NODE_ENV === 'staging') {
+    for (const origin of STAGING_ORIGINS) {
+      if (!base.includes(origin)) base.push(origin);
+    }
   }
-  return base;
+  return Array.from(new Set(base));
 }
 
 export function createApp() {
@@ -55,10 +75,10 @@ export function createApp() {
     const corsMiddleware = cors({
       origin: (origin) => {
         if (!origin) return origin;
-        const clean = origin.replace(/\/+$/, '');
-        return allowed.includes(clean) ? origin : '';
+        const normalized = normalizeOrigin(origin);
+        return normalized && allowed.includes(normalized) ? origin : '';
       },
-      credentials: true,
+      credentials: false,
       allowMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Content-Type', 'Authorization'],
       maxAge: 86400,
@@ -88,6 +108,7 @@ export function createApp() {
   v1.route('/cms', cmsAdminRoutes);
   v1.route('/', mediaRoutes);
   v1.route('/', enquiriesRoutes);
+  v1.route('/', technicianOnboardingRoutes);
   v1.route('/', parityRoutes);
 
   app.route('/api/v1', v1);

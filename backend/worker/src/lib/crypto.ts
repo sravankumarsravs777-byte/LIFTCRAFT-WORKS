@@ -21,6 +21,14 @@ function base64UrlToBytes(input: string): Uint8Array {
   return out;
 }
 
+function safeBase64UrlToBytes(input: string): Uint8Array | null {
+  try {
+    return base64UrlToBytes(input);
+  } catch {
+    return null;
+  }
+}
+
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -76,6 +84,8 @@ export async function verifyShortLivedToken<T extends Record<string, unknown>>(
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
+  const sigBytes = safeBase64UrlToBytes(sig);
+  if (!sigBytes) return null;
   const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(secret),
@@ -86,7 +96,7 @@ export async function verifyShortLivedToken<T extends Record<string, unknown>>(
   const valid = await crypto.subtle.verify(
     'HMAC',
     key,
-    base64UrlToBytes(sig) as BufferSource,
+    sigBytes as BufferSource,
     encoder.encode(encoded),
   );
   if (!valid) return null;
@@ -134,6 +144,8 @@ export async function verifyJwtHs256<T extends Record<string, unknown>>(
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [headerPart, payloadPart, sigPart] = parts;
+  const sigBytes = safeBase64UrlToBytes(sigPart);
+  if (!sigBytes) return null;
   const signingInput = `${headerPart}.${payloadPart}`;
 
   const key = await crypto.subtle.importKey(
@@ -143,7 +155,6 @@ export async function verifyJwtHs256<T extends Record<string, unknown>>(
     false,
     ['verify'],
   );
-  const sigBytes = base64UrlToBytes(sigPart);
   const valid = await crypto.subtle.verify(
     'HMAC',
     key,
@@ -260,6 +271,31 @@ export async function verifyTotpCode(
     if (otp === normalized) return true;
   }
   return false;
+}
+
+export async function hashPasswordPbkdf2(
+  plainPassword: string,
+  iterations = 10_000,
+): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(plainPassword),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: salt as BufferSource,
+      iterations,
+      hash: 'SHA-256',
+    },
+    baseKey,
+    256,
+  );
+  return `pbkdf2_sha256$${iterations}$${bytesToHex(salt)}$${bytesToHex(new Uint8Array(bits))}`;
 }
 
 /**

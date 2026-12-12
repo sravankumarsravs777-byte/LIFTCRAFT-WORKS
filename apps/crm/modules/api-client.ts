@@ -1,10 +1,18 @@
-const DEFAULT_API_BASE =
-  process.env.NODE_ENV === 'production'
-    ? 'https://api.liftcraftworks.in/api/v1'
-    : 'http://localhost:4000/api/v1';
-const API_BASE = (
-  process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || DEFAULT_API_BASE
-).replace(/\/+$/, '');
+const configuredApiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+
+function resolveApiBaseUrl(): string {
+  if (configuredApiBase) {
+    return configuredApiBase.replace(/\/+$/, '');
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    return 'http://localhost:4000/api/v1';
+  }
+  throw new Error(
+    'NEXT_PUBLIC_API_BASE_URL must be configured for staging and production builds.',
+  );
+}
+
+const API_BASE = resolveApiBaseUrl();
 
 const ACCESS_KEY = 'lcw_crm_access_token';
 const REFRESH_KEY = 'lcw_crm_refresh_token';

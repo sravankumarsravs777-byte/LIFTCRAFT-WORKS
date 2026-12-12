@@ -19,6 +19,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run build
+      - name: Build monorepo workspaces
+        env:
+          NODE_ENV: production
+          NEXT_PUBLIC_API_BASE_URL: https://api.liftcraftworks.in/api/v1
+          NEXT_PUBLIC_SITE_URL: https://liftcraftworks.in
+          NEXT_PUBLIC_CRM_URL: https://crm.liftcraftworks.in
+          NEXT_PUBLIC_CONTACT_EMAIL: contact@liftcraftworks.in
+        run: pnpm run build
       - run: pnpm run typecheck
       - run: pnpm run test

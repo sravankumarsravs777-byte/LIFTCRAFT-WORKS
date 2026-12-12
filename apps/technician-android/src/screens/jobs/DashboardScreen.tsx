@@ -8,12 +8,19 @@ import {
   View,
 } from 'react-native';
 import { LCW_BRAND } from '@lcw/shared';
-import { colors, LcwBadge, LcwButton, LcwCard } from '../../components/LcwUi';
+import {
+  colors,
+  LcwBadge,
+  LcwButton,
+  LcwCard,
+  useLcwResponsiveLayout,
+} from '../../components/LcwUi';
 import { offlineDb } from '../../database/sqlite';
 import { useTechnicianAuth } from '../../services/auth-context';
 import { syncEngine } from '../../sync/sync-engine';
 
 export function DashboardScreen({ navigation }: { navigation: any }) {
+  const { columns, contentWidth, isTablet } = useLcwResponsiveLayout();
   const { session } = useTechnicianAuth();
   const [counts, setCounts] = useState({
     assignedJobs: 0,
@@ -76,7 +83,7 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
         </View>
       </LcwCard>
 
-      <View style={styles.grid}>
+      <View style={[styles.grid, { width: contentWidth, alignSelf: 'center' }]}>
         {[
           ['Assigned Jobs', counts.assignedJobs],
           ['Pending Jobs', counts.pendingJobs],
@@ -85,7 +92,17 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
           ['Material Requests', counts.materialRequests],
           ['Pending Sync', counts.pendingSync],
         ].map(([label, val]) => (
-          <View key={String(label)} style={styles.kpiBox}>
+          <View
+            key={String(label)}
+            style={[
+              styles.kpiBox,
+              {
+                width: `${100 / columns - 1}%`,
+                minWidth: isTablet ? 180 : 132,
+                padding: isTablet ? 18 : 14,
+              },
+            ]}
+          >
             <Text style={styles.kpiLabel}>{label}</Text>
             <Text style={styles.kpiVal}>{val}</Text>
           </View>
@@ -117,7 +134,7 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, backgroundColor: colors.LIGHT_BACKGROUND, padding: 16 },
+  scroll: { flexGrow: 1, backgroundColor: colors.LIGHT_BACKGROUND, paddingVertical: 16 },
   welcomeHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -153,10 +170,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   kpiBox: {
-    width: '48.5%',
     backgroundColor: colors.WHITE,
     borderRadius: 12,
-    padding: 14,
     borderWidth: 1,
     borderColor: colors.BORDER_SUBTLE,
     marginBottom: 10,

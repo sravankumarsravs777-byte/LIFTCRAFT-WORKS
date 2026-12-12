@@ -9,6 +9,8 @@ import { DocumentUploadScreen } from '../screens/auth/DocumentUploadScreen';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { ProfileDetailsScreen } from '../screens/auth/ProfileDetailsScreen';
 import { RegistrationScreen } from '../screens/auth/RegistrationScreen';
+import { RegistrationConfirmationScreen } from '../screens/auth/RegistrationConfirmationScreen';
+import { SetupPasswordScreen } from '../screens/auth/SetupPasswordScreen';
 import { SplashScreen } from '../screens/auth/SplashScreen';
 import { VerificationStatusScreen } from '../screens/auth/VerificationStatusScreen';
 import { DashboardScreen } from '../screens/jobs/DashboardScreen';
@@ -77,6 +79,16 @@ export function RootNavigator() {
               name="Registration"
               component={RegistrationScreen}
               options={{ title: 'Technician Registration' }}
+            />
+            <Stack.Screen
+              name="RegistrationConfirmation"
+              component={RegistrationConfirmationScreen}
+              options={{ title: 'Registration Status' }}
+            />
+            <Stack.Screen
+              name="SetupPassword"
+              component={SetupPasswordScreen}
+              options={{ title: 'Set Up Password' }}
             />
           </>
         ) : !isVerifiedActive ? (

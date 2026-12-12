@@ -99,6 +99,8 @@ describe('@lcw/worker core compatibility & security', () => {
 
     const tampered = await verifyJwtHs256(`${token}x`, secret);
     expect(tampered).toBeNull();
+    expect(await verifyJwtHs256('a.b.c', secret)).toBeNull();
+    expect(await verifyShortLivedToken('a.c', secret)).toBeNull();
 
     const mfa = await signShortLivedToken({ purpose: 'mfa_challenge', userId: 'u1' }, secret, 60);
     const verifiedMfa = await verifyShortLivedToken<{ purpose: string; userId: string }>(mfa, secret);
@@ -166,5 +168,369 @@ describe('@lcw/worker core compatibility & security', () => {
     expect(out.sanitizedHtml).not.toContain('<h1');
     expect(out.tocItems.map((t) => t.id)).toEqual(['main-title', 'lift-safety', 'ard-checks']);
     expect(out.wordCount).toBeGreaterThan(0);
+  });
+
+  it('handles staging CORS preflight for CRM & Website, rejects unauthorized origins, and preserves CORS on errors', async () => {
+    const app = createApp();
+    const env = makeMockEnv({
+      NODE_ENV: 'staging',
+      MONGODB_DB_NAME: 'lcw_staging',
+      CORS_ORIGINS: 'https://staging.lcw-website.pages.dev,https://staging.lcw-crm.pages.dev',
+    });
+
+    const crmPreflight = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/crm/login', {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://staging.lcw-crm.pages.dev',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'Content-Type, Authorization',
+        },
+      }),
+      env,
+    );
+    expect(crmPreflight.status).toBe(204);
+    expect(crmPreflight.headers.get('access-control-allow-origin')).toBe(
+      'https://staging.lcw-crm.pages.dev',
+    );
+    expect(crmPreflight.headers.get('access-control-allow-credentials')).toBeNull();
+    expect(crmPreflight.headers.get('access-control-allow-methods')).toContain('POST');
+    expect(crmPreflight.headers.get('access-control-allow-headers')).toContain('Authorization');
+    expect(crmPreflight.headers.get('vary')).toContain('Origin');
+
+    const sitePreflight = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/public/enquiries', {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://staging.lcw-website.pages.dev',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'content-type, authorization',
+        },
+      }),
+      env,
+    );
+    expect(sitePreflight.status).toBe(204);
+    expect(sitePreflight.headers.get('access-control-allow-origin')).toBe(
+      'https://staging.lcw-website.pages.dev',
+    );
+
+    const upperOriginPreflight = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/crm/login', {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'HTTPS://STAGING.LCW-CRM.PAGES.DEV',
+          'Access-Control-Request-Method': 'POST',
+        },
+      }),
+      env,
+    );
+    expect(upperOriginPreflight.status).toBe(204);
+    expect(upperOriginPreflight.headers.get('access-control-allow-origin')).toBe(
+      'HTTPS://STAGING.LCW-CRM.PAGES.DEV',
+    );
+
+    const evilPreflight = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/crm/login', {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://evil.example.com',
+          'Access-Control-Request-Method': 'POST',
+        },
+      }),
+      env,
+    );
+    expect(evilPreflight.headers.get('access-control-allow-origin')).toBeNull();
+
+    const poolThrowing = {
+      checkRateLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 19, resetAt: Date.now() + 60000 }),
+      findOne: vi.fn().mockRejectedValue(new Error('MONGODB_URI secret is not configured in Worker environment')),
+    };
+    const errorEnv = makeMockEnv({
+      NODE_ENV: 'staging',
+      MONGODB_DB_NAME: 'lcw_staging',
+      CORS_ORIGINS: 'https://staging.lcw-website.pages.dev,https://staging.lcw-crm.pages.dev',
+      MONGO_POOL: {
+        idFromName: vi.fn(() => 'pool'),
+        get: vi.fn(() => poolThrowing),
+      } as unknown as WorkerEnv['MONGO_POOL'],
+    });
+    const errRes = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/crm/login', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://staging.lcw-crm.pages.dev',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ identifier: 'admin@liftcraftworks.in', password: 'test-password' }),
+      }),
+      errorEnv,
+    );
+    expect(errRes.status).toBe(500);
+    expect(errRes.headers.get('access-control-allow-origin')).toBe(
+      'https://staging.lcw-crm.pages.dev',
+    );
+  });
+
+  it('authenticates POST /api/v1/auth/crm/login and GET /api/v1/auth/me with staging CORS headers', async () => {
+    const app = createApp();
+    const userId = '675700000000000000000010';
+    const roleId = '675700000000000000000020';
+    const plain = 'TestPass#123';
+    const salt = new Uint8Array(16).fill(7);
+    const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(plain), 'PBKDF2', false, ['deriveBits']);
+    const derived = new Uint8Array(
+      await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 1000, hash: 'SHA-256' }, baseKey, 256),
+    );
+    const toHex = (b: Uint8Array) => Array.from(b).map((x) => x.toString(16).padStart(2, '0')).join('');
+    const passwordHash = `pbkdf2_sha256$1000$${toHex(salt)}$${toHex(derived)}`;
+
+    const pool = {
+      checkRateLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 19, resetAt: Date.now() + 60000 }),
+      findOne: vi.fn().mockImplementation(async (collection: string) => {
+        if (collection === 'users') {
+          return JSON.stringify({
+            _id: { $oid: userId },
+            fullName: 'Staging Admin',
+            mobile: '9876543210',
+            email: 'admin@liftcraftworks.in',
+            passwordHash,
+            userType: 'CRM_STAFF',
+            status: 'ACTIVE',
+            roleId: { $oid: roleId },
+            extraPermissions: [],
+            refreshTokenHashes: [],
+          });
+        }
+        if (collection === 'roles') {
+          return JSON.stringify({ _id: { $oid: roleId }, name: 'SUPER_ADMIN', permissionKeys: ['*'] });
+        }
+        return null;
+      }),
+      updateOne: vi.fn().mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+      insertOne: vi.fn().mockResolvedValue(JSON.stringify({ insertedId: { $oid: '675700000000000000000099' }, acknowledged: true })),
+    };
+
+    const env = makeMockEnv({
+      NODE_ENV: 'staging',
+      MONGODB_DB_NAME: 'lcw_staging',
+      CORS_ORIGINS: 'https://staging.lcw-website.pages.dev,https://staging.lcw-crm.pages.dev',
+      MONGO_POOL: {
+        idFromName: vi.fn(() => 'pool'),
+        get: vi.fn(() => pool),
+      } as unknown as WorkerEnv['MONGO_POOL'],
+    });
+
+    const loginRes = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/crm/login', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://staging.lcw-crm.pages.dev',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ identifier: 'admin@liftcraftworks.in', password: plain }),
+      }),
+      env,
+    );
+    expect(loginRes.status).toBe(201);
+    expect(loginRes.headers.get('access-control-allow-origin')).toBe('https://staging.lcw-crm.pages.dev');
+    const loginJson = (await loginRes.json()) as {
+      success: boolean;
+      data: { accessToken: string; refreshToken: string; user: { role: string } };
+    };
+    expect(loginJson.success).toBe(true);
+    expect(loginJson.data.accessToken).toBeTruthy();
+    expect(loginJson.data.user.role).toBe('SUPER_ADMIN');
+
+    const badLoginRes = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/crm/login', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://staging.lcw-crm.pages.dev',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ identifier: 'admin@liftcraftworks.in', password: 'WrongPassword!' }),
+      }),
+      env,
+    );
+    expect(badLoginRes.status).toBe(401);
+    expect(badLoginRes.headers.get('access-control-allow-origin')).toBe('https://staging.lcw-crm.pages.dev');
+
+    const unauthMe = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/me', {
+        headers: { Origin: 'https://staging.lcw-crm.pages.dev' },
+      }),
+      env,
+    );
+    expect(unauthMe.status).toBe(401);
+    expect(unauthMe.headers.get('access-control-allow-origin')).toBe('https://staging.lcw-crm.pages.dev');
+
+    const authMe = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/me', {
+        headers: {
+          Origin: 'https://staging.lcw-crm.pages.dev',
+          Authorization: `Bearer ${loginJson.data.accessToken}`,
+        },
+      }),
+      env,
+    );
+    expect(authMe.status).toBe(200);
+    expect(authMe.headers.get('access-control-allow-origin')).toBe('https://staging.lcw-crm.pages.dev');
+
+    const refreshTokenHash = await sha256Hex(loginJson.data.refreshToken);
+    const futureExpiry = new Date(Date.now() + 86400 * 1000).toISOString();
+    const origFindOne = pool.findOne;
+    pool.findOne = vi.fn().mockImplementation(async (collection: string) => {
+      if (collection === 'users') {
+        return JSON.stringify({
+          _id: { $oid: userId },
+          fullName: 'Staging Admin',
+          mobile: '9876543210',
+          email: 'admin@liftcraftworks.in',
+          passwordHash,
+          userType: 'CRM_STAFF',
+          status: 'ACTIVE',
+          roleId: { $oid: roleId },
+          extraPermissions: [],
+          refreshTokenHashes: [{ tokenHash: refreshTokenHash, deviceId: 'crm-web', expiresAt: futureExpiry }],
+        });
+      }
+      return origFindOne(collection);
+    });
+
+    const refreshRes = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/refresh', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://staging.lcw-crm.pages.dev',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refreshToken: loginJson.data.refreshToken }),
+      }),
+      env,
+    );
+    expect(refreshRes.status).toBe(201);
+    expect(refreshRes.headers.get('access-control-allow-origin')).toBe('https://staging.lcw-crm.pages.dev');
+
+    const notFoundRes = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/does-not-exist', {
+        headers: { Origin: 'https://staging.lcw-crm.pages.dev' },
+      }),
+      env,
+    );
+    expect(notFoundRes.status).toBe(404);
+    expect(notFoundRes.headers.get('access-control-allow-origin')).toBe('https://staging.lcw-crm.pages.dev');
+
+    const limitedUserToken = await signJwtHs256({ sub: userId, userType: 'CRM_STAFF' }, env.JWT_ACCESS_SECRET!, 300);
+    pool.findOne = vi.fn().mockImplementation(async (collection: string) => {
+      if (collection === 'users') {
+        return JSON.stringify({
+          _id: { $oid: userId },
+          fullName: 'Staff User',
+          mobile: '9876543210',
+          userType: 'CRM_STAFF',
+          status: 'ACTIVE',
+          roleId: { $oid: roleId },
+          extraPermissions: [],
+        });
+      }
+      if (collection === 'roles') {
+        return JSON.stringify({ _id: { $oid: roleId }, name: 'VIEWER', permissionKeys: ['enquiries.read'] });
+      }
+      return null;
+    });
+    const forbiddenRes = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/settings/payment', {
+        headers: {
+          Origin: 'https://staging.lcw-crm.pages.dev',
+          Authorization: `Bearer ${limitedUserToken}`,
+        },
+      }),
+      env,
+    );
+    expect(forbiddenRes.status).toBe(403);
+    expect(forbiddenRes.headers.get('access-control-allow-origin')).toBe('https://staging.lcw-crm.pages.dev');
+  });
+
+  it('aligns Worker collection names with NestJS Mongoose schemas', async () => {
+    const { COLLECTIONS } = await import('../src/lib/db');
+    expect(COLLECTIONS.GPS_EVENTS).toBe('gpsCheckins');
+    expect(COLLECTIONS.AGREEMENT_TEMPLATES).toBe('agreement_templates');
+    expect(COLLECTIONS.DOCUMENTS).toBe('documentRecords');
+    expect(COLLECTIONS.VERIFICATION_DOCUMENTS).toBe('verificationDocuments');
+    expect(COLLECTIONS.SETTINGS).toBe('paymentSettings');
+    expect(COLLECTIONS.EMPLOYEE_ATTENDANCE).toBe('attendanceRecords');
+    expect(COLLECTIONS.EMPLOYEE_LEAVES).toBe('leaveRequests');
+    expect(COLLECTIONS.MOBILE_PROGRESS).toBe('siteProgress');
+    expect(COLLECTIONS.MOBILE_REPORTS).toBe('siteReports');
+  });
+
+  it('supports technician registration and login routes for the Android app', async () => {
+    const app = createApp();
+    const { hashPasswordPbkdf2 } = await import('../src/lib/crypto');
+    const passwordHash = await hashPasswordPbkdf2('TechPass123!');
+    const techUserId = '675700000000000000000011';
+    const techProfileId = '675700000000000000000012';
+    const roleId = '675700000000000000000013';
+
+    const pool = {
+      checkRateLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 19, resetAt: Date.now() + 60_000 }),
+      findOne: vi.fn().mockImplementation(async (collection: string) => {
+        if (collection === 'users') {
+          return JSON.stringify({
+            _id: { $oid: techUserId },
+            fullName: 'Ravi Kumar',
+            mobile: '9000000001',
+            email: 'tech@liftcraftworks.in',
+            passwordHash,
+            userType: 'TECHNICIAN',
+            status: 'ACTIVE',
+            roleId: { $oid: roleId },
+          });
+        }
+        if (collection === 'technicians') {
+          return JSON.stringify({
+            _id: { $oid: techProfileId },
+            technicianCode: 'LCW-TECH-0001',
+            userId: { $oid: techUserId },
+            firstName: 'Ravi',
+            lastName: 'Kumar',
+            mobile: '9000000001',
+            email: 'tech@liftcraftworks.in',
+            verificationStatus: 'VERIFIED',
+            isActive: true,
+          });
+        }
+        return null;
+      }),
+      updateOne: vi.fn().mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+      insertOne: vi.fn().mockResolvedValue(
+        JSON.stringify({ insertedId: { $oid: '675700000000000000000099' }, acknowledged: true }),
+      ),
+    };
+
+    const env = makeMockEnv({
+      NODE_ENV: 'staging',
+      MONGO_POOL: {
+        idFromName: vi.fn().mockReturnValue('pool-id'),
+        get: vi.fn().mockReturnValue(pool),
+      } as unknown as WorkerEnv['MONGO_POOL'],
+    });
+
+    const res = await app.fetch(
+      new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/technician/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile: '9000000001', password: 'TechPass123!' }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      success: boolean;
+      data: { accessToken: string; refreshToken: string; technician: { technicianCode: string } };
+    };
+    expect(body.success).toBe(true);
+    expect(typeof body.data.accessToken).toBe('string');
+    expect(body.data.technician.technicianCode).toBe('LCW-TECH-0001');
   });
 });
