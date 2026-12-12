@@ -40,6 +40,11 @@ export function Navbar() {
     };
   }, []);
 
+  useEffect(() => {
+    setMobileOpen(false);
+    setServicesOpen(false);
+  }, [pathname]);
+
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname.startsWith(href);
 
@@ -50,7 +55,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-lcw-white/95 shadow-sm backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-lcw-content items-center justify-between gap-3 px-page-xs py-3 mobile:px-page-mobile tablet:px-page-tablet desktop:px-page-desktop wide:px-page-wide">
         {/* Left: Brand Logo */}
         <Link
           href="/"
@@ -258,10 +263,11 @@ export function Navbar() {
         {/* Mobile Menu Toggle */}
         <button
           type="button"
-          className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-lcw-white px-3 py-2 text-sm font-semibold text-lcw-navy transition-colors hover:bg-lcw-bg lg:hidden"
+          className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-200 bg-lcw-white px-3 py-2 text-sm font-semibold text-lcw-navy transition-colors hover:bg-lcw-bg lg:hidden"
           onClick={() => setMobileOpen((prev) => !prev)}
           aria-label="Toggle navigation menu"
           aria-expanded={mobileOpen}
+          aria-controls="lcw-mobile-navigation"
         >
           {mobileOpen ? 'Close' : 'Menu'}
         </button>
@@ -269,7 +275,10 @@ export function Navbar() {
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="max-h-[82vh] overflow-y-auto border-t border-slate-200 bg-lcw-white px-4 py-4 shadow-md lg:hidden">
+        <div
+          id="lcw-mobile-navigation"
+          className="max-h-[82dvh] overflow-y-auto border-t border-slate-200 bg-lcw-white px-page-xs py-4 shadow-md mobile:px-page-mobile lg:hidden"
+        >
           <div className="flex flex-col gap-1.5">
             <Link
               href="/"
@@ -390,18 +399,18 @@ export function Navbar() {
             >
               Contact
             </Link>
-            <div className="mt-3 grid grid-cols-2 gap-2.5">
+            <div className="mt-3 grid grid-cols-1 gap-2.5 mobile:grid-cols-2">
               <Link
                 href="/contact"
                 onClick={() => setMobileOpen(false)}
-                className="rounded-full border border-slate-300 px-4 py-2.5 text-center text-sm font-semibold text-lcw-navy"
+                className="flex min-h-11 items-center justify-center rounded-full border border-slate-300 px-4 py-2.5 text-center text-sm font-semibold text-lcw-navy"
               >
                 Contact Us
               </Link>
               <Link
                 href="/quote"
                 onClick={() => setMobileOpen(false)}
-                className="rounded-full bg-lcw-blue px-4 py-2.5 text-center text-sm font-semibold text-lcw-white"
+                className="flex min-h-11 items-center justify-center rounded-full bg-lcw-blue px-4 py-2.5 text-center text-sm font-semibold text-lcw-white"
               >
                 Get a Quote
               </Link>

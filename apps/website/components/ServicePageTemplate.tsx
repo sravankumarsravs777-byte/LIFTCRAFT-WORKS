@@ -12,6 +12,8 @@ import {
   JsonLd,
 } from './JsonLd';
 import { QuoteEnquiryForm } from './QuoteEnquiryForm';
+import { ResponsiveContainer } from './ResponsiveContainer';
+import { ResponsiveGrid } from './ResponsiveGrid';
 import { VideoTestimonialsSection } from './VideoTestimonialsSection';
 
 interface ServicePageTemplateProps {
@@ -50,7 +52,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
 
       {/* 1 & 2. Premium Hero Section + Relevant Service Image */}
       <section className="bg-lcw-navy py-12 text-lcw-white sm:py-16">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <ResponsiveContainer>
           <Breadcrumbs
             tone="dark"
             items={[
@@ -66,7 +68,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
               <span className="inline-block rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-bold uppercase tracking-widest text-blue-300">
                 {service.divisionLabel} &bull; Hyderabad &amp; Telangana
               </span>
-              <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl">
+              <h1 className="mt-3 text-fluid-h1 font-extrabold tracking-tight">
                 {service.title}
               </h1>
               <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-300">
@@ -108,11 +110,11 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
               </div>
             </div>
           </div>
-        </div>
+        </ResponsiveContainer>
       </section>
 
       {/* Main Content */}
-      <div className="mx-auto max-w-7xl space-y-14 px-4 py-12 sm:px-6 lg:px-8">
+      <ResponsiveContainer className="space-y-12 py-10 tablet:space-y-14 tablet:py-12">
         {/* 3, 4, 5, 6 & 8. Overview + Problems/Solutions + Key Features + Technical Info */}
         <section className="grid gap-8 lg:grid-cols-3">
           <div className="space-y-8 lg:col-span-2">
@@ -309,7 +311,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
             <h2 className="text-2xl font-extrabold text-lcw-navy">
               Related Engineering Services
             </h2>
-            <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <ResponsiveGrid className="mt-5">
               {relatedServices.map((rel) => (
                 <Link
                   key={rel.slug}
@@ -330,7 +332,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
                   </span>
                 </Link>
               ))}
-            </div>
+            </ResponsiveGrid>
           </section>
         )}
 
@@ -341,7 +343,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
             heading={`Request a Quote: ${service.title}`}
           />
         </section>
-      </div>
+      </ResponsiveContainer>
     </div>
   );
 }

@@ -202,7 +202,7 @@ export default async function HomePage() {
           <div className="absolute inset-0 bg-gradient-to-t from-[#071A32]/85 via-transparent to-[#071A32]/40" />
         </div>
 
-        <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
+        <div className="relative mx-auto w-full max-w-lcw-content px-page-xs py-12 mobile:px-page-mobile tablet:px-page-tablet tablet:py-16 desktop:px-page-desktop desktop:py-20 wide:px-page-wide">
           <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
             {/* Left Side: 50-55% Content */}
             <div className="lcw-fade-in lg:col-span-7">
@@ -215,11 +215,11 @@ export default async function HomePage() {
 
               {heroSec?.heading &&
               heroSec.heading !== 'Moving People. Powering Buildings. Building Trust.' ? (
-                <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl lg:text-[3.35rem]">
+                <h1 className="mt-5 text-fluid-h1 font-extrabold leading-[1.08] tracking-tight">
                   {heroSec.heading}
                 </h1>
               ) : (
-                <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl lg:text-[3.35rem]">
+                <h1 className="mt-5 text-fluid-h1 font-extrabold leading-[1.08] tracking-tight">
                   <span className="block">Moving People.</span>
                   <span className="block">
                     <span className="text-blue-400">Powering</span> Buildings.

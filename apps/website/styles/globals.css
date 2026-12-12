@@ -35,3 +35,59 @@ body {
     animation: none;
   }
 }
+
+@keyframes lcwLoaderLogo {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-6px) scale(1.02);
+  }
+}
+
+@keyframes lcwLoaderDot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.lcw-loader-logo {
+  animation: lcwLoaderLogo 1.8s ease-in-out infinite;
+}
+
+.lcw-page-loader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lcw-page-loader span {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #2563eb;
+  animation: lcwLoaderDot 1.2s ease-in-out infinite;
+}
+
+.lcw-page-loader span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.lcw-page-loader span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lcw-loader-logo,
+  .lcw-page-loader span {
+    animation: none;
+  }
+}

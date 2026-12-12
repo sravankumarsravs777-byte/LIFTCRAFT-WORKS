@@ -2,6 +2,7 @@ import Link from 'next/link';
 import React from 'react';
 import { LCW_CONTACT } from '../lib/contact-config';
 import { BrandLogo } from './BrandLogo';
+import { ResponsiveContainer } from './ResponsiveContainer';
 
 const FOOTER_HIGHLIGHT_SERVICES = [
   { slug: 'passenger-elevators', title: 'Passenger Elevators' },
@@ -21,7 +22,7 @@ const FOOTER_HIGHLIGHT_SERVICES = [
 export function Footer() {
   return (
     <footer className="bg-lcw-navy pb-14 text-lcw-white sm:pb-0">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-4 lg:px-8">
+      <ResponsiveContainer className="grid gap-10 py-12 tablet:grid-cols-2 tablet:py-14 laptop:grid-cols-4">
         {/* Column 1 — Company */}
         <div>
           <BrandLogo variant="dark" />
@@ -173,10 +174,10 @@ export function Footer() {
             </div>
           </div>
         </div>
-      </div>
+      </ResponsiveContainer>
 
       <div className="border-t border-white/10 bg-[#051224]">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-4 text-xs text-slate-300 sm:flex-row sm:px-6 lg:px-8">
+        <ResponsiveContainer className="flex flex-col items-center justify-between gap-2 py-4 text-xs text-slate-300 tablet:flex-row">
           <p>
             &copy; {new Date().getFullYear()} {LCW_CONTACT.companyName} (
             {LCW_CONTACT.shortName}). All rights reserved.
@@ -193,7 +194,7 @@ export function Footer() {
             </Link>
             <span>Lifts &amp; Elevators &bull; CCTV &amp; Security &bull; Electrical</span>
           </div>
-        </div>
+        </ResponsiveContainer>
       </div>
     </footer>
   );
