@@ -1341,7 +1341,7 @@ export default function CrmDashboardPage() {
                   </Link>
                 )}
               </div>
-              {summary && summary.recentActivities.length > 0 ? (
+              {summary && Array.isArray(summary.recentActivities) && summary.recentActivities.length > 0 ? (
                 <ul className="mt-3 divide-y divide-slate-100">
                   {summary.recentActivities.slice(0, 6).map((act) => (
                     <li key={act._id} className="py-2.5 text-xs">
