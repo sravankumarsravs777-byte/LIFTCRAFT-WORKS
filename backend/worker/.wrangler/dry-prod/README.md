@@ -1,1 +1,0 @@
-This folder contains the built output assets for the worker "lcw-api" generated at 2026-12-12T11:05:11.458Z.
