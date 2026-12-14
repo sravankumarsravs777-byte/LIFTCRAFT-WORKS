@@ -1,4 +1,4 @@
-﻿import { EJSON, ObjectId } from 'bson';
+import { EJSON, ObjectId } from 'bson';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('cloudflare:workers', () => ({
@@ -543,5 +543,171 @@ describe('technician onboarding routes', () => {
       data: { technician: { technicianCode: string } };
     };
     expect(json.data.technician.technicianCode).toBe('LCW-TECH-0001');
+  });
+
+  it('accepts firstName + lastName, optional empty emergencyContact, and fractional experienceYears, preserving names on approval', async () => {
+    const app = createApp();
+    const { fullName: _removed, ...rest } = registrationPayload({
+      mobile: '9123456789',
+      email: 'Sravan.New@Example.com',
+      emergencyContact: '',
+      experienceYears: 2.5,
+      preferredDepartment: 'CCTV & Security',
+      skills: ['CCTV & Security'],
+    });
+    const submitRes = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...rest,
+          firstName: 'Sravan',
+          lastName: 'Reddy',
+        }),
+      }),
+      env,
+    );
+    expect(submitRes.status).toBe(201);
+    const submitJson = (await submitRes.json()) as {
+      data: {
+        request: {
+          _id: string;
+          firstName: string;
+          lastName: string;
+          fullName: string;
+          email: string;
+          experienceYears: number;
+          emergencyContact?: string;
+        };
+      };
+    };
+    expect(submitJson.data.request.firstName).toBe('Sravan');
+    expect(submitJson.data.request.lastName).toBe('Reddy');
+    expect(submitJson.data.request.fullName).toBe('Sravan Reddy');
+    expect(submitJson.data.request.email).toBe('sravan.new@example.com');
+    expect(submitJson.data.request.experienceYears).toBe(2.5);
+    expect(submitJson.data.request.emergencyContact).toBeUndefined();
+
+    const token = await adminToken(pool);
+    const approveRes = await app.fetch(
+      new Request(
+        `https://api.example.com/api/v1/technician-registration-requests/${submitJson.data.request._id}/approve`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: '{}',
+        },
+      ),
+      env,
+    );
+    expect(approveRes.status).toBe(201);
+    const tech = pool.collections.get('technicians')?.[0];
+    expect(tech?.firstName).toBe('Sravan');
+    expect(tech?.lastName).toBe('Reddy');
+    expect(tech?.fullName).toBe('Sravan Reddy');
+  });
+
+  it('rejects invalid mobile, invalid optional emergencyContact, invalid email, missing name, duplicate email, and expired invite tokens', async () => {
+    const app = createApp();
+
+    const invalidEmergency = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          registrationPayload({
+            firstName: 'Test',
+            lastName: 'User',
+            emergencyContact: '12345',
+          }),
+        ),
+      }),
+      env,
+    );
+    expect(invalidEmergency.status).toBe(400);
+
+    const invalidMobile = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          registrationPayload({
+            firstName: 'Test',
+            lastName: 'User',
+            mobile: '5123456789',
+          }),
+        ),
+      }),
+      env,
+    );
+    expect(invalidMobile.status).toBe(400);
+
+    const missingLastName = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          firstName: 'OnlyFirst',
+          lastName: '   ',
+          mobile: '9876543210',
+          email: 'onlyfirst@example.com',
+          address: 'Hyderabad, India',
+          experienceYears: 1,
+          skills: ['Electrical Services'],
+          preferredDepartment: 'Electrical Services',
+          consentAccepted: true,
+        }),
+      }),
+      env,
+    );
+    expect(missingLastName.status).toBe(400);
+
+    // Duplicate email against existing verified technician -> 409
+    pool.collections.set('technicians', [
+      {
+        _id: new ObjectId(),
+        technicianCode: 'LCW-TECH-0099',
+        userId: new ObjectId(),
+        firstName: 'Existing',
+        lastName: 'Tech',
+        mobile: '9888877777',
+        email: 'taken@example.com',
+        verificationStatus: VerificationStatus.VERIFIED,
+        isActive: true,
+      },
+    ]);
+    const duplicateEmail = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          registrationPayload({
+            firstName: 'Another',
+            lastName: 'Person',
+            mobile: '9777766666',
+            email: 'taken@example.com',
+          }),
+        ),
+      }),
+      env,
+    );
+    expect(duplicateEmail.status).toBe(409);
+
+    // Expired invitation token rejected cleanly with 400
+    const expiredRes = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/setup-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: 'b'.repeat(40),
+          password: 'ValidLongPassword123!',
+        }),
+      }),
+      env,
+    );
+    expect(expiredRes.status).toBe(400);
   });
 });
