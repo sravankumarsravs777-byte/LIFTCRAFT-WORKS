@@ -1,0 +1,485 @@
+import React from 'react';
+import {
+  AccessibilityInfo,
+  Dimensions,
+  Text,
+  TextInput,
+  TouchableOpacity,
+} from 'react-native';
+import ReactTestRenderer from 'react-test-renderer';
+
+jest.mock('@react-native-community/netinfo', () => ({
+  addEventListener: jest.fn(() => jest.fn()),
+  fetch: jest.fn(async () => ({ isConnected: true, isInternetReachable: true })),
+}));
+
+jest.mock('@react-native-community/geolocation', () => ({
+  getCurrentPosition: jest.fn(),
+}));
+
+jest.mock('react-native-image-picker', () => ({
+  launchCamera: jest.fn(),
+  launchImageLibrary: jest.fn(),
+}));
+
+jest.mock('react-native-safe-area-context', () => {
+  const actual = jest.requireActual('react-native-safe-area-context');
+  return {
+    ...actual,
+    SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
+    SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+    useSafeAreaInsets: () => ({ top: 24, bottom: 16, left: 0, right: 0 }),
+  };
+});
+
+const mockSecureMap = new Map<string, string>();
+jest.mock('../src/services/secure-storage', () => ({
+  secureStorage: {
+    setItem: jest.fn(async (k: string, v: string) => {
+      mockSecureMap.set(k, v);
+    }),
+    getItem: jest.fn(async (k: string) => mockSecureMap.get(k) ?? null),
+    removeItem: jest.fn(async (k: string) => {
+      mockSecureMap.delete(k);
+    }),
+  },
+}));
+
+import App from '../App';
+import { LiquidAuthScreen } from '../src/screens/auth/LiquidAuthScreen';
+import { TechnicianAuthProvider } from '../src/services/auth-context';
+import {
+  clearAuthTokens,
+  getAccessToken,
+  getSavedLoginPreference,
+  mobileApiFetch,
+  saveAuthTokens,
+  saveLoginPreference,
+  subscribeAuthSessionExpired,
+} from '../src/services/api-client';
+import {
+  calculatePasswordStrength,
+  extractSetupToken,
+  parseLoginIdentifier,
+  requestTechnicianPasswordReset,
+  submitTechnicianRegistrationRequest,
+  validateAccessRequestInput,
+  validateInviteActivationInput,
+} from '../src/services/auth-flow';
+import { offlineDb } from '../src/database/sqlite';
+
+function extractNodeText(children: unknown): string {
+  if (typeof children === 'string' || typeof children === 'number') {
+    return String(children);
+  }
+  if (Array.isArray(children)) {
+    return children.map(extractNodeText).join('');
+  }
+  return '';
+}
+
+function collectText(node: ReactTestRenderer.ReactTestInstance): string {
+  return node
+    .findAllByType(Text)
+    .map((t) => extractNodeText(t.props.children))
+    .join(' | ');
+}
+
+function findButtonByText(
+  root: ReactTestRenderer.ReactTestInstance,
+  label: string,
+): ReactTestRenderer.ReactTestInstance {
+  const buttons = root.findAllByType(TouchableOpacity);
+  const match = buttons.find(
+    (b) =>
+      b.props.accessibilityLabel === label ||
+      collectText(b).includes(label) ||
+      collectText(b).replace(/ \| /g, '').includes(label),
+  );
+  if (!match) {
+    throw new Error(`Button containing "${label}" not found`);
+  }
+  return match;
+}
+
+const activeTrees: ReactTestRenderer.ReactTestRenderer[] = [];
+
+afterEach(async () => {
+  while (activeTrees.length > 0) {
+    const t = activeTrees.pop();
+    if (t) {
+      await ReactTestRenderer.act(async () => {
+        t.unmount();
+      });
+    }
+  }
+});
+
+describe('Auth helpers and API integration', () => {
+  beforeEach(async () => {
+    mockSecureMap.clear();
+    await clearAuthTokens();
+    await offlineDb.clearAll();
+    jest.restoreAllMocks();
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+    jest
+      .spyOn(AccessibilityInfo, 'addEventListener')
+      .mockReturnValue({ remove: jest.fn() } as any);
+  });
+
+  test('parseLoginIdentifier normalizes Indian mobiles and flags Email/Employee ID', () => {
+    expect(parseLoginIdentifier('+91 98765 43210')).toEqual({
+      valid: true,
+      kind: 'mobile',
+      normalized: '9876543210',
+    });
+
+    const emailRes = parseLoginIdentifier('tech@liftcraftworks.in');
+    expect(emailRes.valid).toBe(false);
+    if (!emailRes.valid) {
+      expect(emailRes.kind).toBe('email');
+      expect(emailRes.message).toContain('/api/v1/auth/technician/login');
+    }
+
+    const empRes = parseLoginIdentifier('LCW-TECH-001');
+    expect(empRes.valid).toBe(false);
+    if (!empRes.valid) {
+      expect(empRes.kind).toBe('employee_id');
+    }
+
+    expect(parseLoginIdentifier('').valid).toBe(false);
+  });
+
+  test('calculatePasswordStrength evaluates weak to strong passwords', () => {
+    expect(calculatePasswordStrength('abc').label).toBe('Too Short');
+    expect(calculatePasswordStrength('shortpw1').label).toBe('Weak');
+    expect(calculatePasswordStrength('onlylowercasechars').label).toBe('Fair');
+    expect(calculatePasswordStrength('StrongTechPass1!').label).toBe('Strong');
+  });
+
+  test('extractSetupToken supports raw tokens and invitation URLs', () => {
+    const raw = 'a'.repeat(40);
+    expect(extractSetupToken(raw)).toBe(raw);
+    expect(
+      extractSetupToken(
+        `https://liftcraftworks.in/technician/setup-password?token=${raw}&src=email`,
+      ),
+    ).toBe(raw);
+  });
+
+  test('validateAccessRequestInput and validateInviteActivationInput enforce rules cleanly', () => {
+    const invalidReq = validateAccessRequestInput({
+      fullName: 'Sravan Kumar',
+      email: 'bad-email',
+      mobile: '9876543210',
+      emergencyContact: '9876543211',
+      address: 'Hyderabad',
+      experienceYears: '4',
+      skills: ['Elevators'],
+      preferredDepartment: 'Lifts & Elevators',
+      consentAccepted: true,
+    });
+    expect(invalidReq.valid).toBe(false);
+
+    const validReq = validateAccessRequestInput({
+      fullName: 'Sravan Kumar',
+      email: 'sravan@example.com',
+      mobile: '+91 98765 43210',
+      emergencyContact: '9876543211',
+      address: 'Madhapur, Hyderabad',
+      experienceYears: '4',
+      skills: ['Elevators & Lifts'],
+      preferredDepartment: 'Lifts & Elevators',
+      consentAccepted: true,
+    });
+    expect(validReq.valid).toBe(true);
+
+    const mismatchInvite = validateInviteActivationInput({
+      rawToken: 'x'.repeat(36),
+      password: 'ValidLongPassword123!',
+      confirmPassword: 'DifferentPassword123!',
+      termsAccepted: true,
+    });
+    expect(mismatchInvite.valid).toBe(false);
+  });
+
+  test('rememberMe keeps non-persistent tokens out of secureStorage and never saves passwords', async () => {
+    await saveAuthTokens('volatile-acc', 'volatile-ref', false);
+    expect(mockSecureMap.get('lcw_tech_access_token')).toBeUndefined();
+    expect(await getAccessToken()).toBe('volatile-acc');
+
+    await saveLoginPreference(true, '9876543210');
+    const pref = await getSavedLoginPreference();
+    expect(pref).toEqual({ rememberMe: true, identifier: '9876543210' });
+    expect(Array.from(mockSecureMap.values()).join(' ')).not.toContain(
+      'SecretPassword',
+    );
+  });
+
+  test('mobileApiFetch notifies session expired when 401 refresh fails and handles network errors', async () => {
+    await saveAuthTokens('expired-access', 'expired-refresh', true);
+    const expiredSpy = jest.fn();
+    const unsub = subscribeAuthSessionExpired(expiredSpy);
+
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ success: false, message: 'Token expired' }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ success: false, message: 'Refresh revoked' }),
+      });
+    (globalThis as any).fetch = fetchMock;
+
+    await expect(mobileApiFetch('/auth/me')).rejects.toThrow('Token expired');
+    expect(expiredSpy).toHaveBeenCalledTimes(1);
+    expect(await getAccessToken()).toBeNull();
+    unsub();
+
+    (globalThis as any).fetch = jest.fn().mockRejectedValueOnce(
+      new TypeError('Network request failed'),
+    );
+    await expect(mobileApiFetch('/jobs')).rejects.toThrow(
+      'Unable to reach the LCW server',
+    );
+  });
+
+  test('forgot password handles Worker 404 honestly and registration rejects duplicate 409', async () => {
+    (globalThis as any).fetch = jest.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: async () => ({ success: false, message: 'Not Found' }),
+    });
+
+    const resetRes = await requestTechnicianPasswordReset('9876543210');
+    expect(resetRes.supported).toBe(false);
+    expect(resetRes.message).toContain('404');
+
+    (globalThis as any).fetch = jest.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        success: false,
+        message: 'Mobile number or email is already registered or pending approval',
+      }),
+    });
+
+    await expect(
+      submitTechnicianRegistrationRequest({
+        fullName: 'Sravan Kumar',
+        mobile: '9876543210',
+        email: 'sravan@example.com',
+        address: 'Hyderabad, Telangana',
+        emergencyContact: '9876543211',
+        experienceYears: 3,
+        skills: ['Elevators & Lifts'],
+        preferredDepartment: 'Lifts & Elevators',
+        consentAccepted: true,
+      }),
+    ).rejects.toThrow('already registered');
+  });
+});
+
+describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () => {
+  beforeEach(async () => {
+    mockSecureMap.clear();
+    await clearAuthTokens();
+    await offlineDb.clearAll();
+    jest.restoreAllMocks();
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+    jest
+      .spyOn(AccessibilityInfo, 'addEventListener')
+      .mockReturnValue({ remove: jest.fn() } as any);
+  });
+
+  test.each([320, 360, 393, 430, 820])(
+    'renders cleanly across responsive breakpoint %ipx',
+    async (width) => {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width,
+        height: width >= 768 ? 1180 : 844,
+        scale: 2,
+        fontScale: 1,
+      });
+
+      let tree!: ReactTestRenderer.ReactTestRenderer;
+      await ReactTestRenderer.act(async () => {
+        tree = ReactTestRenderer.create(
+          <TechnicianAuthProvider>
+            <LiquidAuthScreen />
+          </TechnicianAuthProvider>,
+        );
+        activeTrees.push(tree);
+      });
+
+      const txt = collectText(tree.root);
+      expect(txt).toContain('Welcome Back!');
+      expect(txt).toContain('Your work. Your service. One platform.');
+      expect(txt).toContain('Sign In');
+    },
+  );
+
+  test('switches between Login, Create Account, and Forgot Password and toggles password visibility', async () => {
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(
+        <TechnicianAuthProvider>
+          <LiquidAuthScreen />
+        </TechnicianAuthProvider>,
+      );
+      activeTrees.push(tree);
+    });
+
+    // Toggle password visibility on Login
+    const inputsBefore = tree.root.findAllByType(TextInput);
+    const pwdBefore = inputsBefore.find(
+      (i) => i.props.accessibilityLabel === 'Password',
+    );
+    expect(pwdBefore?.props.secureTextEntry).toBe(true);
+
+    const showBtn = findButtonByText(tree.root, 'Show');
+    await ReactTestRenderer.act(async () => {
+      showBtn.props.onPress();
+    });
+
+    const pwdAfter = tree.root
+      .findAllByType(TextInput)
+      .find((i) => i.props.accessibilityLabel === 'Password');
+    expect(pwdAfter?.props.secureTextEntry).toBe(false);
+
+    // Switch to Create Account
+    const createAccountBtn = findButtonByText(
+      tree.root,
+      'New to LCW? Create Account',
+    );
+    await ReactTestRenderer.act(async () => {
+      createAccountBtn.props.onPress();
+    });
+
+    let allText = collectText(tree.root);
+    expect(allText).toContain('Hello, Technician!');
+    expect(allText).toContain('Join the LCW service workforce.');
+    expect(allText).toContain('Request Access');
+    expect(allText).toContain('Activate Invite');
+
+    // Switch to Activate Invite sub-tab
+    const inviteTab = findButtonByText(tree.root, 'Activate Invite');
+    await ReactTestRenderer.act(async () => {
+      inviteTab.props.onPress();
+    });
+    allText = collectText(tree.root);
+    expect(allText).toContain('Invitation Setup Token');
+    expect(allText).toContain('Activate Technician Account');
+
+    // Switch back to Sign In
+    const backSignIn = findButtonByText(
+      tree.root,
+      'Already have an account? Sign In',
+    );
+    await ReactTestRenderer.act(async () => {
+      backSignIn.props.onPress();
+    });
+    expect(collectText(tree.root)).toContain('Welcome Back');
+  });
+
+  test('shows invalid credentials error and navigates to Dashboard on verified login', async () => {
+    (globalThis as any).fetch = jest.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({ success: false, message: 'Invalid credentials' }),
+    });
+
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(<App />);
+      activeTrees.push(tree);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const idInput = tree.root
+      .findAllByType(TextInput)
+      .find((i) =>
+        String(i.props.accessibilityLabel || '').includes('Registered Mobile'),
+      )!;
+    const pwdInput = tree.root
+      .findAllByType(TextInput)
+      .find((i) => i.props.accessibilityLabel === 'Password')!;
+
+    await ReactTestRenderer.act(async () => {
+      idInput.props.onChangeText('9876543210');
+      pwdInput.props.onChangeText('wrongpass');
+    });
+
+    const signInBtn = tree.root
+      .findAllByType(TouchableOpacity)
+      .find((b) => b.props.accessibilityLabel === 'Sign In')!;
+
+    await ReactTestRenderer.act(async () => {
+      await signInBtn.props.onPress();
+    });
+
+    expect(collectText(tree.root)).toContain('Invalid credentials');
+
+    // Now simulate successful verified login + /auth/me + sync
+    (globalThis as any).fetch = jest.fn(async (url: string) => {
+      if (url.endsWith('/auth/technician/login')) {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            success: true,
+            data: {
+              accessToken: 'valid-jwt-access',
+              refreshToken: 'valid-jwt-refresh',
+              technician: {
+                id: 'tech-1',
+                technicianCode: 'LCW-TECH-001',
+                firstName: 'Sravan',
+                lastName: 'Kumar',
+                mobile: '9876543210',
+                email: 'sravan@liftcraftworks.in',
+                verificationStatus: 'VERIFIED',
+                isActive: true,
+              },
+            },
+          }),
+        };
+      }
+      if (url.endsWith('/auth/me')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: { userId: 'u1', userType: 'TECHNICIAN', role: 'TECHNICIAN' },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: { items: [] } }),
+      };
+    });
+
+    await ReactTestRenderer.act(async () => {
+      pwdInput.props.onChangeText('CorrectPass123!');
+    });
+    await ReactTestRenderer.act(async () => {
+      await signInBtn.props.onPress();
+    });
+
+    const dashboardText = collectText(tree.root);
+    expect(dashboardText).toContain('LCW-TECH-001');
+    expect(dashboardText).toContain('My Jobs');
+  });
+});

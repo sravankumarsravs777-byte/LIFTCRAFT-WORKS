@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { LCW_BRAND } from '@lcw/shared';
 import '../styles/globals.css';
 import { BackToTopButton } from '../components/BackToTopButton';
 import { FloatingContactButtons } from '../components/FloatingContactButtons';
@@ -13,6 +14,15 @@ import { LCW_CONTACT } from '../lib/contact-config';
 
 export const metadata: Metadata = {
   metadataBase: new URL(LCW_CONTACT.website),
+  manifest: '/manifest.webmanifest',
+  icons: {
+    icon: [
+      { url: LCW_BRAND.ASSETS.FAVICON, type: 'image/png', sizes: '64x64' },
+    ],
+    apple: [
+      { url: LCW_BRAND.ASSETS.APP_ICON, type: 'image/png', sizes: '512x512' },
+    ],
+  },
   title:
     'LIFTCRAFT WORKS | Lifts & Elevators, CCTV & Security, Electrical Services in Hyderabad',
   description:

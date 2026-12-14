@@ -6,7 +6,7 @@ import { AppModule } from './app.module';
 import { getAppConfig } from './config/env.config';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   const cfg = getAppConfig();
 
   app.use(helmet());

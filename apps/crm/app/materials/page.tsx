@@ -1,12 +1,15 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { MaterialRequestStatus } from '@lcw/shared';
+import { MaterialRequestStatus, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch } from '../../modules/api-client';
 
 interface MaterialCatalogItem {
@@ -51,9 +54,27 @@ interface InventoryTx {
 export default function MaterialsPage() {
   const { hasPermission } = useAuth();
   const [tab, setTab] = useState<'requests' | 'catalog' | 'transactions'>('requests');
-  const [requests, setRequests] = useState<MaterialRequestRecord[]>([]);
-  const [catalog, setCatalog] = useState<MaterialCatalogItem[]>([]);
-  const [transactions, setTransactions] = useState<InventoryTx[]>([]);
+  const requestsTable = useServerTable<MaterialRequestRecord, { status: string }>({
+    endpoint: '/material-requests',
+    urlPrefix: 'req',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { status: '' },
+  });
+  const catalogTable = useServerTable<MaterialCatalogItem, { category: string }>({
+    endpoint: '/materials',
+    urlPrefix: 'cat',
+    initialSortBy: 'name',
+    initialSortOrder: 'asc',
+    initialFilters: { category: '' },
+  });
+  const txTable = useServerTable<InventoryTx>({
+    endpoint: '/inventory/transactions',
+    urlPrefix: 'tx',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+  });
+  const catalog = catalogTable.rows;
   const [lowStockItems, setLowStockItems] = useState<MaterialCatalogItem[]>([]);
   const [createMatOpen, setCreateMatOpen] = useState(false);
   const [restockTarget, setRestockTarget] =
@@ -65,7 +86,9 @@ export default function MaterialsPage() {
     useState<MaterialRequestRecord | null>(null);
   const [dispatchQty, setDispatchQty] = useState(1);
   const [dispatchMatId, setDispatchMatId] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const error = localError || requestsTable.error || catalogTable.error || txTable.error;
+  const setError = setLocalError;
 
   const [matForm, setMatForm] = useState({
     sku: '',
@@ -79,20 +102,16 @@ export default function MaterialsPage() {
   const canApprove = hasPermission('materials.approve');
 
   const loadData = useCallback(async () => {
+    requestsTable.reload();
+    catalogTable.reload();
+    txTable.reload();
     try {
-      const [reqRes, catRes, txRes, lowRes] = await Promise.all([
-        apiFetch<{ items: MaterialRequestRecord[] }>('/material-requests?limit=100'),
-        apiFetch<MaterialCatalogItem[]>('/materials'),
-        apiFetch<InventoryTx[]>('/inventory/transactions'),
-        apiFetch<MaterialCatalogItem[]>('/materials/low-stock'),
-      ]);
-      setRequests(reqRes.items);
-      setCatalog(catRes);
-      setTransactions(txRes);
-      setLowStockItems(lowRes);
+      const lowRes = await apiFetch<unknown>('/materials/low-stock?limit=50');
+      setLowStockItems(normalizePaginatedPayload<MaterialCatalogItem>(lowRes).data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load materials');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function handleRestock(e: React.FormEvent) {
@@ -414,7 +433,7 @@ export default function MaterialsPage() {
               : 'border border-slate-200 bg-lcw-white text-lcw-navy'
           }`}
         >
-          Material Requests ({requests.length})
+          Material Requests ({requestsTable.totalRecords})
         </button>
         <button
           type="button"
@@ -425,7 +444,7 @@ export default function MaterialsPage() {
               : 'border border-slate-200 bg-lcw-white text-lcw-navy'
           }`}
         >
-          Central Stock ({catalog.length})
+          Central Stock ({catalogTable.totalRecords})
         </button>
         <button
           type="button"
@@ -436,18 +455,75 @@ export default function MaterialsPage() {
               : 'border border-slate-200 bg-lcw-white text-lcw-navy'
           }`}
         >
-          Inventory Ledger ({transactions.length})
+          Inventory Ledger ({txTable.totalRecords})
         </button>
       </div>
 
       {tab === 'requests' && (
-        <DataTable columns={reqColumns} rows={requests} rowKey={(r) => r._id} />
+        <DataTable
+          columns={reqColumns}
+          rowKey={(r) => r._id}
+          {...requestsTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={requestsTable.search}
+                onChange={requestsTable.setSearch}
+                placeholder="Search material request code..."
+                className="sm:max-w-xs"
+              />
+              <TableFilters
+                onFilterChange={requestsTable.setFilter}
+                onResetFilters={requestsTable.resetAll}
+                fields={[
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    value: requestsTable.filters.status,
+                    options: Object.values(MaterialRequestStatus).map((st) => ({
+                      value: st,
+                      label: st.replace(/_/g, ' '),
+                    })),
+                  },
+                ]}
+              />
+            </div>
+          }
+        />
       )}
       {tab === 'catalog' && (
-        <DataTable columns={catalogColumns} rows={catalog} rowKey={(m) => m._id} />
+        <DataTable
+          columns={catalogColumns}
+          rowKey={(m) => m._id}
+          {...catalogTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={catalogTable.search}
+                onChange={catalogTable.setSearch}
+                placeholder="Search SKU or material name..."
+                className="sm:max-w-xs"
+              />
+            </div>
+          }
+        />
       )}
       {tab === 'transactions' && (
-        <DataTable columns={txColumns} rows={transactions} rowKey={(t) => t._id} />
+        <DataTable
+          columns={txColumns}
+          rowKey={(t) => t._id}
+          {...txTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={txTable.search}
+                onChange={txTable.setSearch}
+                placeholder="Search transaction code or notes..."
+                className="sm:max-w-xs"
+              />
+            </div>
+          }
+        />
       )}
 
       <Modal

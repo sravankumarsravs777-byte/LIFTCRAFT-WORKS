@@ -200,7 +200,11 @@ class SyncEngine {
           : '';
         const delta = await mobileApiFetch<{
           serverTimestamp: string;
-          technician?: { verificationStatus: string; isActive: boolean };
+          technician?: {
+            verificationStatus: string;
+            isActive: boolean;
+            preferredLanguage?: string;
+          };
           jobs?: Array<Record<string, unknown>>;
           materialRequests?: Array<Record<string, unknown>>;
           notifications?: Array<Record<string, unknown>>;

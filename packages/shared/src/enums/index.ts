@@ -20,6 +20,14 @@ export enum UserStatus {
   INACTIVE = 'INACTIVE',
   SUSPENDED = 'SUSPENDED',
   PENDING_VERIFICATION = 'PENDING_VERIFICATION',
+  PENDING_SETUP = 'PENDING_SETUP',
+}
+
+export enum TechnicianRegistrationStatus {
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  NEEDS_INFORMATION = 'NEEDS_INFORMATION',
 }
 
 export enum BusinessDivision {
@@ -44,6 +52,48 @@ export enum EnquirySource {
   MANUAL_CRM = 'MANUAL_CRM',
   PHONE = 'PHONE',
   WHATSAPP = 'WHATSAPP',
+  INSTAGRAM_DM = 'INSTAGRAM_DM',
+  FACEBOOK_LEAD_AD = 'FACEBOOK_LEAD_AD',
+  INSTAGRAM_LEAD_AD = 'INSTAGRAM_LEAD_AD',
+  GOOGLE_ADS = 'GOOGLE_ADS',
+  REFERRAL = 'REFERRAL',
+}
+
+export enum LeadPriority {
+  LOW = 'LOW',
+  MEDIUM = 'MEDIUM',
+  HIGH = 'HIGH',
+  URGENT = 'URGENT',
+}
+
+export enum IntegrationChannel {
+  WEBSITE = 'WEBSITE',
+  WHATSAPP_BUSINESS = 'WHATSAPP_BUSINESS',
+  INSTAGRAM = 'INSTAGRAM',
+  FACEBOOK_LEAD_ADS = 'FACEBOOK_LEAD_ADS',
+  GOOGLE_ADS = 'GOOGLE_ADS',
+  MANUAL = 'MANUAL',
+}
+
+export enum IntegrationConnectionStatus {
+  CONNECTED = 'CONNECTED',
+  NOT_CONFIGURED = 'NOT_CONFIGURED',
+  TOKEN_EXPIRED = 'TOKEN_EXPIRED',
+  ERROR = 'ERROR',
+  DISABLED = 'DISABLED',
+}
+
+export enum WebhookEventStatus {
+  RECEIVED = 'RECEIVED',
+  PROCESSED = 'PROCESSED',
+  DUPLICATE = 'DUPLICATE',
+  FAILED = 'FAILED',
+  DEAD_LETTER = 'DEAD_LETTER',
+}
+
+export enum LeadMessageDirection {
+  INBOUND = 'INBOUND',
+  OUTBOUND = 'OUTBOUND',
 }
 
 export enum LeadStatus {

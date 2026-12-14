@@ -1,19 +1,54 @@
+import { BusinessDivision } from '@lcw/shared';
 import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   FlatList,
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { colors, LcwBadge, LcwCard } from '../../components/LcwUi';
+import {
+  colors,
+  LcwBadge,
+  LcwBottomNav,
+  LcwCard,
+  useLcwResponsiveLayout,
+} from '../../components/LcwUi';
 import { CachedJobRow, offlineDb } from '../../database/sqlite';
+import { formatStatusLabel } from '../../i18n';
+import {
+  detectJobDivision,
+  JobWorkCategory,
+  matchesJobWorkCategory,
+} from '../../services/job-lifecycle';
 import { syncEngine } from '../../sync/sync-engine';
 
-export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
+export function MyAssignedJobsScreen({
+  navigation,
+  route,
+}: {
+  navigation: any;
+  route?: {
+    params?: {
+      division?: BusinessDivision;
+      categoryFilter?: JobWorkCategory;
+      screenTitle?: string;
+    };
+  };
+}) {
+  const { t } = useTranslation();
+  const { isTablet, isLandscape, gutter, contentWidth } =
+    useLcwResponsiveLayout();
+  const jobColumns = isTablet ? (isLandscape ? 3 : 2) : isLandscape ? 2 : 1;
+  const divisionFilter = route?.params?.division;
+  const categoryFilter = route?.params?.categoryFilter || 'ALL';
+
   const [jobs, setJobs] = useState<CachedJobRow[]>([]);
   const [filterTab, setFilterTab] = useState<'ACTIVE' | 'HISTORY' | 'ALL'>('ACTIVE');
+  const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
   const loadJobs = useCallback(async () => {
@@ -31,47 +66,104 @@ export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
   }, [loadJobs]);
 
   const filteredJobs = jobs.filter((item) => {
-    if (filterTab === 'HISTORY') return item.status === 'COMPLETED';
-    if (filterTab === 'ACTIVE') return item.status !== 'COMPLETED';
+    if (filterTab === 'HISTORY' && item.status !== 'COMPLETED') return false;
+    if (filterTab === 'ACTIVE' && item.status === 'COMPLETED') return false;
+    if (divisionFilter && detectJobDivision(item) !== divisionFilter) return false;
+    if (!matchesJobWorkCategory(item, categoryFilter)) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      return (
+        item.job_code.toLowerCase().includes(q) ||
+        item.title.toLowerCase().includes(q) ||
+        item.project_code.toLowerCase().includes(q)
+      );
+    }
     return true;
   });
 
   return (
     <View style={styles.container}>
-      <View style={styles.tabRow}>
-        {(
-          [
-            ['ACTIVE', 'Active'],
-            ['HISTORY', 'Work History'],
-            ['ALL', 'All'],
-          ] as const
-        ).map(([key, label]) => (
-          <TouchableOpacity
-            key={key}
-            onPress={() => setFilterTab(key)}
-            style={[
-              styles.tabBtn,
-              filterTab === key ? styles.tabBtnActive : styles.tabBtnInactive,
-            ]}
-          >
-            <Text
+      <View
+        style={[
+          styles.controlsWrap,
+          {
+            width: '100%',
+            maxWidth: contentWidth,
+            alignSelf: 'center',
+            paddingHorizontal: gutter,
+            paddingTop: gutter,
+          },
+        ]}
+      >
+        {(divisionFilter || categoryFilter !== 'ALL') && (
+          <Text style={styles.filterBanner}>
+            {t('jobs.filterLabel', {
+              value: [
+                divisionFilter ? formatStatusLabel(divisionFilter, t) : '',
+                categoryFilter !== 'ALL' ? categoryFilter : '',
+              ]
+                .filter(Boolean)
+                .join(' • '),
+            })}
+          </Text>
+        )}
+
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder={t('jobs.searchPlaceholder')}
+          placeholderTextColor={colors.TEXT_MUTED}
+          style={styles.searchInput}
+        />
+
+        <View style={styles.tabRow}>
+          {(
+            [
+              ['ACTIVE', t('jobs.tabs.active')],
+              ['HISTORY', t('jobs.tabs.history')],
+              ['ALL', t('jobs.tabs.all')],
+            ] as const
+          ).map(([key, label]) => (
+            <TouchableOpacity
+              key={key}
+              onPress={() => setFilterTab(key)}
               style={[
-                styles.tabLabel,
-                filterTab === key
-                  ? styles.tabLabelActive
-                  : styles.tabLabelInactive,
+                styles.tabBtn,
+                filterTab === key ? styles.tabBtnActive : styles.tabBtnInactive,
               ]}
             >
-              {label}
-            </Text>
-          </TouchableOpacity>
-        ))}
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={[
+                  styles.tabLabel,
+                  filterTab === key
+                    ? styles.tabLabelActive
+                    : styles.tabLabelInactive,
+                ]}
+              >
+                {label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
 
       <FlatList
+        key={`jobs-cols-${jobColumns}`}
+        numColumns={jobColumns}
         data={filteredJobs}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
+        columnWrapperStyle={jobColumns > 1 ? { gap: 12 } : undefined}
+        contentContainerStyle={[
+          styles.list,
+          {
+            width: '100%',
+            maxWidth: contentWidth,
+            alignSelf: 'center',
+            padding: gutter,
+          },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -85,30 +177,39 @@ export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
         }
         ListEmptyComponent={
           <LcwCard>
-            <Text style={styles.empty}>
-              No assigned jobs cached locally yet. Pull down to sync when online.
-            </Text>
+            <Text style={styles.empty}>{t('jobs.emptyTitle')}</Text>
           </LcwCard>
         }
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            onPress={() =>
-              navigation.navigate('JobDetails', { jobId: item.id })
-            }
-          >
-            <LcwCard>
-              <View style={styles.rowTop}>
-                <Text style={styles.code}>{item.job_code}</Text>
-                <LcwBadge text={item.priority} />
-              </View>
-              <Text style={styles.title}>{item.title}</Text>
-              <View style={styles.rowBottom}>
-                <Text style={styles.proj}>{item.project_code}</Text>
-                <LcwBadge text={item.status} />
-              </View>
-            </LcwCard>
-          </TouchableOpacity>
-        )}
+        renderItem={({ item }) => {
+          const division = detectJobDivision(item);
+          return (
+            <TouchableOpacity
+              style={jobColumns > 1 ? styles.gridItem : undefined}
+              onPress={() =>
+                navigation.navigate('JobDetails', { jobId: item.id })
+              }
+            >
+              <LcwCard>
+                <View style={styles.rowTop}>
+                  <Text style={styles.code}>{item.job_code}</Text>
+                  <LcwBadge text={item.priority} />
+                </View>
+                <Text style={styles.title}>{item.title}</Text>
+                <Text style={styles.divTag}>{formatStatusLabel(division, t)}</Text>
+                <View style={styles.rowBottom}>
+                  <Text style={styles.proj}>{item.project_code}</Text>
+                  <LcwBadge text={item.status} />
+                </View>
+              </LcwCard>
+            </TouchableOpacity>
+          );
+        }}
+      />
+
+      <LcwBottomNav
+        activeTab="JOBS"
+        navigation={navigation}
+        assignedJobsCount={jobs.filter((j) => j.status !== 'COMPLETED').length}
       />
     </View>
   );
@@ -116,18 +217,36 @@ export function MyAssignedJobsScreen({ navigation }: { navigation: any }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.LIGHT_BACKGROUND },
+  controlsWrap: { gap: 10 },
+  filterBanner: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.SECONDARY_BLUE,
+    textTransform: 'uppercase',
+  },
+  searchInput: {
+    backgroundColor: colors.WHITE,
+    borderWidth: 1,
+    borderColor: colors.BORDER_SUBTLE,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: colors.PRIMARY_NAVY,
+  },
   tabRow: {
     flexDirection: 'row',
     gap: 8,
-    paddingHorizontal: 16,
-    paddingTop: 12,
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 8,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingVertical: 10,
     borderRadius: 8,
     alignItems: 'center',
   },
+  gridItem: { flex: 1 },
   tabBtnActive: { backgroundColor: colors.PRIMARY_NAVY },
   tabBtnInactive: {
     backgroundColor: colors.WHITE,
@@ -137,11 +256,30 @@ const styles = StyleSheet.create({
   tabLabel: { fontSize: 12, fontWeight: '700' },
   tabLabelActive: { color: colors.WHITE },
   tabLabelInactive: { color: colors.PRIMARY_NAVY },
-  list: { padding: 16 },
-  rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  list: { flexGrow: 1 },
+  rowTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   code: { fontSize: 12, fontWeight: '800', color: colors.SECONDARY_BLUE },
-  title: { fontSize: 16, fontWeight: '700', color: colors.PRIMARY_NAVY, marginVertical: 8 },
-  rowBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  title: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.PRIMARY_NAVY,
+    marginTop: 8,
+  },
+  divTag: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.TEXT_MUTED,
+    marginVertical: 6,
+  },
+  rowBottom: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   proj: { fontSize: 12, color: colors.TEXT_MUTED },
   empty: { fontSize: 13, color: colors.TEXT_MUTED, textAlign: 'center' },
 });

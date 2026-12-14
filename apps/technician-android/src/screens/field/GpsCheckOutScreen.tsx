@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { colors, LcwButton, LcwCard } from '../../components/LcwUi';
 import { offlineDb } from '../../database/sqlite';
@@ -12,6 +13,7 @@ export function GpsCheckOutScreen({
   route: { params: { jobId: string; jobCode: string } };
   navigation: any;
 }) {
+  const { t } = useTranslation();
   const { jobId, jobCode } = route.params;
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -36,7 +38,11 @@ export function GpsCheckOutScreen({
       });
       await syncEngine.syncNow().catch(() => {});
       setStatusMsg(
-        `Check-Out recorded (${fix.latitude.toFixed(5)}, ${fix.longitude.toFixed(5)}, ±${fix.accuracyMeters}m).`,
+        t('field.gps.checkOutRecorded', {
+          lat: fix.latitude.toFixed(5),
+          lng: fix.longitude.toFixed(5),
+          accuracy: fix.accuracyMeters,
+        }),
       );
     } else {
       setFailureReason(fix.failureReason);
@@ -61,15 +67,15 @@ export function GpsCheckOutScreen({
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
       <LcwCard>
-        <Text style={styles.title}>Site GPS Check-Out</Text>
+        <Text style={styles.title}>{t('field.gps.checkOutTitle')}</Text>
         <Text style={styles.sub}>
-          Job: {jobCode} • Saved offline if network is unavailable.
+          {t('field.gps.checkOutSub', { jobCode })}
         </Text>
 
         {statusMsg && <Text style={styles.info}>{statusMsg}</Text>}
 
         <LcwButton
-          title="Capture GPS & Check Out"
+          title={t('field.gps.captureCheckOutBtn')}
           onPress={handleCheckOut}
           loading={busy}
           variant="navy"
@@ -77,7 +83,7 @@ export function GpsCheckOutScreen({
 
         {failureReason && (
           <LcwButton
-            title={`Log GPS Failure (${failureReason})`}
+            title={t('field.gps.logFailureBtn', { reason: failureReason })}
             onPress={handleReportFailure}
             variant="outline"
           />

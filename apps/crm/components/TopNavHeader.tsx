@@ -156,7 +156,7 @@ export function TopNavHeader({
                 onClick={() => setQuickAddOpen((prev) => !prev)}
                 aria-expanded={quickAddOpen}
                 aria-haspopup="menu"
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-lcw-orange px-3 text-xs font-bold text-lcw-white shadow-sm transition-colors hover:bg-[#E67C00]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-lcw-blue px-3 text-xs font-bold text-lcw-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
               >
                 <CrmIcon name="plus" className="h-4 w-4" />
                 <span className="hidden sm:inline">Quick Add</span>
@@ -178,9 +178,9 @@ export function TopNavHeader({
                         setQuickAddOpen(false);
                         router.push(act.href);
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-lcw-navy hover:bg-lcw-bg hover:text-lcw-orange"
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-lcw-navy hover:bg-lcw-bg hover:text-lcw-blue"
                     >
-                      <CrmIcon name={act.icon} className="h-4 w-4 text-lcw-orange" />
+                      <CrmIcon name={act.icon} className="h-4 w-4 text-lcw-blue" />
                       <span>{act.label}</span>
                     </button>
                   ))}
@@ -218,7 +218,7 @@ export function TopNavHeader({
                 <span className="block max-w-[130px] truncate text-xs font-bold text-lcw-navy">
                   {user.fullName}
                 </span>
-                <span className="block max-w-[130px] truncate text-[10px] font-semibold uppercase tracking-wide text-lcw-orange">
+                <span className="block max-w-[130px] truncate text-[10px] font-semibold uppercase tracking-wide text-lcw-blue">
                   {roleLabel}
                 </span>
               </span>
@@ -239,7 +239,7 @@ export function TopNavHeader({
                   <p className="truncate text-sm font-bold text-lcw-navy">
                     {user.fullName}
                   </p>
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-lcw-orange">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-lcw-blue">
                     {roleLabel} &bull; {user.department || 'Operations'}
                   </p>
                   <p className="mt-0.5 truncate text-xs text-slate-500">

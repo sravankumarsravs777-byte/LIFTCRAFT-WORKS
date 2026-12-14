@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ProgressStatus } from '@lcw/shared';
 import {
@@ -8,6 +9,7 @@ import {
   LcwInput,
 } from '../../components/LcwUi';
 import { offlineDb } from '../../database/sqlite';
+import { formatStatusLabel } from '../../i18n';
 import { captureSingleGpsFix } from '../../services/gps';
 import { generateOperationId, syncEngine } from '../../sync/sync-engine';
 
@@ -20,6 +22,7 @@ export function WorkProgressScreen({
   route: { params: { jobId: string; jobCode: string } };
   navigation: any;
 }) {
+  const { t } = useTranslation();
   const { jobId, jobCode } = route.params;
   const [selected, setSelected] = useState<ProgressStatus>(
     ProgressStatus.WORK_IN_PROGRESS,
@@ -56,9 +59,9 @@ export function WorkProgressScreen({
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
       <LcwCard>
-        <Text style={styles.title}>Update Work Progress</Text>
+        <Text style={styles.title}>{t('field.workProgress.title')}</Text>
         <Text style={styles.sub}>
-          Job: {jobCode} • Partial updates are saved cleanly offline and synced automatically.
+          {t('field.workProgress.sub', { jobCode })}
         </Text>
 
         <View style={styles.options}>
@@ -83,7 +86,7 @@ export function WorkProgressScreen({
                     active ? styles.optionLabelActive : styles.optionLabelInactive,
                   ]}
                 >
-                  {st.replace(/_/g, ' ')}
+                  {formatStatusLabel(st, t)}
                 </Text>
               </TouchableOpacity>
             );
@@ -91,16 +94,16 @@ export function WorkProgressScreen({
         </View>
 
         <LcwInput
-          label="Work Notes / Message"
+          label={t('field.workProgress.notesLabel')}
           multiline
           numberOfLines={4}
           value={notes}
           onChangeText={setNotes}
-          placeholder="Describe partial progress, material need, or completion notes..."
+          placeholder={t('field.workProgress.notesPlaceholder')}
         />
 
         <LcwButton
-          title="Save Progress Update"
+          title={t('field.workProgress.saveBtn')}
           onPress={handleSave}
           loading={saving}
           variant="blue"

@@ -7,8 +7,11 @@ import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { GpsPoint, SiteMapView } from '../../components/SiteMapView';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch } from '../../modules/api-client';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
+import { apiFetch, fetchPaginated } from '../../modules/api-client';
 
 interface SiteRecord {
   _id: string;
@@ -48,14 +51,21 @@ interface SiteTimeline {
 
 export default function SitesPage() {
   const { hasPermission } = useAuth();
-  const [rows, setRows] = useState<SiteRecord[]>([]);
+  const sitesTable = useServerTable<SiteRecord, { status: string }>({
+    endpoint: '/sites',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { status: '' },
+  });
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [selected, setSelected] = useState<SiteRecord | null>(null);
   const [timeline, setTimeline] = useState<SiteTimeline | null>(null);
   const [progressInput, setProgressInput] = useState(0);
   const [statusInput, setStatusInput] = useState<SiteStatus>(SiteStatus.NOT_STARTED);
-  const [error, setError] = useState<string | null>(null);
+  const error = sitesTable.error;
+  const setError = sitesTable.setError;
+  const loadSites = sitesTable.reload;
 
   const [form, setForm] = useState({
     projectId: '',
@@ -67,25 +77,16 @@ export default function SitesPage() {
     contactPersonMobile: '',
   });
 
-  const loadSites = useCallback(async () => {
-    try {
-      const [siteRes, projRes] = await Promise.all([
-        apiFetch<{ items: SiteRecord[] }>('/sites'),
-        apiFetch<{ items: ProjectOption[] }>('/projects?limit=100'),
-      ]);
-      setRows(siteRes.items);
-      setProjects(projRes.items);
-      if (!form.projectId && projRes.items[0]) {
-        setForm((f) => ({ ...f, projectId: projRes.items[0]._id }));
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load sites');
-    }
-  }, [form.projectId]);
-
   useEffect(() => {
-    loadSites();
-  }, [loadSites]);
+    fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 })
+      .then((projRes) => {
+        setProjects(projRes.data);
+        if (projRes.data[0]) {
+          setForm((f) => ({ ...f, projectId: f.projectId || projRes.data[0]._id }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   async function openSiteDetail(site: SiteRecord) {
     setSelected(site);
@@ -244,7 +245,36 @@ export default function SitesPage() {
         </div>
       )}
 
-      <DataTable columns={columns} rows={rows} rowKey={(r) => r._id} />
+      <DataTable
+        columns={columns}
+        rowKey={(r) => r._id}
+        {...sitesTable.tableProps}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={sitesTable.search}
+              onChange={sitesTable.setSearch}
+              placeholder="Search site code, name, or address..."
+              className="sm:max-w-xs"
+            />
+            <TableFilters
+              onFilterChange={sitesTable.setFilter}
+              onResetFilters={sitesTable.resetAll}
+              fields={[
+                {
+                  key: 'status',
+                  label: 'Status',
+                  value: sitesTable.filters.status,
+                  options: Object.values(SiteStatus).map((st) => ({
+                    value: st,
+                    label: st.replace(/_/g, ' '),
+                  })),
+                },
+              ]}
+            />
+          </div>
+        }
+      />
 
       <Modal
         open={createOpen}

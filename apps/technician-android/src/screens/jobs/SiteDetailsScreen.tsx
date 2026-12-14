@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Linking, ScrollView, StyleSheet, Text } from 'react-native';
 import { colors, LcwBadge, LcwButton, LcwCard } from '../../components/LcwUi';
+import { LCWPageLoader } from '../../components/LcwLoaders';
 import { CachedSiteRow, offlineDb } from '../../database/sqlite';
 
 export function SiteDetailsScreen({
@@ -8,6 +10,7 @@ export function SiteDetailsScreen({
 }: {
   route: { params: { siteId: string } };
 }) {
+  const { t } = useTranslation();
   const [site, setSite] = useState<CachedSiteRow | null>(null);
 
   useEffect(() => {
@@ -17,9 +20,11 @@ export function SiteDetailsScreen({
   if (!site) {
     return (
       <ScrollView contentContainerStyle={styles.scroll}>
-        <LcwCard>
-          <Text>Loading cached site details...</Text>
-        </LcwCard>
+        <LCWPageLoader
+          size="md"
+          backgroundMode="light-grey"
+          message={t('siteDetails.loading')}
+        />
       </ScrollView>
     );
   }
@@ -31,12 +36,12 @@ export function SiteDetailsScreen({
         <Text style={styles.title}>{site.site_name}</Text>
         <LcwBadge text={site.status} />
 
-        <Text style={styles.label}>Registered Site Address</Text>
+        <Text style={styles.label}>{t('siteDetails.addressLabel')}</Text>
         <Text style={styles.val}>{site.registered_address}</Text>
 
         {site.lat !== null && site.lng !== null && (
           <>
-            <Text style={styles.label}>Registered Coordinates</Text>
+            <Text style={styles.label}>{t('siteDetails.coordsLabel')}</Text>
             <Text style={styles.val}>
               {site.lat}, {site.lng}
             </Text>
@@ -44,7 +49,7 @@ export function SiteDetailsScreen({
         )}
 
         <LcwButton
-          title="Navigate to Site (Maps)"
+          title={t('siteDetails.navigateMaps')}
           onPress={() => {
             const url =
               site.lat !== null && site.lng !== null
@@ -59,18 +64,20 @@ export function SiteDetailsScreen({
           variant="navy"
         />
 
-        <Text style={styles.label}>Site Progress</Text>
+        <Text style={styles.label}>{t('siteDetails.progressLabel')}</Text>
         <Text style={styles.val}>{site.progress_percent}%</Text>
 
         {site.contact_name && (
           <>
-            <Text style={styles.label}>Site Contact Person</Text>
+            <Text style={styles.label}>
+              {t('siteDetails.contactPersonLabel')}
+            </Text>
             <Text style={styles.val}>
-              {site.contact_name} ({site.contact_mobile || 'N/A'})
+              {site.contact_name} ({site.contact_mobile || t('common.na')})
             </Text>
             {site.contact_mobile && (
               <LcwButton
-                title="Call Site Contact"
+                title={t('siteDetails.callSiteContact')}
                 onPress={() => Linking.openURL(`tel:${site.contact_mobile}`)}
                 variant="blue"
               />

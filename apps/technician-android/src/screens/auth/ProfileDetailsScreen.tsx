@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, LcwButton, LcwCard } from '../../components/LcwUi';
 import { mobileApiFetch } from '../../services/api-client';
@@ -6,6 +7,7 @@ import { useTechnicianAuth } from '../../services/auth-context';
 import { pickFromCamera, pickFromGallery, PickedImageFile } from '../../services/media';
 
 export function ProfileDetailsScreen({ navigation }: { navigation: any }) {
+  const { t } = useTranslation();
   const { session } = useTechnicianAuth();
   const [photo, setPhoto] = useState<PickedImageFile | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -13,7 +15,7 @@ export function ProfileDetailsScreen({ navigation }: { navigation: any }) {
 
   async function handleUpload() {
     if (!photo) {
-      setError('Please capture or choose your profile photo.');
+      setError(t('auth.profileDetails.missingPhoto'));
       return;
     }
     setError(null);
@@ -31,7 +33,11 @@ export function ProfileDetailsScreen({ navigation }: { navigation: any }) {
       });
       navigation.navigate('DocumentUpload');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('auth.profileDetails.uploadFailed'),
+      );
     } finally {
       setUploading(false);
     }
@@ -40,18 +46,24 @@ export function ProfileDetailsScreen({ navigation }: { navigation: any }) {
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
       <LcwCard>
-        <Text style={styles.heading}>Profile Photo &amp; Details</Text>
+        <Text style={styles.heading}>{t('auth.profileDetails.heading')}</Text>
         <Text style={styles.sub}>
-          Technician ID: {session?.technicianCode || 'Pending'} • Step 2 of 3
+          {t('auth.profileDetails.stepSub', {
+            code: session?.technicianCode || t('auth.profileDetails.pending'),
+          })}
         </Text>
 
         {error && <Text style={styles.error}>{error}</Text>}
 
         <View style={styles.infoBox}>
           <Text style={styles.infoText}>
-            Name: {session?.firstName} {session?.lastName}
+            {t('auth.profileDetails.name', {
+              name: `${session?.firstName || ''} ${session?.lastName || ''}`.trim(),
+            })}
           </Text>
-          <Text style={styles.infoText}>Mobile: {session?.mobile}</Text>
+          <Text style={styles.infoText}>
+            {t('auth.profileDetails.mobile', { mobile: session?.mobile || '' })}
+          </Text>
         </View>
 
         {photo && (
@@ -59,7 +71,7 @@ export function ProfileDetailsScreen({ navigation }: { navigation: any }) {
         )}
 
         <LcwButton
-          title="Capture Profile Photo (Camera)"
+          title={t('auth.profileDetails.captureCamera')}
           onPress={async () => {
             const p = await pickFromCamera();
             if (p) setPhoto(p);
@@ -67,7 +79,7 @@ export function ProfileDetailsScreen({ navigation }: { navigation: any }) {
           variant="outline"
         />
         <LcwButton
-          title="Select from Gallery"
+          title={t('auth.profileDetails.selectGallery')}
           onPress={async () => {
             const p = await pickFromGallery();
             if (p) setPhoto(p);
@@ -75,7 +87,7 @@ export function ProfileDetailsScreen({ navigation }: { navigation: any }) {
           variant="outline"
         />
         <LcwButton
-          title="Upload Profile Photo & Continue"
+          title={t('auth.profileDetails.uploadContinue')}
           onPress={handleUpload}
           loading={uploading}
           variant="blue"

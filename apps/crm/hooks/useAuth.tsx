@@ -20,27 +20,18 @@ import {
   saveStoredSession,
 } from '../modules/api-client';
 
+import {
+  getFirstAllowedCrmRoute,
+  isSuperAdminUser,
+} from '../modules/rbac';
+
 export interface LoginResult {
   mfaRequired?: boolean;
   mfaChallengeToken?: string;
 }
 
 export function resolvePostLoginRoute(user: CrmUserProfile): string {
-  const perms = user.permissions || [];
-  if (
-    user.role === UserRole.SUPER_ADMIN ||
-    perms.includes('*') ||
-    perms.includes('dashboard.read')
-  ) {
-    return '/';
-  }
-  if (perms.includes('cms.read')) return '/cms';
-  if (perms.includes('blog.read')) return '/blog-cms';
-  if (perms.includes('finance.read')) return '/finance';
-  if (perms.includes('jobs.read')) return '/jobs';
-  if (perms.includes('enquiries.read')) return '/enquiries';
-  if (perms.includes('projects.read')) return '/projects';
-  return '/';
+  return getFirstAllowedCrmRoute(user);
 }
 
 interface AuthContextValue {
@@ -58,6 +49,7 @@ interface AuthContextValue {
   ) => Promise<void>;
   logout: () => Promise<void>;
   hasPermission: (permission: string) => boolean;
+  isSuperAdmin: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -218,9 +210,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [user],
   );
 
+  const isSuperAdmin = isSuperAdminUser(user);
+
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, verifyMfa, logout, hasPermission }}
+      value={{
+        user,
+        loading,
+        login,
+        verifyMfa,
+        logout,
+        hasPermission,
+        isSuperAdmin,
+      }}
     >
       {children}
     </AuthContext.Provider>

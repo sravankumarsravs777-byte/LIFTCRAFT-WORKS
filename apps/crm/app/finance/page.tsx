@@ -9,6 +9,7 @@ import {
   InvoiceType,
   PaymentMethod,
   QuotationItemType,
+  normalizePaginatedPayload,
 } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
@@ -16,8 +17,11 @@ import { KpiCard } from '../../components/KpiCard';
 import { Modal } from '../../components/Modal';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch, downloadApiFile } from '../../modules/api-client';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
+import { apiFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
 
 interface CustomerOption {
   _id: string;
@@ -160,15 +164,51 @@ export default function FinancePage() {
     }
   }, [hasPermission]);
   const [summary, setSummary] = useState<FinanceSummary | null>(null);
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
-  const [advances, setAdvances] = useState<AdvanceRecord[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
+  const canFinanceEnabled = !loading && Boolean(user) && canFinanceRead;
+  const invoicesTable = useServerTable<InvoiceRecord, { status: string }>({
+    endpoint: '/finance/invoices',
+    enabled: canFinanceEnabled,
+    urlPrefix: 'inv',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { status: '' },
+  });
+  const advancesTable = useServerTable<AdvanceRecord, { status: string }>({
+    endpoint: '/finance/advances',
+    enabled: canFinanceEnabled,
+    urlPrefix: 'adv',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { status: '' },
+  });
+  const paymentsTable = useServerTable<PaymentRecord, { paymentMethod: string }>({
+    endpoint: '/finance/payments',
+    enabled: canFinanceEnabled,
+    urlPrefix: 'pay',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { paymentMethod: '' },
+  });
+  const expensesTable = useServerTable<ExpenseRecord, { category: string }>({
+    endpoint: '/finance/expenses',
+    enabled: canFinanceEnabled,
+    urlPrefix: 'exp',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { category: '' },
+  });
   const [gstMonths, setGstMonths] = useState<GstMonthRow[]>([]);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [approvedQuotes, setApprovedQuotes] = useState<QuotationOption[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const error =
+    localError ||
+    invoicesTable.error ||
+    advancesTable.error ||
+    paymentsTable.error ||
+    expensesTable.error;
+  const setError = setLocalError;
 
   // Manual / Quotation Invoice modal state
   const [invModalOpen, setInvModalOpen] = useState(false);
@@ -243,52 +283,51 @@ export default function FinancePage() {
   const loadFinance = useCallback(async () => {
     if (loading || !user || !canFinanceRead) return;
     setError(null);
+    invoicesTable.reload();
+    advancesTable.reload();
+    paymentsTable.reload();
+    expensesTable.reload();
     try {
-      const [sum, invRes, advRes, payRes, expRes, gstRes] = await Promise.all([
+      const [sum, gstRes, custRes, projRes, quoRes] = await Promise.all([
         apiFetch<FinanceSummary>('/finance/summary'),
-        apiFetch<{ items: InvoiceRecord[] }>('/finance/invoices?limit=50'),
-        apiFetch<{ items: AdvanceRecord[] }>('/finance/advances?limit=50'),
-        apiFetch<{ items: PaymentRecord[] }>('/finance/payments?limit=50'),
-        apiFetch<{ items: ExpenseRecord[] }>('/finance/expenses?limit=50'),
-        apiFetch<{ monthlySummary: GstMonthRow[] }>('/finance/gst-report'),
-      ]);
-      const [custRes, projRes, quoRes] = await Promise.all([
+        apiFetch<{ monthlySummary?: GstMonthRow[]; items?: GstMonthRow[] }>('/finance/gst-report'),
         canCustomersRead
-          ? apiFetch<{ items: CustomerOption[] }>('/customers?limit=100').catch(() => ({ items: [] }))
-          : Promise.resolve({ items: [] as CustomerOption[] }),
+          ? fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 }).catch(() => ({ data: [] as CustomerOption[] }))
+          : Promise.resolve({ data: [] as CustomerOption[] }),
         canProjectsRead
-          ? apiFetch<{ items: ProjectOption[] }>('/projects?limit=100').catch(() => ({ items: [] }))
-          : Promise.resolve({ items: [] as ProjectOption[] }),
+          ? fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 }).catch(() => ({ data: [] as ProjectOption[] }))
+          : Promise.resolve({ data: [] as ProjectOption[] }),
         canQuotationsRead
-          ? apiFetch<{ items: QuotationOption[] }>('/quotations?limit=100').catch(() => ({ items: [] }))
-          : Promise.resolve({ items: [] as QuotationOption[] }),
+          ? fetchPaginated<QuotationOption>('/quotations', { page: 1, limit: 100 }).catch(() => ({ data: [] as QuotationOption[] }))
+          : Promise.resolve({ data: [] as QuotationOption[] }),
       ]);
       setSummary(sum);
-      setInvoices(invRes.items);
-      setAdvances(advRes.items);
-      setPayments(payRes.items);
-      setExpenses(expRes.items);
-      setGstMonths(gstRes.monthlySummary);
-      setCustomers(custRes.items);
-      setProjects(projRes.items);
+      setGstMonths(
+        Array.isArray(gstRes.monthlySummary)
+          ? gstRes.monthlySummary
+          : normalizePaginatedPayload<GstMonthRow>(gstRes).data,
+      );
+      setCustomers(custRes.data);
+      setProjects(projRes.data);
       setApprovedQuotes(
-        quoRes.items.filter(
+        quoRes.data.filter(
           (q) =>
             q.status === 'APPROVED' ||
             q.status === 'ACCEPTED' ||
             q.status === 'CONVERTED',
         ),
       );
-      if (custRes.items.length > 0) {
-        if (!invCustomerId) setInvCustomerId(custRes.items[0]._id);
-        if (!advCustomerId) setAdvCustomerId(custRes.items[0]._id);
-        if (!stmtCustomerId) setStmtCustomerId(custRes.items[0]._id);
+      if (custRes.data.length > 0) {
+        if (!invCustomerId) setInvCustomerId(custRes.data[0]._id);
+        if (!advCustomerId) setAdvCustomerId(custRes.data[0]._id);
+        if (!stmtCustomerId) setStmtCustomerId(custRes.data[0]._id);
       }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to load finance module',
       );
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     invCustomerId,
     advCustomerId,
@@ -311,7 +350,7 @@ export default function FinancePage() {
         .then(setStatement)
         .catch(() => {});
     }
-  }, [tab, stmtCustomerId, invoices.length, payments.length]);
+  }, [tab, stmtCustomerId, invoicesTable.totalRecords, paymentsTable.totalRecords]);
 
   async function handleCreateInvoice(e: React.FormEvent) {
     e.preventDefault();
@@ -898,16 +937,117 @@ export default function FinancePage() {
       </div>
 
       {tab === 'invoices' && (
-        <DataTable columns={invoiceColumns} rows={invoices} rowKey={(r) => r._id} />
+        <DataTable
+          columns={invoiceColumns}
+          rowKey={(r) => r._id}
+          {...invoicesTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={invoicesTable.search}
+                onChange={invoicesTable.setSearch}
+                placeholder="Search invoice code or title..."
+                className="sm:max-w-xs"
+              />
+              <TableFilters
+                onFilterChange={invoicesTable.setFilter}
+                onResetFilters={invoicesTable.resetAll}
+                fields={[
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    value: invoicesTable.filters.status,
+                    options: Object.values(InvoiceStatus).map((st) => ({
+                      value: st,
+                      label: st.replace(/_/g, ' '),
+                    })),
+                  },
+                ]}
+              />
+            </div>
+          }
+        />
       )}
       {tab === 'advances' && (
-        <DataTable columns={advanceColumns} rows={advances} rowKey={(r) => r._id} />
+        <DataTable
+          columns={advanceColumns}
+          rowKey={(r) => r._id}
+          {...advancesTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={advancesTable.search}
+                onChange={advancesTable.setSearch}
+                placeholder="Search advance code or title..."
+                className="sm:max-w-xs"
+              />
+            </div>
+          }
+        />
       )}
       {tab === 'payments' && (
-        <DataTable columns={paymentColumns} rows={payments} rowKey={(r) => r._id} />
+        <DataTable
+          columns={paymentColumns}
+          rowKey={(r) => r._id}
+          {...paymentsTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={paymentsTable.search}
+                onChange={paymentsTable.setSearch}
+                placeholder="Search receipt code or reference..."
+                className="sm:max-w-xs"
+              />
+              <TableFilters
+                onFilterChange={paymentsTable.setFilter}
+                onResetFilters={paymentsTable.resetAll}
+                fields={[
+                  {
+                    key: 'paymentMethod',
+                    label: 'Method',
+                    value: paymentsTable.filters.paymentMethod,
+                    options: Object.values(PaymentMethod).map((m) => ({
+                      value: m,
+                      label: m.replace(/_/g, ' '),
+                    })),
+                  },
+                ]}
+              />
+            </div>
+          }
+        />
       )}
       {tab === 'expenses' && (
-        <DataTable columns={expenseColumns} rows={expenses} rowKey={(r) => r._id} />
+        <DataTable
+          columns={expenseColumns}
+          rowKey={(r) => r._id}
+          {...expensesTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={expensesTable.search}
+                onChange={expensesTable.setSearch}
+                placeholder="Search expense code, title, or vendor..."
+                className="sm:max-w-xs"
+              />
+              <TableFilters
+                onFilterChange={expensesTable.setFilter}
+                onResetFilters={expensesTable.resetAll}
+                fields={[
+                  {
+                    key: 'category',
+                    label: 'Category',
+                    value: expensesTable.filters.category,
+                    options: Object.values(ExpenseCategory).map((c) => ({
+                      value: c,
+                      label: c.replace(/_/g, ' '),
+                    })),
+                  },
+                ]}
+              />
+            </div>
+          }
+        />
       )}
       {tab === 'statement' && (
         <div className="space-y-4 rounded-xl border border-slate-200 bg-lcw-white p-4">

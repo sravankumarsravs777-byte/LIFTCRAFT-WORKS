@@ -1,42 +1,70 @@
+import { BusinessDivision } from '@lcw/shared';
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { colors, LcwButton, LcwCard, LcwInput } from '../../components/LcwUi';
+import { useTranslation } from 'react-i18next';
+import { StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  colors,
+  LcwBadge,
+  LcwButton,
+  LcwCard,
+  LcwInput,
+  LcwScreenContainer,
+} from '../../components/LcwUi';
 import { offlineDb } from '../../database/sqlite';
+import {
+  DIVISION_CHECKLISTS,
+  DivisionChecklistItem,
+} from '../../services/job-lifecycle';
 import { generateOperationId, syncEngine } from '../../sync/sync-engine';
-
-const DEFAULT_CHECKLIST = [
-  { itemId: 'chk-1', label: 'Main isolator & power supply voltage checked' },
-  { itemId: 'chk-2', label: 'Door interlocks & infrared curtain verified' },
-  { itemId: 'chk-3', label: 'Emergency alarm & ARD lowering tested' },
-  { itemId: 'chk-4', label: 'Guide rails, ropes / wiring & earthing inspected' },
-];
 
 export function MaintenanceChecklistScreen({
   route,
   navigation,
 }: {
-  route: { params: { jobId: string; checklistJson?: string } };
+  route: {
+    params: {
+      jobId: string;
+      division?: BusinessDivision;
+      checklistJson?: string;
+    };
+  };
   navigation: any;
 }) {
-  const { jobId, checklistJson } = route.params;
-  const items = useMemo(() => {
+  const { t } = useTranslation();
+  const { jobId, division = BusinessDivision.LIFTS_ELEVATORS, checklistJson } =
+    route.params;
+
+  const items: DivisionChecklistItem[] = useMemo(() => {
     try {
       const parsed = checklistJson ? JSON.parse(checklistJson) : [];
-      return Array.isArray(parsed) && parsed.length > 0
-        ? parsed
-        : DEFAULT_CHECKLIST;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed as DivisionChecklistItem[];
+      }
     } catch {
-      return DEFAULT_CHECKLIST;
+      // Fall back to division standard checklist
     }
-  }, [checklistJson]);
+    return DIVISION_CHECKLISTS[division] || DIVISION_CHECKLISTS[BusinessDivision.LIFTS_ELEVATORS];
+  }, [checklistJson, division]);
 
   const [answers, setAnswers] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(items.map((i: { itemId: string }) => [i.itemId, true])),
+    Object.fromEntries(items.map((i) => [i.itemId, !i.critical])),
   );
   const [summary, setSummary] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   async function handleSubmit() {
+    setErrorMsg(null);
+    const missingCritical = items.filter((i) => i.critical && !answers[i.itemId]);
+    if (missingCritical.length > 0) {
+      setErrorMsg(
+        t('field.checklist.missingCriticalError', {
+          count: missingCritical.length,
+        }),
+      );
+      return;
+    }
+
     setSaving(true);
     await offlineDb.enqueueOperation({
       operationId: generateOperationId('chk'),
@@ -44,8 +72,10 @@ export function MaintenanceChecklistScreen({
       payload: {
         jobId,
         reportType: 'MAINTENANCE_CHECKLIST',
-        summary: summary.trim() || 'Maintenance checklist completed on site',
-        checklistResponses: items.map((i: { itemId: string; label: string }) => ({
+        summary:
+          summary.trim() ||
+          `${division.replace(/_/g, ' ')} checklist completed on site`,
+        checklistResponses: items.map((i) => ({
           itemId: i.itemId,
           label: i.label,
           passed: Boolean(answers[i.itemId]),
@@ -58,12 +88,29 @@ export function MaintenanceChecklistScreen({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll}>
+    <LcwScreenContainer>
       <LcwCard>
-        <Text style={styles.title}>Maintenance Checklist</Text>
-        {items.map((item: { itemId: string; label: string }) => (
+        <View style={styles.headerRow}>
+          <Text style={styles.title}>{t('field.checklist.title')}</Text>
+          <LcwBadge text={division} />
+        </View>
+
+        {errorMsg && <Text style={styles.err}>{errorMsg}</Text>}
+
+        {items.map((item) => (
           <View key={item.itemId} style={styles.row}>
-            <Text style={styles.itemLabel}>{item.label}</Text>
+            <View style={styles.labelCol}>
+              {item.critical && (
+                <Text style={styles.mandatory}>
+                  {t('field.checklist.mandatoryBadge')}
+                </Text>
+              )}
+              <Text style={styles.itemLabel}>
+                {t(`field.checklist.items.${item.itemId}`, {
+                  defaultValue: item.label,
+                })}
+              </Text>
+            </View>
             <Switch
               value={Boolean(answers[item.itemId])}
               onValueChange={(v) =>
@@ -75,32 +122,46 @@ export function MaintenanceChecklistScreen({
         ))}
 
         <LcwInput
-          label="Checklist Summary / Observations"
+          label={t('field.checklist.summaryLabel')}
           multiline
           numberOfLines={3}
           value={summary}
           onChangeText={setSummary}
-          placeholder="Any observations or follow-up notes..."
+          placeholder={t('field.checklist.summaryPlaceholder')}
         />
 
         <LcwButton
-          title="Save Checklist Offline / Sync"
+          title={t('field.checklist.saveBtn')}
           onPress={handleSubmit}
           loading={saving}
           variant="blue"
         />
       </LcwCard>
-    </ScrollView>
+    </LcwScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, backgroundColor: colors.LIGHT_BACKGROUND, padding: 16 },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
   title: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '800',
     color: colors.PRIMARY_NAVY,
-    marginBottom: 14,
+  },
+  err: {
+    backgroundColor: '#FEF2F2',
+    color: colors.ACCENT_RED,
+    padding: 10,
+    borderRadius: 8,
+    marginBottom: 10,
+    fontSize: 12,
+    fontWeight: '700',
   },
   row: {
     flexDirection: 'row',
@@ -109,7 +170,13 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: colors.BORDER_SUBTLE,
-    gap: 10,
   },
-  itemLabel: { flex: 1, fontSize: 13, color: colors.PRIMARY_NAVY },
+  labelCol: { flex: 1, paddingRight: 10 },
+  mandatory: {
+    fontSize: 9,
+    fontWeight: '900',
+    color: colors.ACCENT_RED,
+    marginBottom: 2,
+  },
+  itemLabel: { fontSize: 13, color: colors.PRIMARY_NAVY },
 });

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { LCW_BRAND } from '@lcw/shared';
 import './globals.css';
 import { ToastProvider } from '../components/ui/ToastProvider';
 import { AuthProvider } from '../hooks/useAuth';
@@ -6,6 +7,15 @@ import { AuthProvider } from '../hooks/useAuth';
 export const metadata: Metadata = {
   title: 'LIFTCRAFT WORKS CRM',
   description: 'LIFTCRAFT WORKS (LCW) Enterprise Operations & Field Service CRM',
+  manifest: '/manifest.webmanifest',
+  icons: {
+    icon: [
+      { url: LCW_BRAND.ASSETS.FAVICON, type: 'image/png', sizes: '64x64' },
+    ],
+    apple: [
+      { url: LCW_BRAND.ASSETS.APP_ICON, type: 'image/png', sizes: '512x512' },
+    ],
+  },
 };
 
 export default function RootLayout({

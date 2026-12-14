@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { CrmShell } from '../../components/CrmShell';
 import { DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
-import { apiFetch } from '../../modules/api-client';
+import { TableSearch } from '../../components/ui/TableSearch';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 
 interface SiteReportRow {
   _id: string;
@@ -63,32 +64,21 @@ interface AmcExpiryReportRow {
 
 export default function ReportsPage() {
   const [tab, setTab] = useState<'sites' | 'technicians' | 'jobs' | 'materials' | 'amc'>('sites');
-  const [siteReports, setSiteReports] = useState<SiteReportRow[]>([]);
-  const [techReports, setTechReports] = useState<TechReportRow[]>([]);
-  const [jobReports, setJobReports] = useState<JobReportRow[]>([]);
-  const [matReports, setMatReports] = useState<MaterialReportRow[]>([]);
-  const [amcReports, setAmcReports] = useState<AmcExpiryReportRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    Promise.all([
-      apiFetch<SiteReportRow[]>('/reports/sites'),
-      apiFetch<TechReportRow[]>('/reports/technicians'),
-      apiFetch<JobReportRow[]>('/reports/jobs'),
-      apiFetch<MaterialReportRow[]>('/reports/materials'),
-      apiFetch<AmcExpiryReportRow[]>('/reports/amc-expiry?days=60'),
-    ])
-      .then(([s, t, j, m, a]) => {
-        setSiteReports(s);
-        setTechReports(t);
-        setJobReports(j);
-        setMatReports(m);
-        setAmcReports(a);
-      })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Failed to load reports'),
-      );
-  }, []);
+  const siteTable = useServerTable<SiteReportRow>({ endpoint: '/reports/sites', urlPrefix: 'rs' });
+  const techTable = useServerTable<TechReportRow>({ endpoint: '/reports/technicians', urlPrefix: 'rt' });
+  const jobTable = useServerTable<JobReportRow>({ endpoint: '/reports/jobs', urlPrefix: 'rj' });
+  const matTable = useServerTable<MaterialReportRow>({ endpoint: '/reports/materials', urlPrefix: 'rm' });
+  const amcTable = useServerTable<AmcExpiryReportRow>({
+    endpoint: '/reports/amc-expiry',
+    urlPrefix: 'ra',
+    initialFilters: { days: '60' },
+  });
+  const error =
+    siteTable.error ||
+    techTable.error ||
+    jobTable.error ||
+    matTable.error ||
+    amcTable.error;
 
   return (
     <CrmShell
@@ -104,11 +94,11 @@ export default function ReportsPage() {
       <div className="mb-4 flex flex-wrap gap-2">
         {(
           [
-            ['sites', `Site Reports (${siteReports.length})`],
-            ['technicians', `Technician Reports (${techReports.length})`],
-            ['jobs', `Job Reports (${jobReports.length})`],
-            ['materials', `Material Reports (${matReports.length})`],
-            ['amc', `AMC Expiry (${amcReports.length})`],
+            ['sites', `Site Reports (${siteTable.totalRecords})`],
+            ['technicians', `Technician Reports (${techTable.totalRecords})`],
+            ['jobs', `Job Reports (${jobTable.totalRecords})`],
+            ['materials', `Material Reports (${matTable.totalRecords})`],
+            ['amc', `AMC Expiry (${amcTable.totalRecords})`],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -129,7 +119,15 @@ export default function ReportsPage() {
       {tab === 'sites' && (
         <DataTable
           rowKey={(r) => r._id}
-          rows={siteReports}
+          {...siteTable.tableProps}
+          toolbar={
+            <TableSearch
+              value={siteTable.search}
+              onChange={siteTable.setSearch}
+              placeholder="Search site reports..."
+              className="sm:max-w-xs"
+            />
+          }
           columns={[
             {
               key: 'type',
@@ -169,7 +167,15 @@ export default function ReportsPage() {
       {tab === 'technicians' && (
         <DataTable
           rowKey={(r) => r._id}
-          rows={techReports}
+          {...techTable.tableProps}
+          toolbar={
+            <TableSearch
+              value={techTable.search}
+              onChange={techTable.setSearch}
+              placeholder="Search technicians..."
+              className="sm:max-w-xs"
+            />
+          }
           columns={[
             {
               key: 'code',
@@ -215,7 +221,15 @@ export default function ReportsPage() {
       {tab === 'jobs' && (
         <DataTable
           rowKey={(r) => r._id}
-          rows={jobReports}
+          {...jobTable.tableProps}
+          toolbar={
+            <TableSearch
+              value={jobTable.search}
+              onChange={jobTable.setSearch}
+              placeholder="Search job reports..."
+              className="sm:max-w-xs"
+            />
+          }
           columns={[
             {
               key: 'code',
@@ -253,7 +267,15 @@ export default function ReportsPage() {
       {tab === 'materials' && (
         <DataTable
           rowKey={(r) => r._id}
-          rows={matReports}
+          {...matTable.tableProps}
+          toolbar={
+            <TableSearch
+              value={matTable.search}
+              onChange={matTable.setSearch}
+              placeholder="Search material reports..."
+              className="sm:max-w-xs"
+            />
+          }
           columns={[
             {
               key: 'code',
@@ -302,7 +324,15 @@ export default function ReportsPage() {
       {tab === 'amc' && (
         <DataTable
           rowKey={(r) => r._id}
-          rows={amcReports}
+          {...amcTable.tableProps}
+          toolbar={
+            <TableSearch
+              value={amcTable.search}
+              onChange={amcTable.setSearch}
+              placeholder="Search AMC expiry..."
+              className="sm:max-w-xs"
+            />
+          }
           columns={[
             {
               key: 'code',

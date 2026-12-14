@@ -32,7 +32,7 @@ export function FilterDropdown({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="rounded-xl border border-slate-200 bg-lcw-white px-3 py-2 text-xs font-semibold text-lcw-navy focus:border-lcw-orange focus:outline-none focus:ring-2 focus:ring-lcw-orange/20"
+        className="rounded-xl border border-slate-200 bg-lcw-white px-3 py-2 text-xs font-semibold text-lcw-navy focus:border-lcw-blue focus:outline-none focus:ring-2 focus:ring-lcw-blue/20"
       >
         <option value="">{allLabel}</option>
         {options.map((opt) => (

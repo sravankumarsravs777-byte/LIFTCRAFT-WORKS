@@ -1,14 +1,17 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { AmcFrequency, AmcStatus, BusinessDivision } from '@lcw/shared';
+import { AmcFrequency, AmcStatus, BusinessDivision, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch } from '../../modules/api-client';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
+import { apiFetch, fetchPaginated } from '../../modules/api-client';
 
 interface AmcContractRecord {
   _id: string;
@@ -41,7 +44,15 @@ interface SiteOption {
 
 export default function AmcPage() {
   const { hasPermission } = useAuth();
-  const [contracts, setContracts] = useState<AmcContractRecord[]>([]);
+  const amcTable = useServerTable<
+    AmcContractRecord,
+    { division: string; status: string }
+  >({
+    endpoint: '/amc',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { division: '', status: '' },
+  });
   const [expiring, setExpiring] = useState<AmcContractRecord[]>([]);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [sites, setSites] = useState<SiteOption[]>([]);
@@ -55,7 +66,9 @@ export default function AmcPage() {
     fileName: string;
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const error = amcTable.error;
+  const setError = amcTable.setError;
+  const loadData = amcTable.reload;
 
   const [form, setForm] = useState({
     customerId: '',
@@ -68,31 +81,24 @@ export default function AmcPage() {
     endDate: new Date(Date.now() + 365 * 86400_000).toISOString().slice(0, 10),
   });
 
-  const loadData = useCallback(async () => {
-    try {
-      const [all, exp, custRes, siteRes] = await Promise.all([
-        apiFetch<AmcContractRecord[]>('/amc'),
-        apiFetch<AmcContractRecord[]>('/amc/expiring?days=45'),
-        apiFetch<{ items: CustomerOption[] }>('/customers?limit=100'),
-        apiFetch<{ items: SiteOption[] }>('/sites?limit=100'),
-      ]);
-      setContracts(all);
-      setExpiring(exp);
-      setCustomers(custRes.items);
-      setSites(siteRes.items);
-      setForm((prev) => ({
-        ...prev,
-        customerId: prev.customerId || custRes.items[0]?._id || '',
-        siteId: prev.siteId || siteRes.items[0]?._id || '',
-      }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load AMC contracts');
-    }
-  }, []);
-
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    Promise.all([
+      apiFetch<unknown>('/amc/expiring?days=45').catch(() => []),
+      fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 }),
+      fetchPaginated<SiteOption>('/sites', { page: 1, limit: 100 }),
+    ])
+      .then(([expRaw, custRes, siteRes]) => {
+        setExpiring(normalizePaginatedPayload<AmcContractRecord>(expRaw).data);
+        setCustomers(custRes.data);
+        setSites(siteRes.data);
+        setForm((prev) => ({
+          ...prev,
+          customerId: prev.customerId || custRes.data[0]?._id || '',
+          siteId: prev.siteId || siteRes.data[0]?._id || '',
+        }));
+      })
+      .catch(() => {});
+  }, []);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -291,9 +297,43 @@ export default function AmcPage() {
 
       <DataTable
         columns={columns}
-        rows={contracts}
         rowKey={(r) => r._id}
         emptyMessage="No AMC contracts created yet."
+        {...amcTable.tableProps}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={amcTable.search}
+              onChange={amcTable.setSearch}
+              placeholder="Search contract code or title..."
+              className="sm:max-w-xs"
+            />
+            <TableFilters
+              onFilterChange={amcTable.setFilter}
+              onResetFilters={amcTable.resetAll}
+              fields={[
+                {
+                  key: 'division',
+                  label: 'Division',
+                  value: amcTable.filters.division,
+                  options: Object.values(BusinessDivision).map((d) => ({
+                    value: d,
+                    label: d.replace(/_/g, ' '),
+                  })),
+                },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  value: amcTable.filters.status,
+                  options: Object.values(AmcStatus).map((s) => ({
+                    value: s,
+                    label: s,
+                  })),
+                },
+              ]}
+            />
+          </div>
+        }
       />
 
       <Modal

@@ -7,8 +7,11 @@ import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch } from '../../modules/api-client';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
+import { apiFetch, fetchPaginated } from '../../modules/api-client';
 
 interface TechRef {
   _id: string;
@@ -45,7 +48,15 @@ interface AssignmentHistoryRecord {
 
 export default function JobsPage() {
   const { hasPermission } = useAuth();
-  const [rows, setRows] = useState<JobRecord[]>([]);
+  const jobsTable = useServerTable<
+    JobRecord,
+    { division: string; priority: string; status: string }
+  >({
+    endpoint: '/jobs',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { division: '', priority: '', status: '' },
+  });
   const [sites, setSites] = useState<Array<{ _id: string; siteCode: string; siteName: string }>>([]);
   const [verifiedTechs, setVerifiedTechs] = useState<TechRef[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -68,7 +79,9 @@ export default function JobsPage() {
     reason: '',
     workSummary: '',
   });
-  const [error, setError] = useState<string | null>(null);
+  const error = jobsTable.error;
+  const setError = jobsTable.setError;
+  const loadData = jobsTable.reload;
 
   const [form, setForm] = useState({
     siteId: '',
@@ -78,29 +91,27 @@ export default function JobsPage() {
     priority: JobPriority.MEDIUM,
   });
 
-  const loadData = useCallback(async () => {
-    try {
-      const [jobsRes, sitesRes, techRes] = await Promise.all([
-        apiFetch<{ items: JobRecord[] }>('/jobs?limit=100'),
-        apiFetch<{ items: Array<{ _id: string; siteCode: string; siteName: string }> }>('/sites?limit=100'),
-        apiFetch<{ items: TechRef[] }>(
-          '/technicians?verificationStatus=VERIFIED&isActive=true&limit=100',
-        ),
-      ]);
-      setRows(jobsRes.items);
-      setSites(sitesRes.items);
-      setVerifiedTechs(techRes.items);
-      if (!form.siteId && sitesRes.items[0]) {
-        setForm((f) => ({ ...f, siteId: sitesRes.items[0]._id }));
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load jobs');
-    }
-  }, [form.siteId]);
-
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    Promise.all([
+      fetchPaginated<{ _id: string; siteCode: string; siteName: string }>('/sites', {
+        page: 1,
+        limit: 100,
+      }),
+      fetchPaginated<TechRef>('/technicians', {
+        page: 1,
+        limit: 100,
+        filters: { verificationStatus: 'VERIFIED', isActive: 'true' },
+      }),
+    ])
+      .then(([sitesRes, techRes]) => {
+        setSites(sitesRes.data);
+        setVerifiedTechs(techRes.data);
+        if (sitesRes.data[0]) {
+          setForm((f) => ({ ...f, siteId: f.siteId || sitesRes.data[0]._id }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   async function openManage(job: JobRecord) {
     setSelectedJob(job);
@@ -171,11 +182,15 @@ export default function JobsPage() {
   const columns: ColumnDef<JobRecord>[] = [
     {
       key: 'code',
+      sortKey: 'jobCode',
+      sortable: true,
       header: 'Job ID',
       render: (r) => <span className="font-bold text-lcw-navy">{r.jobCode}</span>,
     },
     {
       key: 'title',
+      sortKey: 'title',
+      sortable: true,
       header: 'Job & Site',
       render: (r) => (
         <div>
@@ -204,11 +219,13 @@ export default function JobsPage() {
     },
     {
       key: 'priority',
+      sortable: true,
       header: 'Priority',
       render: (r) => <StatusBadge status={r.priority} />,
     },
     {
       key: 'status',
+      sortable: true,
       header: 'Status',
       render: (r) => <StatusBadge status={r.status} />,
     },
@@ -267,7 +284,54 @@ export default function JobsPage() {
         </div>
       )}
 
-      <DataTable columns={columns} rows={rows} rowKey={(r) => r._id} />
+      <DataTable
+        columns={columns}
+        rowKey={(r) => r._id}
+        {...jobsTable.tableProps}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={jobsTable.search}
+              onChange={jobsTable.setSearch}
+              placeholder="Search job ID or title..."
+              className="sm:max-w-xs"
+            />
+            <TableFilters
+              onFilterChange={jobsTable.setFilter}
+              onResetFilters={jobsTable.resetAll}
+              fields={[
+                {
+                  key: 'division',
+                  label: 'Division',
+                  value: jobsTable.filters.division,
+                  options: Object.values(BusinessDivision).map((d) => ({
+                    value: d,
+                    label: d.replace(/_/g, ' '),
+                  })),
+                },
+                {
+                  key: 'priority',
+                  label: 'Priority',
+                  value: jobsTable.filters.priority,
+                  options: Object.values(JobPriority).map((p) => ({
+                    value: p,
+                    label: p,
+                  })),
+                },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  value: jobsTable.filters.status,
+                  options: Object.values(JobStatus).map((s) => ({
+                    value: s,
+                    label: s.replace(/_/g, ' '),
+                  })),
+                },
+              ]}
+            />
+          </div>
+        }
+      />
 
       <Modal
         open={createOpen}

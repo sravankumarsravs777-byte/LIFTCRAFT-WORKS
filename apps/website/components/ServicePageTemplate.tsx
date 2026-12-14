@@ -42,7 +42,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
       <JsonLd
         data={getBreadcrumbSchema([
           { name: 'Home', url: LCW_CONTACT.website },
-          { name: 'Services', url: `${LCW_CONTACT.website}/products` },
+          { name: 'Services', url: `${LCW_CONTACT.website}/services` },
           { name: service.title, url: pageUrl },
         ])}
       />
@@ -55,8 +55,11 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
             tone="dark"
             items={[
               { label: 'Home', href: '/' },
-              { label: 'Services', href: '/products' },
-              { label: service.divisionLabel },
+              { label: 'Services', href: '/services' },
+              {
+                label: service.divisionLabel,
+                href: `/services#${service.divisionGroup === 'lifts' ? 'elevators' : service.divisionGroup}`,
+              },
               { label: service.title },
             ]}
           />

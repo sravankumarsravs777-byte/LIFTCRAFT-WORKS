@@ -8,10 +8,11 @@ import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { MediaPickerModal } from '../../components/blog/MediaPickerModal';
 import { ConfirmationDialog } from '../../components/ui/ConfirmationDialog';
-import { FilterDropdown } from '../../components/ui/FilterDropdown';
-import { SearchBar } from '../../components/ui/SearchBar';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useToast } from '../../components/ui/ToastProvider';
 import { useAuth } from '../../hooks/useAuth';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 import {
   apiFetch,
   getApiBaseUrl,
@@ -51,11 +52,16 @@ export default function PortfolioManagerPage() {
   const canWrite = hasPermission('portfolio.write');
   const apiOrigin = getApiBaseUrl().replace(/\/api\/v1\/?$/, '');
 
-  const [rows, setRows] = useState<PortfolioRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [category, setCategory] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
+  const portfolioTable = useServerTable<
+    PortfolioRow,
+    { category: string; status: string }
+  >({
+    endpoint: '/cms/portfolio',
+    initialSortBy: 'updatedAt',
+    initialSortOrder: 'desc',
+    initialFilters: { category: '', status: '' },
+  });
+  const rows = portfolioTable.rows;
 
   // Create / Edit modal states
   const [modalOpen, setModalOpen] = useState(false);
@@ -88,24 +94,9 @@ export default function PortfolioManagerPage() {
   const [deleteTarget, setDeleteTarget] = useState<PortfolioRow | null>(null);
 
   const loadPortfolio = useCallback(async () => {
-    setLoading(true);
-    try {
-      const qs = new URLSearchParams();
-      if (category) qs.set('category', category);
-      if (statusFilter) qs.set('status', statusFilter);
-      if (search.trim()) qs.set('search', search.trim());
-      const res = await apiFetch<PortfolioRow[]>(`/cms/portfolio?${qs.toString()}`);
-      setRows(Array.isArray(res) ? res : []);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to load portfolio', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [category, statusFilter, search, showToast]);
-
-  useEffect(() => {
-    loadPortfolio();
-  }, [loadPortfolio]);
+    portfolioTable.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function openCreateModal() {
     setEditingId(null);
@@ -414,6 +405,7 @@ export default function PortfolioManagerPage() {
 
   return (
     <CrmShell
+      superAdminOnly
       title="Real-Time Web Portfolio & Gallery Manager"
       subtitle="Upload fresh site photos, videos (MP4/WebM), and project stories — published items appear immediately on the Website Front Page & Gallery"
       actions={
@@ -428,41 +420,45 @@ export default function PortfolioManagerPage() {
         )
       }
     >
-      <div className="mb-5 flex flex-wrap items-center gap-3">
-        <SearchBar
-          value={search}
-          onChange={setSearch}
-          placeholder="Search project title, code, location..."
-          className="w-64"
-        />
-        <FilterDropdown
-          label="Division"
-          value={category}
-          onChange={setCategory}
-          options={Object.values(BusinessDivision).map((d) => ({
-            label: d.replace(/_/g, ' '),
-            value: d,
-          }))}
-          allLabel="All Divisions"
-        />
-        <FilterDropdown
-          label="Status"
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={Object.values(WebsiteContentStatus).map((s) => ({
-            label: s,
-            value: s,
-          }))}
-          allLabel="All Statuses"
-        />
-      </div>
-
       <DataTable
         columns={columns}
-        rows={rows}
-        loading={loading}
         rowKey={(r) => r._id}
         emptyMessage="No portfolio projects recorded yet. Click '+ Add Portfolio Project' to upload real site photos & videos directly."
+        {...portfolioTable.tableProps}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={portfolioTable.search}
+              onChange={portfolioTable.setSearch}
+              placeholder="Search project title, code, location..."
+              className="sm:max-w-xs"
+            />
+            <TableFilters
+              onFilterChange={portfolioTable.setFilter}
+              onResetFilters={portfolioTable.resetAll}
+              fields={[
+                {
+                  key: 'category',
+                  label: 'Division',
+                  value: portfolioTable.filters.category,
+                  options: Object.values(BusinessDivision).map((d) => ({
+                    label: d.replace(/_/g, ' '),
+                    value: d,
+                  })),
+                },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  value: portfolioTable.filters.status,
+                  options: Object.values(WebsiteContentStatus).map((s) => ({
+                    label: s,
+                    value: s,
+                  })),
+                },
+              ]}
+            />
+          </div>
+        }
       />
 
       <Modal

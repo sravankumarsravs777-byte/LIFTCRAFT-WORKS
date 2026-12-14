@@ -5,9 +5,15 @@ import { usePathname, useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { apiFetch } from '../modules/api-client';
+import { canAccessCrmNavItem } from '../modules/rbac';
+import { LCW_BRAND } from '@lcw/shared';
 import { BrandLogo } from './BrandLogo';
+import { BrandWatermark } from './BrandWatermark';
 import { CrmIcon, CrmIconName } from './CrmIcons';
 import { SearchableModule } from './GlobalSearch';
+import { LCWSplashLoader } from './loaders/LcwLoaders';
+import { MobileBottomNav } from './MobileBottomNav';
+import { SuperAdminOnlyGuard } from './SuperAdminOnlyGuard';
 import { TopNavHeader } from './TopNavHeader';
 import { PageHeader } from './ui/PageHeader';
 
@@ -16,6 +22,7 @@ interface NavGroupItem {
   label: string;
   icon: CrmIconName;
   permission?: string;
+  superAdminOnly?: boolean;
 }
 
 interface NavGroup {
@@ -27,74 +34,70 @@ const SIDEBAR_GROUPS: NavGroup[] = [
   {
     title: 'Overview',
     items: [
-      { href: '/', label: 'Dashboard', icon: 'dashboard', permission: 'dashboard.read' },
+      { href: '/', label: 'Business Dashboard', icon: 'dashboard', permission: 'dashboard.read' },
     ],
   },
   {
-    title: 'Sales',
+    title: 'Sales & Customers',
     items: [
-      { href: '/enquiries', label: 'Leads', icon: 'leads', permission: 'enquiries.read' },
-      { href: '/customers', label: 'Customers', icon: 'customers', permission: 'customers.read' },
+      { href: '/enquiries', label: 'Leads & Enquiries', icon: 'leads', permission: 'enquiries.read' },
+      { href: '/customers', label: 'Customers 360', icon: 'customers', permission: 'customers.read' },
       { href: '/quotations', label: 'Quotations', icon: 'quotations', permission: 'quotations.read' },
       { href: '/agreements', label: 'Agreements', icon: 'agreements', permission: 'projects.read' },
     ],
   },
   {
-    title: 'Projects',
+    title: 'Projects & Services',
     items: [
       { href: '/projects', label: 'Projects', icon: 'projects', permission: 'projects.read' },
       { href: '/sites', label: 'Sites', icon: 'sites', permission: 'sites.read' },
       { href: '/jobs', label: 'Service Requests', icon: 'services', permission: 'jobs.read' },
+      { href: '/amc', label: 'AMC & Warranty', icon: 'amc', permission: 'projects.read' },
     ],
   },
   {
-    title: 'Field Operations',
+    title: 'Technicians',
     items: [
-      { href: '/technicians', label: 'Technicians', icon: 'technicians', permission: 'technicians.read' },
+      { href: '/technicians', label: 'Technicians & Approvals', icon: 'technicians', permission: 'technicians.read' },
       { href: '/employees?tab=attendance', label: 'Attendance', icon: 'attendance', permission: 'employees.read' },
-      { href: '/amc', label: 'AMC / Maintenance', icon: 'amc', permission: 'projects.read' },
     ],
   },
   {
-    title: 'Finance',
+    title: 'Billing & Finance',
     items: [
-      { href: '/finance?tab=invoices', label: 'Invoices', icon: 'invoices', permission: 'finance.read' },
-      { href: '/finance?tab=payments', label: 'Payments', icon: 'finance', permission: 'finance.read' },
+      { href: '/finance?tab=invoices', label: 'Invoices & Billing', icon: 'invoices', permission: 'finance.read' },
+      { href: '/finance?tab=payments', label: 'Payments & Receipts', icon: 'finance', permission: 'finance.read' },
       { href: '/finance?tab=expenses', label: 'Expenses', icon: 'expenses', permission: 'finance.read' },
       { href: '/finance?tab=gst', label: 'GST Reports', icon: 'gst', permission: 'finance.read' },
-      { href: '/documents', label: 'Documents', icon: 'documents', permission: 'projects.read' },
+      { href: '/documents', label: 'Document Vault', icon: 'documents', permission: 'projects.read' },
     ],
   },
   {
-    title: 'Resources',
+    title: 'Inventory & Analytics',
     items: [
-      { href: '/materials', label: 'Inventory', icon: 'inventory', permission: 'materials.read' },
-    ],
-  },
-  {
-    title: 'Website & CMS',
-    items: [
-      { href: '/cms', label: 'Website CMS', icon: 'cms', permission: 'cms.read' },
-      { href: '/portfolio', label: 'Portfolio', icon: 'portfolio', permission: 'portfolio.read' },
-      { href: '/testimonials-cms', label: 'Testimonials', icon: 'customers', permission: 'testimonials.read' },
-      { href: '/media-library', label: 'Media Library', icon: 'media', permission: 'media.read' },
-      { href: '/blog-cms', label: 'Blog CMS', icon: 'blog', permission: 'blog.read' },
-      { href: '/seo', label: 'SEO Manager', icon: 'seo', permission: 'seo.read' },
-    ],
-  },
-  {
-    title: 'Reports & Analytics',
-    items: [
+      { href: '/materials', label: 'Inventory & Stock', icon: 'inventory', permission: 'materials.read' },
       { href: '/reports', label: 'Reports & Analytics', icon: 'reports', permission: 'reports.read' },
       { href: '/notifications', label: 'Notifications', icon: 'notifications' },
     ],
   },
   {
+    title: 'Website CMS (Super Admin)',
+    items: [
+      { href: '/cms', label: 'Website CMS', icon: 'cms', permission: 'cms.read', superAdminOnly: true },
+      { href: '/portfolio', label: 'Portfolio Projects', icon: 'portfolio', permission: 'portfolio.read', superAdminOnly: true },
+      { href: '/testimonials-cms', label: 'Testimonials & YouTube', icon: 'customers', permission: 'testimonials.read', superAdminOnly: true },
+      { href: '/media-library', label: 'Media Library', icon: 'media', permission: 'media.read', superAdminOnly: true },
+      { href: '/blog-cms', label: 'Blog CMS', icon: 'blog', permission: 'blog.read', superAdminOnly: true },
+      { href: '/seo', label: 'SEO Manager', icon: 'seo', permission: 'seo.read', superAdminOnly: true },
+    ],
+  },
+  {
     title: 'Administration',
     items: [
-      { href: '/employees', label: 'Users & Roles', icon: 'employees', permission: 'employees.read' },
+      { href: '/employees', label: 'Users & Permissions', icon: 'employees', permission: 'employees.read' },
       { href: '/audit-logs', label: 'Audit Logs', icon: 'audit', permission: 'audit.read' },
-      { href: '/settings/payment', label: 'Settings', icon: 'settings', permission: 'settings.payment.manage' },
+      { href: '/settings/integrations', label: 'Lead Integrations', icon: 'cms', permission: 'settings.payment.manage', superAdminOnly: true },
+      { href: '/settings/payment', label: 'Company Settings', icon: 'settings', permission: 'settings.payment.manage' },
     ],
   },
 ];
@@ -106,17 +109,19 @@ export function CrmShell({
   subtitle,
   actions,
   hidePageHeader = false,
+  superAdminOnly = false,
   children,
 }: {
   title: string;
   subtitle?: string;
   actions?: React.ReactNode;
   hidePageHeader?: boolean;
+  superAdminOnly?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, loading, logout, hasPermission } = useAuth();
+  const { user, loading, logout, hasPermission, isSuperAdmin } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -156,11 +161,11 @@ export function CrmShell({
   const visibleGroups = useMemo(() => {
     return SIDEBAR_GROUPS.map((group) => ({
       ...group,
-      items: group.items.filter(
-        (item) => !item.permission || hasPermission(item.permission),
+      items: group.items.filter((item) =>
+        canAccessCrmNavItem(user, item, hasPermission),
       ),
     })).filter((group) => group.items.length > 0);
-  }, [hasPermission]);
+  }, [user, hasPermission]);
 
   const searchableModules = useMemo<SearchableModule[]>(() => {
     return visibleGroups.flatMap((group) =>
@@ -176,9 +181,11 @@ export function CrmShell({
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-lcw-bg text-sm font-semibold text-lcw-navy">
-        Loading LIFTCRAFT WORKS CRM...
-      </div>
+      <LCWSplashLoader
+        backgroundMode="light-grey"
+        size="lg"
+        message="Loading LIFTCRAFT WORKS CRM..."
+      />
     );
   }
 
@@ -252,9 +259,7 @@ export function CrmShell({
             className="flex items-center overflow-hidden"
           >
             {collapsed ? (
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lcw-white text-xs font-extrabold tracking-tight text-lcw-navy shadow-sm">
-                LCW
-              </span>
+              <BrandLogo symbolOnly compact />
             ) : (
               <BrandLogo tone="dark" compact />
             )}
@@ -318,7 +323,7 @@ export function CrmShell({
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                             active
                               ? 'bg-white/20 text-white'
-                              : 'bg-lcw-orange text-white'
+                              : 'bg-lcw-blue text-white'
                           }`}
                         >
                           {badge.count}
@@ -334,9 +339,14 @@ export function CrmShell({
 
         {!collapsed && (
           <div className="border-t border-white/10 px-4 py-3">
-            <p className="text-[11px] font-semibold text-slate-300">
-              LIFTCRAFT WORKS
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold text-slate-300">
+                LIFTCRAFT WORKS
+              </p>
+              <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-sky-300">
+                {isSuperAdmin ? 'Super Admin' : 'Staff'}
+              </span>
+            </div>
             <p className="text-[10px] text-slate-400">
               Elevators &bull; Security &bull; Electrical
             </p>
@@ -345,7 +355,7 @@ export function CrmShell({
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden bg-[#F5F6F8]">
         <TopNavHeader
           user={user}
           unreadCount={unreadCount}
@@ -359,12 +369,35 @@ export function CrmShell({
           sidebarCollapsed={collapsed}
         />
 
-        <main className="flex-1 p-4 sm:p-6">
-          {!hidePageHeader && (
-            <PageHeader title={title} subtitle={subtitle} actions={actions} />
-          )}
-          {children}
+        <main className="relative flex-1 overflow-x-hidden p-4 pb-24 sm:p-6 md:pb-6">
+          <BrandWatermark
+            variant="symbol"
+            opacity={LCW_BRAND.WATERMARK_OPACITY.CRM_DASHBOARD}
+            position="bottom-right"
+            size="lg"
+            className="print:opacity-[0.04]"
+          />
+          <div className="relative z-10">
+            {superAdminOnly && !isSuperAdmin ? (
+              <SuperAdminOnlyGuard moduleName={title} />
+            ) : (
+              <>
+                {!hidePageHeader && (
+                  <PageHeader title={title} subtitle={subtitle} actions={actions} />
+                )}
+                {children}
+              </>
+            )}
+          </div>
         </main>
+
+        <MobileBottomNav
+          user={user}
+          unreadCount={unreadCount}
+          hasPermission={hasPermission}
+          isSuperAdmin={isSuperAdmin}
+          onLogout={logout}
+        />
       </div>
     </div>
   );

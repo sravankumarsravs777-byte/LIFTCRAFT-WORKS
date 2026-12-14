@@ -212,6 +212,7 @@ function isSupportedPdfImage(buf?: Buffer): boolean {
 export class AgreementPdfService {
   private readonly logger = new Logger(AgreementPdfService.name);
   private cachedLogo?: Buffer;
+  private cachedSymbolLogo?: Buffer;
 
   constructor(
     private readonly settingsService: SettingsService,
@@ -223,6 +224,8 @@ export class AgreementPdfService {
     const candidates = [
       path.resolve(process.cwd(), 'assets/lcw-logo.png'),
       path.resolve(process.cwd(), 'backend/api/assets/lcw-logo.png'),
+      path.resolve(process.cwd(), 'packages/shared/assets/brand/logo/lcw-logo-original.png'),
+      path.resolve(process.cwd(), '../../packages/shared/assets/brand/logo/lcw-logo-original.png'),
       path.resolve(__dirname, '../../../assets/lcw-logo.png'),
       path.resolve(__dirname, '../../../../assets/lcw-logo.png'),
     ];
@@ -233,6 +236,38 @@ export class AgreementPdfService {
       }
     }
     return undefined;
+  }
+
+  private getSymbolLogoBuffer(): Buffer | undefined {
+    if (this.cachedSymbolLogo) return this.cachedSymbolLogo;
+    const candidates = [
+      path.resolve(process.cwd(), 'assets/lcw-logo-symbol.png'),
+      path.resolve(process.cwd(), 'backend/api/assets/lcw-logo-symbol.png'),
+      path.resolve(process.cwd(), 'packages/shared/assets/brand/logo/lcw-logo-symbol.png'),
+      path.resolve(process.cwd(), '../../packages/shared/assets/brand/logo/lcw-logo-symbol.png'),
+      path.resolve(__dirname, '../../../assets/lcw-logo-symbol.png'),
+      path.resolve(__dirname, '../../../../assets/lcw-logo-symbol.png'),
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        this.cachedSymbolLogo = fs.readFileSync(candidate);
+        return this.cachedSymbolLogo;
+      }
+    }
+    return this.getDefaultLogoBuffer();
+  }
+
+  private drawPageWatermark(doc: PDFKit.PDFDocument) {
+    const symbolBuf = this.getSymbolLogoBuffer();
+    if (!symbolBuf) return;
+    doc.save();
+    doc.opacity(LCW_BRAND.WATERMARK_OPACITY.PDF);
+    doc.image(symbolBuf, (PAGE_W - 210) / 2, (PAGE_H - 210) / 2, {
+      fit: [210, 210],
+      align: 'center',
+      valign: 'center',
+    });
+    doc.restore();
   }
 
   private async safeReadAsset(storageKey?: string): Promise<Buffer | undefined> {
@@ -503,6 +538,9 @@ export class AgreementPdfService {
 
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+
+    this.drawPageWatermark(doc);
+    doc.on('pageAdded', () => this.drawPageWatermark(doc));
 
     doc.y = HEADER_BOTTOM_Y;
 

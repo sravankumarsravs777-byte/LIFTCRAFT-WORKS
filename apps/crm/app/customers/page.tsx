@@ -5,8 +5,10 @@ import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch } from '../../modules/api-client';
+import { usePaginatedQuery } from '../../hooks/usePaginatedQuery';
+import { apiFetch, fetchPaginated } from '../../modules/api-client';
 
 interface CustomerRecord {
   _id: string;
@@ -54,7 +56,22 @@ interface ProjectSummary {
 export default function CustomersPage() {
   const { hasPermission } = useAuth();
   const [rows, setRows] = useState<CustomerRecord[]>([]);
-  const [search, setSearch] = useState('');
+  const [totalRecords, setTotalRecords] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [hasNextPage, setHasNextPage] = useState(false);
+  const [hasPreviousPage, setHasPreviousPage] = useState(false);
+  const [loadingTable, setLoadingTable] = useState(true);
+  const {
+    page,
+    limit,
+    search,
+    sortBy,
+    sortOrder,
+    setPage,
+    setLimit,
+    setSearch,
+    setSort,
+  } = usePaginatedQuery({ initialSortBy: 'createdAt', initialSortOrder: 'desc' });
   const [createOpen, setCreateOpen] = useState(false);
 
   useEffect(() => {
@@ -81,16 +98,27 @@ export default function CustomersPage() {
   });
 
   const loadCustomers = useCallback(async () => {
+    setLoadingTable(true);
+    setError(null);
     try {
-      const qs = search.trim()
-        ? `?search=${encodeURIComponent(search.trim())}`
-        : '';
-      const res = await apiFetch<{ items: CustomerRecord[] }>(`/customers${qs}`);
-      setRows(res.items);
+      const res = await fetchPaginated<CustomerRecord>('/customers', {
+        page,
+        limit,
+        search,
+        sortBy,
+        sortOrder,
+      });
+      setRows(res.data);
+      setTotalRecords(res.totalRecords);
+      setTotalPages(res.totalPages);
+      setHasNextPage(res.hasNextPage);
+      setHasPreviousPage(res.hasPreviousPage);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load customers');
+    } finally {
+      setLoadingTable(false);
     }
-  }, [search]);
+  }, [page, limit, search, sortBy, sortOrder]);
 
   useEffect(() => {
     loadCustomers();
@@ -214,17 +242,35 @@ export default function CustomersPage() {
         </div>
       )}
 
-      <div className="mb-4 rounded-xl border border-slate-200 bg-lcw-white p-4">
-        <input
-          type="text"
-          placeholder="Search Customer ID, name, company, or mobile..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs sm:max-w-sm"
-        />
-      </div>
-
-      <DataTable columns={columns} rows={rows} rowKey={(r) => r._id} />
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r._id}
+        loading={loadingTable}
+        error={error}
+        serverSide
+        page={page}
+        pageSize={limit}
+        totalRecords={totalRecords}
+        totalPages={totalPages}
+        hasNextPage={hasNextPage}
+        hasPreviousPage={hasPreviousPage}
+        onPageChange={setPage}
+        onPageSizeChange={setLimit}
+        sortBy={sortBy}
+        sortOrder={sortOrder}
+        onSortChange={setSort}
+        toolbar={
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <TableSearch
+              value={search}
+              onChange={setSearch}
+              placeholder="Search Customer ID, name, company, or mobile..."
+              className="sm:max-w-sm"
+            />
+          </div>
+        }
+      />
 
       <Modal
         open={createOpen}

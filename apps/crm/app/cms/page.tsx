@@ -9,8 +9,11 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { MediaPickerModal } from '../../components/blog/MediaPickerModal';
 import { ConfirmationDialog } from '../../components/ui/ConfirmationDialog';
 import { StatCard } from '../../components/ui/StatCard';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useToast } from '../../components/ui/ToastProvider';
 import { useAuth } from '../../hooks/useAuth';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch } from '../../modules/api-client';
 
 interface WebsiteSection {
@@ -59,7 +62,13 @@ export default function WebsiteCmsPage() {
   const canWrite = hasPermission('cms.write');
   const canPublish = hasPermission('cms.publish');
 
-  const [pages, setPages] = useState<WebsitePageRow[]>([]);
+  const pagesTable = useServerTable<WebsitePageRow, { status: string }>({
+    endpoint: '/cms/pages',
+    initialSortBy: 'updatedAt',
+    initialSortOrder: 'desc',
+    initialFilters: { status: '' },
+  });
+  const pages = pagesTable.rows;
   const [stats, setStats] = useState<CmsStats | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<WebsitePageRow | null>(null);
@@ -79,12 +88,9 @@ export default function WebsiteCmsPage() {
   const [scheduleDate, setScheduleDate] = useState('');
 
   const loadCms = useCallback(async () => {
+    pagesTable.reload();
     try {
-      const [pageList, cmsStats] = await Promise.all([
-        apiFetch<WebsitePageRow[]>('/cms/pages'),
-        apiFetch<CmsStats>('/cms/stats'),
-      ]);
-      setPages(pageList || []);
+      const cmsStats = await apiFetch<CmsStats>('/cms/stats');
       setStats(cmsStats);
     } catch (err) {
       showToast(
@@ -92,6 +98,7 @@ export default function WebsiteCmsPage() {
         'error',
       );
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showToast]);
 
   useEffect(() => {
@@ -291,6 +298,7 @@ export default function WebsiteCmsPage() {
 
   return (
     <CrmShell
+      superAdminOnly
       title="Website CMS Control Panel"
       subtitle="Manage Homepage sections, About, Services, Landing pages, Draft/Preview/Publish, Scheduling & Revisions"
       actions={
@@ -346,9 +354,34 @@ export default function WebsiteCmsPage() {
 
       <DataTable
         columns={columns}
-        rows={pages}
         rowKey={(r) => r._id}
         emptyMessage="No CMS pages created yet. Create 'home', 'about', or custom landing pages above."
+        {...pagesTable.tableProps}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={pagesTable.search}
+              onChange={pagesTable.setSearch}
+              placeholder="Search page title, slug, or type..."
+              className="sm:max-w-xs"
+            />
+            <TableFilters
+              onFilterChange={pagesTable.setFilter}
+              onResetFilters={pagesTable.resetAll}
+              fields={[
+                {
+                  key: 'status',
+                  label: 'Status',
+                  value: pagesTable.filters.status,
+                  options: Object.values(WebsiteContentStatus).map((st) => ({
+                    value: st,
+                    label: st.replace(/_/g, ' '),
+                  })),
+                },
+              ]}
+            />
+          </div>
+        }
       />
 
       {/* Create Page Modal */}

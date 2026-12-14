@@ -1,5 +1,6 @@
 import Geolocation from '@react-native-community/geolocation';
 import { PermissionsAndroid, Platform } from 'react-native';
+import { translate } from '../i18n';
 
 export type GpsCaptureResult =
   | {
@@ -20,11 +21,10 @@ export async function captureSingleGpsFix(): Promise<GpsCaptureResult> {
     const granted = await PermissionsAndroid.request(
       PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
       {
-        title: 'Site Check-In Location Permission',
-        message:
-          'LIFTCRAFT WORKS captures your GPS coordinates only when you perform a site check-in or check-out.',
-        buttonPositive: 'Allow',
-        buttonNegative: 'Deny',
+        title: translate('field.gps.permissionTitle'),
+        message: translate('field.gps.permissionMessage'),
+        buttonPositive: translate('field.gps.allow'),
+        buttonNegative: translate('field.gps.deny'),
       },
     );
 
@@ -32,7 +32,7 @@ export async function captureSingleGpsFix(): Promise<GpsCaptureResult> {
       return {
         ok: false,
         failureReason: 'PERMISSION_DENIED',
-        message: 'Location permission was denied by the user.',
+        message: translate('field.gps.permissionDenied'),
       };
     }
   }
@@ -60,7 +60,7 @@ export async function captureSingleGpsFix(): Promise<GpsCaptureResult> {
         resolve({
           ok: false,
           failureReason,
-          message: err.message || 'Unable to acquire GPS fix.',
+          message: err.message || translate('field.gps.unavailable'),
         });
       },
       {

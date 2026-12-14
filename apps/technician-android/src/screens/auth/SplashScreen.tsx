@@ -1,34 +1,23 @@
 import React from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  StatusBar,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { StatusBar, StyleSheet, Text, View } from 'react-native';
 import { LCW_BRAND } from '@lcw/shared';
+import { LCWSplashLoader } from '../../components/LcwLoaders';
 import { colors } from '../../components/LcwUi';
 
 export function SplashScreen() {
+  const { t } = useTranslation();
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" />
-      <View style={styles.logoCard}>
-        <Image
-          source={require('../../assets/lcw-app-icon.png')}
-          style={styles.logoImage}
-          resizeMode="contain"
-          accessibilityLabel={LCW_BRAND.COMPANY_NAME}
-        />
-      </View>
-      <Text style={styles.title}>{LCW_BRAND.COMPANY_NAME}</Text>
-      <Text style={styles.subtitle}>Technician Field Operations</Text>
-      <ActivityIndicator
-        size="large"
-        color={colors.SECONDARY_BLUE}
-        style={styles.loader}
+      <LCWSplashLoader
+        size="lg"
+        backgroundMode="navy"
+        message={t('auth.splashSubtitle')}
       />
+      <View style={styles.footerWrap} pointerEvents="none">
+        <Text style={styles.tagline}>{LCW_BRAND.CONTACT.ENGINEERING_TAGLINE}</Text>
+      </View>
     </View>
   );
 }
@@ -37,33 +26,19 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.PRIMARY_NAVY,
+  },
+  footerWrap: {
+    position: 'absolute',
+    bottom: 40,
+    left: 24,
+    right: 24,
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
   },
-  logoCard: {
-    backgroundColor: colors.WHITE,
-    borderRadius: 22,
-    padding: 14,
-    marginBottom: 18,
-  },
-  logoImage: {
-    width: 112,
-    height: 112,
-  },
-  title: {
-    color: colors.WHITE,
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-  },
-  subtitle: {
-    color: colors.SECONDARY_BLUE,
-    fontSize: 13,
-    fontWeight: '600',
-    marginTop: 6,
-  },
-  loader: {
-    marginTop: 28,
+  tagline: {
+    color: '#93C5FD',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 2.2,
+    textAlign: 'center',
   },
 });

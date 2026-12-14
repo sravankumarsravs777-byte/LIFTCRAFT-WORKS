@@ -12,6 +12,20 @@ export interface S3StorageConfig {
   secretAccessKey: string;
 }
 
+export interface OmnichannelIntegrationsConfig {
+  publicApiBaseUrl: string;
+  metaAppSecret?: string;
+  metaWebhookVerifyToken?: string;
+  metaPageAccessToken?: string;
+  metaPageId?: string;
+  whatsappCloudApiToken?: string;
+  whatsappPhoneNumberId?: string;
+  whatsappBusinessAccountId?: string;
+  instagramAccessToken?: string;
+  instagramAccountId?: string;
+  googleAdsWebhookKey?: string;
+}
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
@@ -26,6 +40,7 @@ export interface AppConfig {
   storageDriver: 'local' | 's3';
   localStorageRoot: string;
   s3?: S3StorageConfig;
+  integrations?: OmnichannelIntegrationsConfig;
 }
 
 export interface InitialSuperAdminBootstrap {
@@ -244,5 +259,23 @@ export function getAppConfig(
           },
         }
       : {}),
+    integrations: {
+      publicApiBaseUrl:
+        readString(source, 'PUBLIC_API_BASE_URL')?.replace(/\/+$/, '') ||
+        'https://api.liftcraftworks.in/api/v1',
+      metaAppSecret: readString(source, 'META_APP_SECRET'),
+      metaWebhookVerifyToken: readString(source, 'META_WEBHOOK_VERIFY_TOKEN'),
+      metaPageAccessToken: readString(source, 'META_PAGE_ACCESS_TOKEN'),
+      metaPageId: readString(source, 'META_PAGE_ID'),
+      whatsappCloudApiToken: readString(source, 'WHATSAPP_CLOUD_API_TOKEN'),
+      whatsappPhoneNumberId: readString(source, 'WHATSAPP_PHONE_NUMBER_ID'),
+      whatsappBusinessAccountId: readString(
+        source,
+        'WHATSAPP_BUSINESS_ACCOUNT_ID',
+      ),
+      instagramAccessToken: readString(source, 'INSTAGRAM_ACCESS_TOKEN'),
+      instagramAccountId: readString(source, 'INSTAGRAM_ACCOUNT_ID'),
+      googleAdsWebhookKey: readString(source, 'GOOGLE_ADS_WEBHOOK_KEY'),
+    },
   };
 }

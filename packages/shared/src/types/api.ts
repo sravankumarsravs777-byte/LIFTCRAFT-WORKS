@@ -2,7 +2,35 @@ export interface PaginationMeta {
   page: number;
   limit: number;
   total: number;
+  totalRecords: number;
   totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+export type SortOrder = 'asc' | 'desc';
+
+export interface PaginationQueryParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  sortBy?: string;
+  sortOrder?: SortOrder;
+  filters?: Record<string, string | number | boolean | undefined | null>;
+}
+
+export interface PaginatedResponseData<T> {
+  data: T[];
+  /** Backward-compatible alias preserved for incremental consumers. */
+  items: T[];
+  page: number;
+  limit: number;
+  /** Backward-compatible alias preserved for incremental consumers. */
+  total: number;
+  totalRecords: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
 }
 
 export interface ApiResponse<T> {

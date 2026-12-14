@@ -5,10 +5,12 @@ import { MediaFolder } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { Modal } from '../../components/Modal';
 import { ConfirmationDialog } from '../../components/ui/ConfirmationDialog';
-import { FilterDropdown } from '../../components/ui/FilterDropdown';
-import { SearchBar } from '../../components/ui/SearchBar';
+import { Pagination } from '../../components/ui/Pagination';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useToast } from '../../components/ui/ToastProvider';
 import { useAuth } from '../../hooks/useAuth';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch, getApiBaseUrl, getStoredTokens } from '../../modules/api-client';
 
 interface MediaAssetRow {
@@ -40,12 +42,20 @@ export default function MediaLibraryPage() {
   const canWrite = hasPermission('media.write');
   const canDelete = hasPermission('media.delete');
 
-  const [items, setItems] = useState<MediaAssetRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [folder, setFolder] = useState('');
-  const [mimeGroup, setMimeGroup] = useState('');
-  const [search, setSearch] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const mediaTable = useServerTable<
+    MediaAssetRow,
+    { folder: string; mimeGroup: string }
+  >({
+    endpoint: '/media',
+    initialLimit: 25,
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { folder: '', mimeGroup: '' },
+  });
+  const items = mediaTable.rows;
+  const total = mediaTable.totalRecords;
+  const error = mediaTable.error;
+  const setError = mediaTable.setError;
 
   // Upload states
   const [uploadFolder, setUploadFolder] = useState<MediaFolder>(MediaFolder.GENERAL);
@@ -67,26 +77,9 @@ export default function MediaLibraryPage() {
   const apiOrigin = getApiBaseUrl().replace(/\/api\/v1\/?$/, '');
 
   const loadMedia = useCallback(async () => {
-    try {
-      const qs = new URLSearchParams();
-      if (folder) qs.set('folder', folder);
-      if (mimeGroup) qs.set('mimeGroup', mimeGroup);
-      if (search.trim()) qs.set('search', search.trim());
-      qs.set('limit', '48');
-      const res = await apiFetch<{ items: MediaAssetRow[]; total: number }>(
-        `/media?${qs.toString()}`,
-      );
-      setItems(res.items || []);
-      setTotal(res.total || 0);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load media library');
-    }
-  }, [folder, mimeGroup, search]);
-
-  useEffect(() => {
-    loadMedia();
-  }, [loadMedia]);
+    mediaTable.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function uploadFiles(files: FileList | File[]) {
     const fileArray = Array.from(files);
@@ -190,6 +183,7 @@ export default function MediaLibraryPage() {
 
   return (
     <CrmShell
+      superAdminOnly
       title="Media Library"
       subtitle="Centralized storage for Homepage, Services, Portfolio, Testimonials (MP4/WebM), Blogs, and Company Documents"
     >
@@ -297,33 +291,37 @@ export default function MediaLibraryPage() {
       )}
 
       {/* Filters */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <SearchBar
-            value={search}
-            onChange={setSearch}
-            placeholder="Search media title, tags, code..."
-            className="w-64"
-          />
-          <FilterDropdown
-            label="Folder"
-            value={folder}
-            onChange={setFolder}
-            options={FOLDER_OPTIONS}
-            allLabel="All Folders"
-          />
-          <FilterDropdown
-            label="Type"
-            value={mimeGroup}
-            onChange={setMimeGroup}
-            options={[
-              { label: 'Images', value: 'image' },
-              { label: 'Videos', value: 'video' },
-              { label: 'PDFs', value: 'pdf' },
-            ]}
-            allLabel="All Types"
-          />
-        </div>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-sm">
+        <TableSearch
+          value={mediaTable.search}
+          onChange={mediaTable.setSearch}
+          placeholder="Search media title, tags, code..."
+          className="sm:max-w-xs"
+        />
+        <TableFilters
+          onFilterChange={mediaTable.setFilter}
+          onResetFilters={mediaTable.resetAll}
+          fields={[
+            {
+              key: 'folder',
+              label: 'Folder',
+              value: mediaTable.filters.folder,
+              options: FOLDER_OPTIONS,
+              allLabel: 'All Folders',
+            },
+            {
+              key: 'mimeGroup',
+              label: 'Type',
+              value: mediaTable.filters.mimeGroup,
+              options: [
+                { label: 'Images', value: 'image' },
+                { label: 'Videos', value: 'video' },
+                { label: 'PDFs', value: 'pdf' },
+              ],
+              allLabel: 'All Types',
+            },
+          ]}
+        />
         <span className="text-xs font-semibold text-slate-500">
           {total} asset{total === 1 ? '' : 's'}
         </span>
@@ -409,6 +407,22 @@ export default function MediaLibraryPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {items.length > 0 && (
+        <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+          <Pagination
+            page={mediaTable.page}
+            limit={mediaTable.limit}
+            totalRecords={mediaTable.totalRecords}
+            totalPages={mediaTable.totalPages}
+            hasNextPage={mediaTable.hasNextPage}
+            hasPreviousPage={mediaTable.hasPreviousPage}
+            onPageChange={mediaTable.setPage}
+            onPageSizeChange={mediaTable.setLimit}
+            disabled={mediaTable.loading}
+          />
         </div>
       )}
 

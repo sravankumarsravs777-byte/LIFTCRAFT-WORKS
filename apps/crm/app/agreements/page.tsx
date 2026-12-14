@@ -16,9 +16,13 @@ import {
   getAgreementCustomerLabel,
 } from '../../components/agreements/agreement-types';
 import { StatCard } from '../../components/ui/StatCard';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useToast } from '../../components/ui/ToastProvider';
 import { useAuth } from '../../hooks/useAuth';
+import { usePaginatedQuery } from '../../hooks/usePaginatedQuery';
 import { apiFetch, authorizedFetch } from '../../modules/api-client';
+import { normalizePaginatedPayload } from '@lcw/shared';
 
 const DEFAULT_STATS: AgreementStatsSummary = {
   total: 0,
@@ -95,15 +99,37 @@ export default function AgreementsPage() {
     hasPermission('agreements.templates.manage');
 
   const [rows, setRows] = useState<AgreementRecord[]>([]);
+  const [totalRecords, setTotalRecords] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [hasNextPage, setHasNextPage] = useState(false);
+  const [hasPreviousPage, setHasPreviousPage] = useState(false);
   const [stats, setStats] = useState<AgreementStatsSummary>(DEFAULT_STATS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const {
+    page,
+    limit,
+    search,
+    sortBy,
+    sortOrder,
+    filters,
+    setPage,
+    setLimit,
+    setSearch,
+    setFilter,
+    setSort,
+    resetAll,
+  } = usePaginatedQuery<{
+    agreementType: string;
+    status: string;
+    dateFrom: string;
+    dateTo: string;
+  }>({
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { agreementType: '', status: '', dateFrom: '', dateTo: '' },
+  });
 
   const [selectedAgreement, setSelectedAgreement] = useState<AgreementRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AgreementRecord | null>(null);
@@ -118,27 +144,31 @@ export default function AgreementsPage() {
     setError(null);
     try {
       const qs = new URLSearchParams();
-      qs.set('limit', '100');
+      qs.set('page', String(page));
+      qs.set('limit', String(limit));
+      qs.set('sortBy', sortBy);
+      qs.set('sortOrder', sortOrder);
       if (search.trim()) qs.set('search', search.trim());
-      if (typeFilter) qs.set('agreementType', typeFilter);
-      if (statusFilter) qs.set('status', statusFilter);
-      if (dateFrom) qs.set('dateFrom', dateFrom);
-      if (dateTo) qs.set('dateTo', dateTo);
+      if (filters.agreementType) qs.set('agreementType', filters.agreementType);
+      if (filters.status) qs.set('status', filters.status);
+      if (filters.dateFrom) qs.set('dateFrom', filters.dateFrom);
+      if (filters.dateTo) qs.set('dateTo', filters.dateTo);
 
-      const res = await apiFetch<
-        | AgreementRecord[]
-        | { items?: AgreementRecord[]; stats?: AgreementStatsSummary }
-      >(`/agreements?${qs.toString()}`);
-
-      const normalized = Array.isArray(res)
-        ? res
-        : Array.isArray(res?.items)
-          ? res.items
-          : [];
+      const res = await apiFetch<unknown>(`/agreements?${qs.toString()}`);
+      const paginated = normalizePaginatedPayload<AgreementRecord>(res, page, limit);
+      const normalized = paginated.data;
       setRows(normalized);
+      setTotalRecords(paginated.totalRecords);
+      setTotalPages(paginated.totalPages);
+      setHasNextPage(paginated.hasNextPage);
+      setHasPreviousPage(paginated.hasPreviousPage);
 
-      if (!Array.isArray(res) && res?.stats) {
-        setStats(res.stats);
+      const maybeStats =
+        res && typeof res === 'object' && 'stats' in (res as Record<string, unknown>)
+          ? (res as { stats?: AgreementStatsSummary }).stats
+          : undefined;
+      if (maybeStats) {
+        setStats(maybeStats);
       } else {
         setStats({
           total: normalized.length,
@@ -166,7 +196,7 @@ export default function AgreementsPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, typeFilter, statusFilter, dateFrom, dateTo]);
+  }, [page, limit, search, sortBy, sortOrder, filters]);
 
   useEffect(() => {
     loadAgreements();
@@ -598,77 +628,6 @@ export default function AgreementsPage() {
         />
       </div>
 
-      {/* Filter Bar */}
-      <div className="mb-5 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-6">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search agreement no., title, customer..."
-          className="rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-lcw-blue md:col-span-2"
-        />
-        <select
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value)}
-          className="rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-lcw-blue"
-        >
-          <option value="">All Service Types</option>
-          <option value={AgreementType.CCTV_INSTALLATION}>
-            CCTV & Security Installation
-          </option>
-          <option value={AgreementType.ELEVATOR_INSTALLATION}>
-            Lift & Elevator Installation
-          </option>
-          <option value={AgreementType.ELECTRICAL_WORK}>
-            Electrical Services Installation
-          </option>
-          <option value={AgreementType.AMC}>AMC / Maintenance</option>
-          <option value={AgreementType.MANUAL}>Manual Custom Agreement</option>
-          <option value={AgreementType.PROJECT}>Turnkey Project</option>
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-lcw-blue"
-        >
-          <option value="">All Active Statuses</option>
-          {Object.values(AgreementStatus).map((st) => (
-            <option key={st} value={st}>
-              {st.replace(/_/g, ' ')}
-            </option>
-          ))}
-        </select>
-        <input
-          type="date"
-          value={dateFrom}
-          onChange={(e) => setDateFrom(e.target.value)}
-          className="rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-lcw-blue"
-        />
-        <div className="flex items-center gap-2">
-          <input
-            type="date"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-lcw-blue"
-          />
-          {(search || typeFilter || statusFilter || dateFrom || dateTo) && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
-                setTypeFilter('');
-                setStatusFilter('');
-                setDateFrom('');
-                setDateTo('');
-              }}
-              className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-            >
-              Reset
-            </button>
-          )}
-        </div>
-      </div>
-
       {/* Agreements Table */}
       <DataTable
         rows={rows}
@@ -677,6 +636,58 @@ export default function AgreementsPage() {
         loading={loading}
         error={error}
         emptyMessage="No agreements matched the current filters. Create a new template-driven or manual agreement to get started."
+        serverSide
+        page={page}
+        pageSize={limit}
+        totalRecords={totalRecords}
+        totalPages={totalPages}
+        hasNextPage={hasNextPage}
+        hasPreviousPage={hasPreviousPage}
+        onPageChange={setPage}
+        onPageSizeChange={setLimit}
+        sortBy={sortBy}
+        sortOrder={sortOrder}
+        onSortChange={setSort}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={search}
+              onChange={setSearch}
+              placeholder="Search agreement no., title, customer..."
+              className="sm:max-w-xs"
+            />
+            <TableFilters
+              onFilterChange={setFilter}
+              onResetFilters={resetAll}
+              fields={[
+                {
+                  key: 'agreementType',
+                  label: 'Service Type',
+                  value: filters.agreementType,
+                  options: [
+                    { value: AgreementType.CCTV_INSTALLATION, label: 'CCTV & Security Installation' },
+                    { value: AgreementType.ELEVATOR_INSTALLATION, label: 'Lift & Elevator Installation' },
+                    { value: AgreementType.ELECTRICAL_WORK, label: 'Electrical Services Installation' },
+                    { value: AgreementType.AMC, label: 'AMC / Maintenance' },
+                    { value: AgreementType.MANUAL, label: 'Manual Custom Agreement' },
+                    { value: AgreementType.PROJECT, label: 'Turnkey Project' },
+                  ],
+                },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  value: filters.status,
+                  options: Object.values(AgreementStatus).map((st) => ({
+                    value: st,
+                    label: st.replace(/_/g, ' '),
+                  })),
+                },
+                { key: 'dateFrom', label: 'From', type: 'date', value: filters.dateFrom },
+                { key: 'dateTo', label: 'To', type: 'date', value: filters.dateTo },
+              ]}
+            />
+          </div>
+        }
       />
 
       {/* Inspect & Workflow Modal */}

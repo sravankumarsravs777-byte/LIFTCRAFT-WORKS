@@ -17,6 +17,7 @@ import { getAppConfig, validateEnv } from './config/env.config';
 import { CustomersModule } from './customers/customers.module';
 import { DatabaseModule } from './database/database.module';
 import { EnquiriesModule } from './enquiries/enquiries.module';
+import { IntegrationsModule } from './integrations/integrations.module';
 import { FinanceModule } from './finance/finance.module';
 import { GpsModule } from './gps/gps.module';
 import { HealthController } from './health.controller';
@@ -70,6 +71,7 @@ import { WebsiteCmsModule } from './website-cms/website-cms.module';
     AuthModule,
     CustomersModule,
     EnquiriesModule,
+    IntegrationsModule,
     QuotationsModule,
     ProjectsModule,
     AmcModule,

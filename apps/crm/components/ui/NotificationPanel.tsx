@@ -86,18 +86,18 @@ export function NotificationPanel({
         onClick={() => setOpen((prev) => !prev)}
         aria-label="Open notifications"
         aria-expanded={open}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-lcw-white text-lcw-navy transition-colors hover:border-lcw-orange/60 hover:bg-lcw-bg"
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-lcw-white text-lcw-navy transition-colors hover:border-lcw-blue/60 hover:bg-lcw-bg"
       >
         <CrmIcon name="notifications" className="h-[18px] w-[18px]" />
         {unreadCount > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-lcw-orange px-1 text-[10px] font-bold text-lcw-white shadow-sm">
+          <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-lcw-white shadow-sm">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-80 origin-top-right overflow-hidden rounded-xl border border-slate-200 bg-lcw-white shadow-2xl sm:w-96">
+        <div className="absolute right-0 z-50 mt-2 w-[min(calc(100vw-1.5rem),22rem)] origin-top-right overflow-hidden rounded-xl border border-slate-200 bg-lcw-white shadow-2xl sm:w-96">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <div>
               <p className="text-sm font-bold text-lcw-navy">Notifications</p>
@@ -108,7 +108,7 @@ export function NotificationPanel({
             <Link
               href="/notifications"
               onClick={() => setOpen(false)}
-              className="text-xs font-semibold text-lcw-orange hover:underline"
+              className="text-xs font-semibold text-lcw-blue hover:underline"
             >
               View all
             </Link>
@@ -135,7 +135,7 @@ export function NotificationPanel({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         {!item.isRead && (
-                          <span className="h-2 w-2 shrink-0 rounded-full bg-lcw-orange" />
+                          <span className="h-2 w-2 shrink-0 rounded-full bg-lcw-blue" />
                         )}
                         <p className="truncate text-xs font-bold text-lcw-navy">
                           {item.title}
@@ -155,7 +155,7 @@ export function NotificationPanel({
                       <button
                         type="button"
                         onClick={() => markRead(item._id)}
-                        className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-semibold text-lcw-navy hover:border-lcw-orange hover:text-lcw-orange"
+                        className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-[10px] font-semibold text-lcw-navy hover:border-lcw-blue hover:text-lcw-blue"
                       >
                         Mark read
                       </button>

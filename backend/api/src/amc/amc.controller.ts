@@ -98,9 +98,22 @@ export class AmcController {
   @RequirePermissions('projects.read')
   findAll(
     @Query('status') status?: AmcStatus,
+    @Query('division') division?: BusinessDivision,
     @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
   ) {
-    return this.amcService.findAll({ status, search });
+    return this.amcService.findAll({
+      status,
+      division,
+      search,
+      page,
+      limit,
+      sortBy,
+      sortOrder,
+    });
   }
 
   @Get('expiring')

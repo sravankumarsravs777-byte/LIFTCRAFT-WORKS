@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import { MediaFolder, UPLOAD_LIMITS } from '@lcw/shared';
 import { getApiBaseUrl, getStoredTokens } from '../../modules/api-client';
 import { MediaAssetItem, MediaPickerModal } from './MediaPickerModal';
+import { LCWInlineLoader } from '../loaders/LcwLoaders';
 
 export interface CoverImageState {
   coverMediaId?: string;
@@ -189,6 +190,14 @@ export function CoverImageUploader({ value, onChange }: CoverImageUploaderProps)
               Remove
             </button>
           )}
+          {uploading && (
+            <div className="mt-2">
+              <LCWInlineLoader
+                size="xs"
+                message="Uploading and optimizing cover image..."
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -315,6 +324,14 @@ export function CoverImageUploader({ value, onChange }: CoverImageUploaderProps)
             placeholder="Photographer / Engineering Team"
             className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs focus:border-lcw-blue focus:outline-none"
           />
+          {uploading && (
+            <div className="mt-2">
+              <LCWInlineLoader
+                size="xs"
+                message="Uploading and optimizing cover image..."
+              />
+            </div>
+          )}
         </div>
       </div>
 

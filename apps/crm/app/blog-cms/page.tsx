@@ -2,17 +2,18 @@
 
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BlogCategory, MediaFolder, WebsiteContentStatus } from '@lcw/shared';
+import { BlogCategory, MediaFolder, WebsiteContentStatus, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { MediaPickerModal } from '../../components/blog/MediaPickerModal';
-import { FilterDropdown } from '../../components/ui/FilterDropdown';
-import { SearchBar } from '../../components/ui/SearchBar';
 import { StatCard } from '../../components/ui/StatCard';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useToast } from '../../components/ui/ToastProvider';
 import { useAuth } from '../../hooks/useAuth';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch } from '../../modules/api-client';
 
 interface BlogRow {
@@ -62,12 +63,15 @@ export default function BlogCmsPage() {
   const isSuperAdmin =
     user?.role === 'SUPER_ADMIN' || user?.permissions?.includes('*');
 
-  const [rows, setRows] = useState<BlogRow[]>([]);
+  const blogTable = useServerTable<BlogRow, { category: string; status: string }>({
+    endpoint: '/cms/blog',
+    initialSortBy: 'updatedAt',
+    initialSortOrder: 'desc',
+    initialFilters: { category: '', status: '' },
+  });
+  const rows = blogTable.rows;
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [authors, setAuthors] = useState<AuthorItem[]>([]);
-  const [catFilter, setCatFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
 
   const [catsModalOpen, setCatsModalOpen] = useState(false);
   const [newCatName, setNewCatName] = useState('');
@@ -87,27 +91,22 @@ export default function BlogCmsPage() {
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
 
   const loadAll = useCallback(async () => {
+    blogTable.reload();
     try {
-      const qs = new URLSearchParams();
-      if (catFilter) qs.set('category', catFilter);
-      if (statusFilter) qs.set('status', statusFilter);
-      if (search.trim()) qs.set('search', search.trim());
-
-      const [blogsRes, catsRes, authsRes] = await Promise.all([
-        apiFetch<BlogRow[]>(`/cms/blog?${qs.toString()}`),
-        apiFetch<CategoryItem[]>('/cms/blog/categories'),
-        apiFetch<AuthorItem[]>('/cms/blog/authors'),
+      const [catsRes, authsRes] = await Promise.all([
+        apiFetch<unknown>('/cms/blog/categories'),
+        apiFetch<unknown>('/cms/blog/authors'),
       ]);
-      setRows(blogsRes || []);
-      setCategories(catsRes || []);
-      setAuthors(authsRes || []);
+      setCategories(normalizePaginatedPayload<CategoryItem>(catsRes).data);
+      setAuthors(normalizePaginatedPayload<AuthorItem>(authsRes).data);
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Failed to load blog CMS',
         'error',
       );
     }
-  }, [catFilter, statusFilter, search, showToast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showToast]);
 
   useEffect(() => {
     loadAll();
@@ -282,6 +281,7 @@ export default function BlogCmsPage() {
 
   return (
     <CrmShell
+      superAdminOnly
       title="Blog & Knowledge CMS"
       subtitle="Full-page TipTap publishing platform with Media Library, Categories, Author Profiles, Workflow & SEO"
       actions={
@@ -322,40 +322,45 @@ export default function BlogCmsPage() {
         <StatCard label="Tracked Article Views" value={stats.totalViews} />
       </div>
 
-      <div className="mb-5 flex flex-wrap items-center gap-3">
-        <SearchBar
-          value={search}
-          onChange={setSearch}
-          placeholder="Search title, focus keyword, tags..."
-          className="w-64"
-        />
-        <FilterDropdown
-          label="Category"
-          value={catFilter}
-          onChange={setCatFilter}
-          options={Object.values(BlogCategory).map((c) => ({
-            label: c.replace(/_/g, ' '),
-            value: c,
-          }))}
-          allLabel="All Categories"
-        />
-        <FilterDropdown
-          label="Status"
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={Object.values(WebsiteContentStatus).map((s) => ({
-            label: s.replace(/_/g, ' '),
-            value: s,
-          }))}
-          allLabel="All Statuses"
-        />
-      </div>
-
       <DataTable
         columns={columns}
-        rows={rows}
         rowKey={(r) => r._id}
         emptyMessage="No blog articles created yet. Click '+ New Blog Article' to launch the full-page studio."
+        {...blogTable.tableProps}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={blogTable.search}
+              onChange={blogTable.setSearch}
+              placeholder="Search title, focus keyword, tags..."
+              className="sm:max-w-xs"
+            />
+            <TableFilters
+              onFilterChange={blogTable.setFilter}
+              onResetFilters={blogTable.resetAll}
+              fields={[
+                {
+                  key: 'category',
+                  label: 'Category',
+                  value: blogTable.filters.category,
+                  options: Object.values(BlogCategory).map((c) => ({
+                    label: c.replace(/_/g, ' '),
+                    value: c,
+                  })),
+                },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  value: blogTable.filters.status,
+                  options: Object.values(WebsiteContentStatus).map((s) => ({
+                    label: s.replace(/_/g, ' '),
+                    value: s,
+                  })),
+                },
+              ]}
+            />
+          </div>
+        }
       />
 
       {/* Super Admin Categories Modal */}

@@ -1,12 +1,15 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { AttendanceStatus, LeaveStatus, UserRole, UserStatus } from '@lcw/shared';
+import { AttendanceStatus, LeaveStatus, UserRole, UserStatus, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch } from '../../modules/api-client';
 
 interface EmployeeRecord {
@@ -55,7 +58,19 @@ export default function EmployeesPage() {
       setTab(requested);
     }
   }, []);
-  const [rows, setRows] = useState<EmployeeRecord[]>([]);
+  const staffTable = useServerTable<
+    EmployeeRecord,
+    { status: string }
+  >({
+    endpoint: '/employees',
+    enabled: !loading && Boolean(user) && canReadEmployees,
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { status: '' },
+  });
+  const rows = staffTable.rows;
+  const setError = staffTable.setError;
+  const error = staffTable.error;
   const [attendanceRows, setAttendanceRows] = useState<AttendanceEntry[]>([]);
   const [leaveRows, setLeaveRows] = useState<LeaveEntry[]>([]);
   const [permissionsCatalog, setPermissionsCatalog] = useState<
@@ -79,7 +94,6 @@ export default function EmployeesPage() {
   const [editTarget, setEditTarget] = useState<EmployeeRecord | null>(null);
   const [editPerms, setEditPerms] = useState<string[]>([]);
   const [editStatus, setEditStatus] = useState<UserStatus>(UserStatus.ACTIVE);
-  const [error, setError] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     fullName: '',
@@ -93,26 +107,27 @@ export default function EmployeesPage() {
   const canWrite = hasPermission('employees.write');
 
   const loadData = useCallback(async () => {
+    staffTable.reload();
     if (loading || !user || !canReadEmployees) return;
-    setError(null);
     try {
-      const [empRes, permRes, attRes, leaveRes] = await Promise.all([
-        apiFetch<{ items: EmployeeRecord[] }>('/employees?limit=100'),
-        apiFetch<PermissionCatalogItem[]>('/permissions'),
-        apiFetch<AttendanceEntry[]>('/employees/attendance'),
-        apiFetch<LeaveEntry[]>('/employees/leaves'),
+      const [permRes, attRes, leaveRes] = await Promise.all([
+        apiFetch<unknown>('/permissions'),
+        apiFetch<unknown>('/employees/attendance?limit=100'),
+        apiFetch<unknown>('/employees/leaves?limit=100'),
       ]);
-      setRows(empRes.items);
-      setPermissionsCatalog(permRes);
-      setAttendanceRows(attRes);
-      setLeaveRows(leaveRes);
-      if (!attUserId && empRes.items[0]) {
-        setAttUserId(empRes.items[0]._id);
-      }
+      setPermissionsCatalog(normalizePaginatedPayload<PermissionCatalogItem>(permRes).data);
+      setAttendanceRows(normalizePaginatedPayload<AttendanceEntry>(attRes).data);
+      setLeaveRows(normalizePaginatedPayload<LeaveEntry>(leaveRes).data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load employees');
     }
-  }, [attUserId, canReadEmployees, loading, user]);
+  }, [canReadEmployees, loading, setError, staffTable, user]);
+
+  useEffect(() => {
+    if (!attUserId && rows[0]) {
+      setAttUserId(rows[0]._id);
+    }
+  }, [attUserId, rows]);
 
   async function handleMarkAttendance(e: React.FormEvent) {
     e.preventDefault();
@@ -312,7 +327,7 @@ export default function EmployeesPage() {
       <div className="mb-4 flex flex-wrap gap-2">
         {(
           [
-            ['staff', `Staff Directory (${rows.length})`],
+            ['staff', `Staff Directory (${staffTable.totalRecords})`],
             ['attendance', `Attendance (${attendanceRows.length})`],
             ['leaves', `Leave Requests (${leaveRows.length})`],
           ] as const
@@ -333,7 +348,36 @@ export default function EmployeesPage() {
       </div>
 
       {tab === 'staff' && (
-        <DataTable columns={columns} rows={rows} rowKey={(r) => r._id} />
+        <DataTable
+          columns={columns}
+          rowKey={(r) => r._id}
+          {...staffTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={staffTable.search}
+                onChange={staffTable.setSearch}
+                placeholder="Search employee code, name, email, or mobile..."
+                className="sm:max-w-xs"
+              />
+              <TableFilters
+                onFilterChange={staffTable.setFilter}
+                onResetFilters={staffTable.resetAll}
+                fields={[
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    value: staffTable.filters.status,
+                    options: Object.values(UserStatus).map((st) => ({
+                      value: st,
+                      label: st.replace(/_/g, ' '),
+                    })),
+                  },
+                ]}
+              />
+            </div>
+          }
+        />
       )}
       {tab === 'attendance' && (
         <DataTable

@@ -1,0 +1,43 @@
+LCW Technician is a field service management application designed for authorized technicians of LiftCraftWorks.
+
+The application helps technicians manage assigned work, update service progress, record site visits and submit service reports through a centralized platform.
+
+KEY FEATURES
+
+• Technician Dashboard
+View assigned jobs, pending tasks and work updates.
+
+• Job Management
+View job details, accept assignments and update work status.
+
+• Site Visits
+Record site visits, check-in and check-out information.
+
+• Elevator Services
+Manage elevator installation, inspection, preventive maintenance and breakdown service tasks.
+
+• CCTV & Security
+Record CCTV installation, maintenance and security system service activities.
+
+• Electrical Services
+Manage electrical installation, inspection, maintenance and repair work.
+
+• Photo and Document Uploads
+Submit service photographs, documents and supporting evidence.
+
+• Service Reports
+Record technician remarks, work completion details and service history.
+
+• Customer and Site Information
+Access authorized customer and site information related to assigned work.
+
+• Data Synchronization
+Synchronize work updates with the LCW platform when network connectivity is available.
+
+SECURE ACCESS
+
+The application is intended for authorized LCW technicians. Access to features and information depends on assigned permissions.
+
+IMPORTANT
+
+An active authorized LCW account and internet connectivity may be required for certain features. Availability of offline functionality depends on the implemented application features.

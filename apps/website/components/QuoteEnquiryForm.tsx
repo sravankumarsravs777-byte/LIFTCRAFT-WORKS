@@ -8,6 +8,8 @@ import {
   UPLOAD_LIMITS,
 } from '@lcw/shared';
 import { submitPublicEnquiry, uploadEnquiryImage } from '../lib/api';
+import { captureWebsiteAttribution } from '../lib/attribution';
+import { LCWInlineLoader } from './loaders/LcwLoaders';
 
 interface QuoteEnquiryFormProps {
   defaultCategory?: ServiceCategory;
@@ -114,6 +116,7 @@ export function QuoteEnquiryForm({
 
     setSubmitting(true);
     try {
+      const attr = captureWebsiteAttribution('QuoteEnquiryForm');
       const res = await submitPublicEnquiry({
         customerName: customerName.trim(),
         mobile: mobile.trim(),
@@ -122,8 +125,8 @@ export function QuoteEnquiryForm({
         location: location.trim(),
         projectDescription: projectDescription.trim(),
         attachmentKeys: uploadedKeys.map((u) => u.storageKey),
-        sourcePage:
-          typeof window !== 'undefined' ? window.location.pathname : undefined,
+        sourcePage: attr.websitePage,
+        ...attr,
         websiteHoneypot,
       });
 
@@ -343,9 +346,12 @@ export function QuoteEnquiryForm({
             className="mt-1.5 block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-lcw-navy file:px-4 file:py-2 file:text-xs file:font-semibold file:text-lcw-white hover:file:opacity-90"
           />
           {uploadingImages && (
-            <p className="mt-2 text-xs font-medium text-lcw-blue">
-              Uploading and validating image(s)...
-            </p>
+            <div className="mt-2">
+              <LCWInlineLoader
+                size="xs"
+                message="Uploading and validating image(s)..."
+              />
+            </div>
           )}
           {uploadedKeys.length > 0 && (
             <ul className="mt-2 space-y-1">
@@ -373,7 +379,7 @@ export function QuoteEnquiryForm({
         </div>
       </div>
 
-      <div className="mt-6">
+      <div className="mt-6 flex flex-wrap items-center gap-3">
         <button
           type="submit"
           disabled={submitting || uploadingImages}
@@ -381,6 +387,9 @@ export function QuoteEnquiryForm({
         >
           {submitting ? 'Submitting Enquiry...' : 'Submit Quote Enquiry'}
         </button>
+        {submitting && (
+          <LCWInlineLoader size="xs" message="Sending enquiry..." />
+        )}
       </div>
     </form>
   );

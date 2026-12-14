@@ -18,6 +18,10 @@ import {
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { LcwPdfService } from '../common/pdf/lcw-pdf.service';
+import {
+  formatNestPaginated,
+  resolveNestPagination,
+} from '../common/pagination.helper';
 import { Customer, CustomerDocument } from '../customers/customer.schema';
 import { CounterService } from '../database/counter.service';
 import { Job, JobDocument } from '../jobs/job.schema';
@@ -151,21 +155,42 @@ export class AmcService {
       .lean();
   }
 
-  async findAll(query: { status?: AmcStatus; search?: string }) {
+  async findAll(query: {
+    status?: AmcStatus;
+    division?: BusinessDivision;
+    search?: string;
+    page?: number | string;
+    limit?: number | string;
+    sortBy?: string;
+    sortOrder?: string;
+  }) {
+    const { page, limit, skip, search, sort } = resolveNestPagination(query, {
+      defaultLimit: 10,
+      defaultSortBy: 'nextServiceDate',
+      defaultSortOrder: 'asc',
+      allowedSortFields: ['nextServiceDate', 'createdAt', 'contractCode', 'title', 'endDate', 'contractValue', 'status'],
+    });
     const filter: FilterQuery<AmcContractDocument> = {};
     if (query.status) filter.status = query.status;
-    if (query.search) {
+    if (query.division) filter.division = query.division;
+    if (search) {
       filter.$or = [
-        { contractCode: { $regex: query.search, $options: 'i' } },
-        { title: { $regex: query.search, $options: 'i' } },
+        { contractCode: { $regex: search, $options: 'i' } },
+        { title: { $regex: search, $options: 'i' } },
       ];
     }
-    return this.amcModel
-      .find(filter)
-      .populate('customerId', 'customerCode name companyName primaryMobile')
-      .populate('siteId', 'siteCode siteName registeredAddress')
-      .sort({ nextServiceDate: 1 })
-      .lean();
+    const [items, total] = await Promise.all([
+      this.amcModel
+        .find(filter)
+        .populate('customerId', 'customerCode name companyName primaryMobile')
+        .populate('siteId', 'siteCode siteName registeredAddress')
+        .sort(sort)
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      this.amcModel.countDocuments(filter),
+    ]);
+    return formatNestPaginated(items, total, page, limit);
   }
 
   async findExpiring(withinDays = 30) {

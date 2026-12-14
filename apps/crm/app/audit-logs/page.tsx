@@ -4,8 +4,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch } from '../../modules/api-client';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { downloadCsv } from '../../modules/csv-export';
 
 interface AuditLogRecord {
@@ -22,30 +24,18 @@ interface AuditLogRecord {
 export default function AuditLogsPage() {
   const { user, loading, hasPermission } = useAuth();
   const canRead = hasPermission('audit.read');
-  const [rows, setRows] = useState<AuditLogRecord[]>([]);
-  const [actionFilter, setActionFilter] = useState('');
-  const [entityFilter, setEntityFilter] = useState('');
-  const [error, setError] = useState<string | null>(null);
-
-  const loadLogs = useCallback(async () => {
-    if (loading || !user || !canRead) return;
-    setError(null);
-    try {
-      const qs = new URLSearchParams({ limit: '50' });
-      if (actionFilter.trim()) qs.set('action', actionFilter.trim());
-      if (entityFilter.trim()) qs.set('entityType', entityFilter.trim());
-      const res = await apiFetch<{ items: AuditLogRecord[] }>(
-        `/audit-logs?${qs.toString()}`,
-      );
-      setRows(res.items);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load audit logs');
-    }
-  }, [actionFilter, entityFilter, canRead, loading, user]);
-
-  useEffect(() => {
-    loadLogs();
-  }, [loadLogs]);
+  const auditTable = useServerTable<
+    AuditLogRecord,
+    { action: string; entityType: string }
+  >({
+    endpoint: '/audit-logs',
+    enabled: !loading && Boolean(user) && canRead,
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { action: '', entityType: '' },
+  });
+  const rows = auditTable.rows;
+  const error = auditTable.error;
 
   const columns: ColumnDef<AuditLogRecord>[] = [
     {
@@ -129,24 +119,41 @@ export default function AuditLogsPage() {
         </div>
       )}
 
-      <div className="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-lcw-white p-4 sm:grid-cols-2">
-        <input
-          type="text"
-          placeholder="Filter by action (e.g., KYC_DOCUMENT_ACCESSED)"
-          value={actionFilter}
-          onChange={(e) => setActionFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-        />
-        <input
-          type="text"
-          placeholder="Filter by entityType (e.g., Job, Technician, MaterialRequest)"
-          value={entityFilter}
-          onChange={(e) => setEntityFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-        />
-      </div>
-
-      <DataTable columns={columns} rows={rows} rowKey={(r) => r._id} />
+      <DataTable
+        columns={columns}
+        rowKey={(r) => r._id}
+        {...auditTable.tableProps}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={auditTable.search}
+              onChange={auditTable.setSearch}
+              placeholder="Search action, entity type, or role..."
+              className="sm:max-w-xs"
+            />
+            <TableFilters
+              onFilterChange={auditTable.setFilter}
+              onResetFilters={auditTable.resetAll}
+              fields={[
+                {
+                  key: 'action',
+                  label: 'Action',
+                  type: 'text',
+                  placeholder: 'Filter action...',
+                  value: auditTable.filters.action,
+                },
+                {
+                  key: 'entityType',
+                  label: 'Entity Type',
+                  type: 'text',
+                  placeholder: 'Filter entityType...',
+                  value: auditTable.filters.entityType,
+                },
+              ]}
+            />
+          </div>
+        }
+      />
     </CrmShell>
   );
 }

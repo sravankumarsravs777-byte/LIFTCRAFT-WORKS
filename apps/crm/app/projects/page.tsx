@@ -7,8 +7,11 @@ import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch } from '../../modules/api-client';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
+import { apiFetch, fetchPaginated } from '../../modules/api-client';
 
 interface ProjectRecord {
   _id: string;
@@ -47,7 +50,15 @@ interface ProjectFinanceSummary {
 
 export default function ProjectsPage() {
   const { hasPermission } = useAuth();
-  const [rows, setRows] = useState<ProjectRecord[]>([]);
+  const projectsTable = useServerTable<
+    ProjectRecord,
+    { division: string; status: string }
+  >({
+    endpoint: '/projects',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { division: '', status: '' },
+  });
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -67,9 +78,9 @@ export default function ProjectsPage() {
   const [finalAdditional, setFinalAdditional] = useState('0');
   const [finalMode, setFinalMode] = useState<'BALANCE_ONLY' | 'CUMULATIVE_SUMMARY'>('BALANCE_ONLY');
   const [certPreview, setCertPreview] = useState<ProjectRecord | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [docName, setDocName] = useState('');
-  const [uploading, setUploading] = useState(false);
+  const error = projectsTable.error;
+  const setError = projectsTable.setError;
+  const loadData = projectsTable.reload;
 
   const [form, setForm] = useState({
     customerId: '',
@@ -78,25 +89,19 @@ export default function ProjectsPage() {
     status: ProjectStatus.PLANNED,
   });
 
-  const loadData = useCallback(async () => {
-    try {
-      const [projRes, custRes] = await Promise.all([
-        apiFetch<{ items: ProjectRecord[] }>('/projects'),
-        apiFetch<{ items: CustomerOption[] }>('/customers?limit=100'),
-      ]);
-      setRows(projRes.items);
-      setCustomers(custRes.items);
-      if (!form.customerId && custRes.items[0]) {
-        setForm((f) => ({ ...f, customerId: custRes.items[0]._id }));
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load projects');
-    }
-  }, [form.customerId]);
-
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 })
+      .then((custRes) => {
+        setCustomers(custRes.data);
+        if (custRes.data[0]) {
+          setForm((f) => ({ ...f, customerId: f.customerId || custRes.data[0]._id }));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const [docName, setDocName] = useState('');
+  const [uploading, setUploading] = useState(false);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -189,6 +194,8 @@ export default function ProjectsPage() {
   const columns: ColumnDef<ProjectRecord>[] = [
     {
       key: 'code',
+      sortKey: 'projectCode',
+      sortable: true,
       header: 'Project ID',
       render: (r) => (
         <span className="font-bold text-lcw-navy">{r.projectCode}</span>
@@ -196,6 +203,8 @@ export default function ProjectsPage() {
     },
     {
       key: 'title',
+      sortKey: 'title',
+      sortable: true,
       header: 'Project Title',
       render: (r) => (
         <div>
@@ -210,6 +219,7 @@ export default function ProjectsPage() {
     },
     {
       key: 'division',
+      sortable: true,
       header: 'Division',
       render: (r) => (
         <span className="text-xs font-semibold text-lcw-blue">
@@ -219,6 +229,7 @@ export default function ProjectsPage() {
     },
     {
       key: 'status',
+      sortable: true,
       header: 'Status',
       render: (r) => <StatusBadge status={r.status} />,
     },
@@ -284,7 +295,45 @@ export default function ProjectsPage() {
         </div>
       )}
 
-      <DataTable columns={columns} rows={rows} rowKey={(r) => r._id} />
+      <DataTable
+        columns={columns}
+        rowKey={(r) => r._id}
+        {...projectsTable.tableProps}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={projectsTable.search}
+              onChange={projectsTable.setSearch}
+              placeholder="Search project code or title..."
+              className="sm:max-w-xs"
+            />
+            <TableFilters
+              onFilterChange={projectsTable.setFilter}
+              onResetFilters={projectsTable.resetAll}
+              fields={[
+                {
+                  key: 'division',
+                  label: 'Division',
+                  value: projectsTable.filters.division,
+                  options: Object.values(BusinessDivision).map((d) => ({
+                    value: d,
+                    label: d.replace(/_/g, ' '),
+                  })),
+                },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  value: projectsTable.filters.status,
+                  options: Object.values(ProjectStatus).map((s) => ({
+                    value: s,
+                    label: s.replace(/_/g, ' '),
+                  })),
+                },
+              ]}
+            />
+          </div>
+        }
+      />
 
       <Modal
         open={createOpen}

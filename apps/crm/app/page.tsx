@@ -9,6 +9,7 @@ import {
   QuotationStatus,
   VerificationStatus,
 } from '@lcw/shared';
+import { BrandLogo } from '../components/BrandLogo';
 import { CrmIcon, CrmIconName } from '../components/CrmIcons';
 import { CrmShell } from '../components/CrmShell';
 import {
@@ -22,6 +23,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LoadingSkeleton } from '../components/ui/LoadingSkeleton';
 import { StatCard } from '../components/ui/StatCard';
+import { LCWPageLoader, LCWSyncLoader } from '../components/loaders/LcwLoaders';
 import { useAuth } from '../hooks/useAuth';
 import { apiFetch } from '../modules/api-client';
 
@@ -155,24 +157,54 @@ function formatGreeting(): string {
   return 'Good Evening';
 }
 
+interface ModuleTileItem {
+  key: string;
+  label: string;
+  icon: CrmIconName;
+  href?: string;
+  onClick?: () => void;
+  permission?: string;
+  superAdminOnly?: boolean;
+  badgeCount?: number;
+  badgeTone?: 'alert' | 'blue' | 'navy';
+  iconStyle: string;
+}
+
 export default function CrmDashboardPage() {
-  const { user, loading, hasPermission } = useAuth();
+  const { user, loading, hasPermission, isSuperAdmin } = useAuth();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [financeExtra, setFinanceExtra] = useState<FinanceExtraSummary | null>(null);
   const [enquiries, setEnquiries] = useState<EnquirySummaryRow[]>([]);
   const [quotations, setQuotations] = useState<QuotationSummaryRow[]>([]);
   const [invoices, setInvoices] = useState<InvoiceSummaryRow[]>([]);
   const [technicians, setTechnicians] = useState<TechnicianSummaryRow[]>([]);
+  const [pendingTechRequests, setPendingTechRequests] = useState<number>(0);
   const [expiringAmcs, setExpiringAmcs] = useState<AmcExpiringRow[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [bannerImgOk, setBannerImgOk] = useState(true);
+  const [isOnline, setIsOnline] = useState(true);
+  const [showOverviewKpis, setShowOverviewKpis] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setIsOnline(window.navigator.onLine);
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
   const canDashboard = hasPermission('dashboard.read');
   const canEnquiries = hasPermission('enquiries.read');
   const canQuotations = hasPermission('quotations.read');
   const canFinance = hasPermission('finance.read');
   const canTechnicians = hasPermission('technicians.read');
+  const canVerifyTech = hasPermission('technicians.verify');
   const canProjects = hasPermission('projects.read');
 
   useEffect(() => {
@@ -187,7 +219,13 @@ export default function CrmDashboardPage() {
       requests.push(
         apiFetch<DashboardSummary>('/dashboard/summary')
           .then((res) => {
-            if (active) setSummary(res);
+            if (active) {
+              setSummary(res);
+              setLastSyncedAt(new Date().toLocaleTimeString('en-IN', {
+                hour: '2-digit',
+                minute: '2-digit',
+              }));
+            }
           })
           .catch((err) => {
             if (active) {
@@ -246,6 +284,26 @@ export default function CrmDashboardPage() {
       );
     }
 
+    if (canVerifyTech) {
+      requests.push(
+        apiFetch<{ items?: unknown[]; total?: number }>(
+          '/technician-registration-requests?status=PENDING_APPROVAL',
+        )
+          .then((res) => {
+            if (active) {
+              setPendingTechRequests(
+                typeof res.total === 'number'
+                  ? res.total
+                  : Array.isArray(res.items)
+                    ? res.items.length
+                    : 0,
+              );
+            }
+          })
+          .catch(() => {}),
+      );
+    }
+
     if (canProjects) {
       requests.push(
         apiFetch<AmcExpiringRow[]>('/amc/expiring')
@@ -271,6 +329,7 @@ export default function CrmDashboardPage() {
     canQuotations,
     canFinance,
     canTechnicians,
+    canVerifyTech,
     canProjects,
   ]);
 
@@ -420,6 +479,29 @@ export default function CrmDashboardPage() {
 
   const alerts = useMemo(() => {
     const list: Array<{ label: string; href: string; tone: 'error' | 'warning' }> = [];
+    const newLeadsWaiting = enquiries.filter(
+      (e) => e.leadStatus === LeadStatus.NEW,
+    ).length;
+    if (newLeadsWaiting > 0) {
+      list.push({
+        label: `${newLeadsWaiting} new lead(s) awaiting initial follow-up`,
+        href: '/enquiries',
+        tone: 'warning',
+      });
+    }
+    const awaitingQuotes = quotations.filter(
+      (q) =>
+        q.status === QuotationStatus.DRAFT ||
+        q.status === QuotationStatus.SENT ||
+        q.status === QuotationStatus.VIEWED,
+    ).length;
+    if (awaitingQuotes > 0) {
+      list.push({
+        label: `${awaitingQuotes} quotation(s) awaiting review or customer approval`,
+        href: '/quotations',
+        tone: 'warning',
+      });
+    }
     if ((financeExtra?.overdueInvoicesCount || 0) > 0) {
       list.push({
         label: `${financeExtra?.overdueInvoicesCount} overdue invoice(s) need collection follow-up`,
@@ -434,9 +516,11 @@ export default function CrmDashboardPage() {
         tone: 'warning',
       });
     }
-    if (technicianBreakdown.pendingKyc > 0) {
+    const totalPendingTechApprovals =
+      pendingTechRequests + technicianBreakdown.pendingKyc;
+    if (totalPendingTechApprovals > 0) {
       list.push({
-        label: `${technicianBreakdown.pendingKyc} technician KYC verification(s) awaiting approval`,
+        label: `${totalPendingTechApprovals} technician onboarding/KYC approval(s) pending`,
         href: '/technicians',
         tone: 'warning',
       });
@@ -449,7 +533,15 @@ export default function CrmDashboardPage() {
       });
     }
     return list;
-  }, [financeExtra, summary, expiringAmcs.length, technicianBreakdown.pendingKyc]);
+  }, [
+    enquiries,
+    quotations,
+    financeExtra,
+    summary,
+    expiringAmcs.length,
+    pendingTechRequests,
+    technicianBreakdown.pendingKyc,
+  ]);
 
   const quickActions: Array<{
     label: string;
@@ -472,16 +564,212 @@ export default function CrmDashboardPage() {
     year: 'numeric',
   });
 
+  const userInitials = useMemo(() => {
+    const parts = (user?.fullName || 'LCW').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'LC';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }, [user?.fullName]);
+
+  const employeeCode = user?.id ? `LCW-${user.id.slice(-6).toUpperCase()}` : 'LCW-STAFF';
+
+  const moduleTiles: ModuleTileItem[] = useMemo(
+    () => [
+      {
+        key: 'overview',
+        label: 'Overview',
+        icon: 'dashboard',
+        onClick: () => setShowOverviewKpis((v) => !v),
+        permission: 'dashboard.read',
+        iconStyle: 'bg-blue-100 text-lcw-blue',
+      },
+      {
+        key: 'leads',
+        label: 'Leads & Enquiries',
+        icon: 'leads',
+        href: '/enquiries',
+        permission: 'enquiries.read',
+        badgeCount: summary?.newEnquiries || undefined,
+        badgeTone: 'alert',
+        iconStyle: 'bg-blue-50 text-lcw-blue',
+      },
+      {
+        key: 'customers',
+        label: 'Customers',
+        icon: 'customers',
+        href: '/customers',
+        permission: 'customers.read',
+        badgeCount: summary?.totalCustomers || undefined,
+        badgeTone: 'navy',
+        iconStyle: 'bg-slate-100 text-lcw-navy',
+      },
+      {
+        key: 'quotations',
+        label: 'Quotations',
+        icon: 'quotations',
+        href: '/quotations',
+        permission: 'quotations.read',
+        badgeCount: summary?.pendingQuotations || undefined,
+        badgeTone: 'blue',
+        iconStyle: 'bg-blue-50 text-lcw-blue',
+      },
+      {
+        key: 'agreements',
+        label: 'Agreements',
+        icon: 'agreements',
+        href: '/agreements',
+        permission: 'projects.read',
+        iconStyle: 'bg-slate-100 text-lcw-navy',
+      },
+      {
+        key: 'projects',
+        label: 'Projects & Ops',
+        icon: 'projects',
+        href: '/projects',
+        permission: 'projects.read',
+        badgeCount: summary?.activeProjects || undefined,
+        badgeTone: 'blue',
+        iconStyle: 'bg-blue-100 text-lcw-blue',
+      },
+      {
+        key: 'invoices',
+        label: 'Invoices',
+        icon: 'invoices',
+        href: '/finance?tab=invoices',
+        permission: 'finance.read',
+        badgeCount: financeExtra?.overdueInvoicesCount || undefined,
+        badgeTone: 'alert',
+        iconStyle: 'bg-slate-100 text-lcw-navy',
+      },
+      {
+        key: 'payments',
+        label: 'Payments',
+        icon: 'finance',
+        href: '/finance?tab=payments',
+        permission: 'finance.read',
+        badgeCount: invoices.filter((inv) => inv.balanceDue > 0).length || undefined,
+        badgeTone: 'blue',
+        iconStyle: 'bg-emerald-50 text-emerald-700',
+      },
+      {
+        key: 'technicians',
+        label: 'Technicians',
+        icon: 'technicians',
+        href: '/technicians',
+        permission: 'technicians.read',
+        badgeCount:
+          pendingTechRequests + technicianBreakdown.pendingKyc > 0
+            ? pendingTechRequests + technicianBreakdown.pendingKyc
+            : summary?.activeTechnicians || undefined,
+        badgeTone:
+          pendingTechRequests + technicianBreakdown.pendingKyc > 0
+            ? 'alert'
+            : 'navy',
+        iconStyle: 'bg-slate-100 text-lcw-navy',
+      },
+      {
+        key: 'jobs',
+        label: 'Service Jobs',
+        icon: 'services',
+        href: '/jobs',
+        permission: 'jobs.read',
+        badgeCount: summary?.todaysServiceJobsCount ?? summary?.assignedJobs ?? undefined,
+        badgeTone: 'blue',
+        iconStyle: 'bg-blue-50 text-lcw-blue',
+      },
+      {
+        key: 'materials',
+        label: 'Inventory & Parts',
+        icon: 'inventory',
+        href: '/materials',
+        permission: 'materials.read',
+        badgeCount: summary?.pendingMaterialRequests || undefined,
+        badgeTone: 'alert',
+        iconStyle: 'bg-slate-100 text-lcw-navy',
+      },
+      {
+        key: 'expenses',
+        label: 'Expenses',
+        icon: 'expenses',
+        href: '/finance?tab=expenses',
+        permission: 'finance.read',
+        iconStyle: 'bg-slate-100 text-lcw-navy',
+      },
+      {
+        key: 'amc',
+        label: 'AMC & Warranty',
+        icon: 'amc',
+        href: '/amc',
+        permission: 'projects.read',
+        badgeCount: summary?.amcRenewalsCount ?? (expiringAmcs.length || undefined),
+        badgeTone: 'alert',
+        iconStyle: 'bg-blue-50 text-lcw-blue',
+      },
+      {
+        key: 'employees',
+        label: 'Employees',
+        icon: 'employees',
+        href: '/employees',
+        permission: 'employees.read',
+        iconStyle: 'bg-slate-100 text-lcw-navy',
+      },
+      {
+        key: 'reports',
+        label: 'Reports',
+        icon: 'reports',
+        href: '/reports',
+        permission: 'reports.read',
+        iconStyle: 'bg-blue-50 text-lcw-blue',
+      },
+      {
+        key: 'settings',
+        label: 'Settings',
+        icon: 'settings',
+        href: '/settings/payment',
+        permission: 'settings.payment.manage',
+        iconStyle: 'bg-slate-100 text-lcw-navy',
+      },
+      ...(isSuperAdmin
+        ? [
+            {
+              key: 'cms',
+              label: 'Website CMS',
+              icon: 'cms' as CrmIconName,
+              href: '/cms',
+              permission: 'cms.read',
+              superAdminOnly: true,
+              iconStyle: 'bg-blue-100 text-lcw-navy',
+            },
+          ]
+        : []),
+    ],
+    [
+      summary,
+      financeExtra,
+      invoices,
+      pendingTechRequests,
+      technicianBreakdown.pendingKyc,
+      isSuperAdmin,
+    ],
+  );
+
+  const visibleTiles = moduleTiles.filter(
+    (tile) =>
+      (!tile.superAdminOnly || isSuperAdmin) &&
+      (!tile.permission || hasPermission(tile.permission)),
+  );
+
   return (
     <CrmShell title="Operations Dashboard" hidePageHeader>
       {error && (
-        <div className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
           {error}
         </div>
       )}
 
       {loadingData && !summary ? (
         <div className="space-y-6">
+          <LCWPageLoader size="md" message="Loading live operations data..." />
           <LoadingSkeleton variant="cards" count={8} />
           <div className="grid gap-5 lg:grid-cols-3">
             <LoadingSkeleton variant="panel" count={5} />
@@ -492,44 +780,187 @@ export default function CrmDashboardPage() {
       ) : !canDashboard ? (
         <EmptyState
           title="Role Workspace Ready"
-          description="Use the left sidebar or Global Search (Ctrl+K) to access the CRM modules assigned to your role."
+          description="Use the left sidebar, mobile navigation, or Global Search (Ctrl+K) to access your assigned CRM modules."
         />
       ) : (
-        <div className="space-y-6">
-          {/* Welcome Banner with Real LCW Engineering Visual */}
-          <section className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-gradient-to-r from-white via-[#F7FAFF] to-[#EAF2FF] p-5 shadow-sm sm:p-6">
-            <div className="relative z-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-              <div>
-                <h1 className="text-xl font-extrabold tracking-tight text-lcw-navy sm:text-2xl">
-                  {formatGreeting()}, {user?.fullName || 'Team Member'}
-                </h1>
-                <p className="mt-1 text-xs font-medium text-slate-500 sm:text-sm">
-                  Live overview across LCW leads, engineering projects, field technicians, AMC renewals, and finance.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-lcw-navy shadow-sm">
-                  <CrmIcon name="calendar" className="h-4 w-4 text-lcw-blue" />
-                  {todayFormatted}
-                </span>
-                {bannerImgOk && (
-                  <div className="hidden h-14 w-36 overflow-hidden rounded-xl border border-slate-200 bg-lcw-navy shadow-sm md:block">
-                    <img
-                      src="/images/hero-elevator.jpg"
-                      alt="LIFTCRAFT WORKS Elevator Installation"
-                      loading="lazy"
-                      onError={() => setBannerImgOk(false)}
-                      className="h-full w-full object-cover opacity-90"
+        <div className="space-y-5">
+          {/* Screenshot-Reference Navy Hero Band + Floating Welcome User Card */}
+          <section className="relative">
+            <div className="rounded-2xl bg-lcw-navy px-4 pb-12 pt-4 text-white shadow-sm sm:rounded-3xl sm:px-6 sm:pb-14 sm:pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <BrandLogo tone="dark" compact />
+                  <span className="hidden rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-200 sm:inline-block">
+                    Enterprise CRM
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {loadingData && (
+                    <LCWSyncLoader
+                      backgroundMode="navy"
+                      message="Syncing..."
                     />
+                  )}
+                  {isSuperAdmin && (
+                    <Link
+                      href="/cms"
+                      className="rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-white/20"
+                    >
+                      Website CMS &rarr;
+                    </Link>
+                  )}
+                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-bold text-slate-100">
+                    <CrmIcon name="calendar" className="h-3.5 w-3.5 text-blue-300" />
+                    {todayFormatted}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Overlapping Clean White User Profile Card */}
+            <div className="mx-1 -mt-8 rounded-2xl border border-slate-200/90 bg-lcw-white p-4 shadow-[0_6px_20px_rgba(7,26,50,0.06)] sm:mx-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-lcw-blue bg-blue-50 text-base font-extrabold text-lcw-navy sm:h-14 sm:w-14 sm:text-lg">
+                    {userInitials}
                   </div>
-                )}
+                  <div className="min-w-0">
+                    <h1 className="truncate text-lg font-extrabold tracking-tight text-lcw-navy sm:text-xl">
+                      {formatGreeting()}, {user?.fullName || 'Team Member'}
+                    </h1>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-lcw-blue">
+                        {user?.role.replace(/_/g, ' ')}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-600">
+                        ID: {employeeCode} &bull; {user?.department || 'Operations'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </section>
 
-          {/* Important Alerts */}
+          {/* System / API / Sync Status Banner */}
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs font-semibold ${
+              isOnline && !error
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : 'border-amber-200 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${
+                  isOnline && !error ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+              />
+              <span>
+                {isOnline && !error
+                  ? 'Online Mode • Real-time API Connected'
+                  : 'Connection Warning • Check Network or API'}
+              </span>
+              {lastSyncedAt && (
+                <span className="hidden text-[11px] opacity-75 sm:inline">
+                  &bull; Last sync {lastSyncedAt}
+                </span>
+              )}
+            </div>
+            <span
+              className={`rounded-lg border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+                isOnline && !error
+                  ? 'border-emerald-300 bg-white text-emerald-700'
+                  : 'border-amber-300 bg-white text-amber-700'
+              }`}
+            >
+              {isOnline && !error ? 'SYNCED' : 'RETRY'}
+            </span>
+          </div>
+
+          {/* Quick Actions Bar + Enterprise CRM Application Launcher */}
+          <section aria-label="CRM Quick Actions and Applications" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-lcw-white px-4 py-3 shadow-sm">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-lcw-blue" />
+                <span className="text-xs font-extrabold uppercase tracking-wider text-lcw-navy">
+                  Quick Actions
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {quickActions
+                  .filter((qa) => hasPermission(qa.permission))
+                  .map((qa) => (
+                    <Link
+                      key={qa.href}
+                      href={qa.href}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F5F6F8] px-3 py-1.5 text-xs font-bold text-lcw-navy transition-colors hover:border-lcw-blue hover:bg-blue-50 hover:text-lcw-blue"
+                    >
+                      <CrmIcon name={qa.icon} className="h-3.5 w-3.5 text-lcw-blue" />
+                      <span>{qa.label}</span>
+                    </Link>
+                  ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+              {visibleTiles.map((tile) => {
+                const badgeClass =
+                  tile.badgeTone === 'alert'
+                    ? 'bg-rose-600 text-white'
+                    : tile.badgeTone === 'navy'
+                      ? 'bg-lcw-navy text-white'
+                      : 'bg-lcw-blue text-white';
+
+                const inner = (
+                  <div className="relative flex h-full min-h-[104px] flex-col items-center justify-center rounded-2xl border border-slate-200/90 bg-lcw-white p-3 text-center shadow-[0_2px_8px_rgba(7,26,50,0.04)] transition-colors hover:border-lcw-blue hover:bg-blue-50/20 sm:min-h-[116px] sm:p-4">
+                    {typeof tile.badgeCount === 'number' && tile.badgeCount > 0 && (
+                      <span
+                        className={`absolute right-2 top-2 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold ${badgeClass}`}
+                      >
+                        {tile.badgeCount > 99 ? '99+' : tile.badgeCount}
+                      </span>
+                    )}
+                    <div
+                      className={`flex h-10 w-10 items-center justify-center rounded-xl sm:h-11 sm:w-11 ${tile.iconStyle}`}
+                    >
+                      <CrmIcon name={tile.icon} className="h-5 w-5" />
+                    </div>
+                    <span className="mt-2 line-clamp-2 text-[11px] font-bold leading-tight text-lcw-navy sm:text-xs">
+                      {tile.label}
+                    </span>
+                  </div>
+                );
+
+                if (tile.onClick) {
+                  return (
+                    <button
+                      key={tile.key}
+                      type="button"
+                      onClick={tile.onClick}
+                      className="text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue"
+                    >
+                      {inner}
+                    </button>
+                  );
+                }
+
+                return (
+                  <Link
+                    key={tile.key}
+                    href={tile.href || '/'}
+                    className="block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue"
+                  >
+                    {inner}
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Important Action Alerts */}
           {alerts.length > 0 && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {alerts.map((al, i) => (
                 <Link
                   key={i}
@@ -548,76 +979,78 @@ export default function CrmDashboardPage() {
           )}
 
           {/* 8 Live Business KPI Cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard
-              label="New Enquiries"
-              value={summary ? summary.newEnquiries : 0}
-              hint={`${summary?.totalEnquiries ?? 0} total leads recorded`}
-              icon="leads"
-              accent="blue"
-              href="/enquiries"
-            />
-            <StatCard
-              label="Active Projects"
-              value={summary ? summary.activeProjects : 0}
-              hint={`${summary?.totalProjects ?? 0} projects across ${summary?.totalSites ?? 0} sites`}
-              icon="projects"
-              accent="navy"
-              href="/projects"
-            />
-            <StatCard
-              label="Pending Quotations"
-              value={summary?.pendingQuotations ?? 0}
-              hint="Draft, sent & viewed proposals"
-              icon="quotations"
-              accent="orange"
-              href="/quotations"
-            />
-            <StatCard
-              label="Outstanding Payments"
-              value={`Rs. ${Number(summary?.outstandingBalance ?? 0).toLocaleString('en-IN')}`}
-              hint={
-                financeExtra?.overdueInvoicesCount
-                  ? `${financeExtra.overdueInvoicesCount} overdue invoice(s)`
-                  : 'Across issued invoices'
-              }
-              icon="invoices"
-              accent="orange"
-              href="/finance?tab=invoices"
-            />
-            <StatCard
-              label="Today's Service Jobs"
-              value={summary?.todaysServiceJobsCount ?? summary?.assignedJobs ?? 0}
-              hint={`${summary?.completedJobs ?? 0} completed jobs total`}
-              icon="services"
-              accent="blue"
-              href="/jobs"
-            />
-            <StatCard
-              label="Active Technicians"
-              value={summary ? summary.activeTechnicians : 0}
-              hint={`${technicianBreakdown.verifiedActive} KYC verified`}
-              icon="technicians"
-              accent="emerald"
-              href="/technicians"
-            />
-            <StatCard
-              label="AMC Renewals"
-              value={summary?.amcRenewalsCount ?? expiringAmcs.length}
-              hint="Contracts expiring or due in 30 days"
-              icon="amc"
-              accent="orange"
-              href="/amc"
-            />
-            <StatCard
-              label="Monthly Revenue"
-              value={`Rs. ${Number(latestMonthInvoiced ?? summary?.totalInvoiced ?? 0).toLocaleString('en-IN')}`}
-              hint={`Total collected: Rs. ${Number(summary?.totalCollected ?? 0).toLocaleString('en-IN')}`}
-              icon="finance"
-              accent="emerald"
-              href="/finance?tab=payments"
-            />
-          </div>
+          {showOverviewKpis && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <StatCard
+                label="New Enquiries"
+                value={summary ? summary.newEnquiries : 0}
+                hint={`${summary?.totalEnquiries ?? 0} total leads recorded`}
+                icon="leads"
+                accent="blue"
+                href="/enquiries"
+              />
+              <StatCard
+                label="Active Projects"
+                value={summary ? summary.activeProjects : 0}
+                hint={`${summary?.totalProjects ?? 0} projects across ${summary?.totalSites ?? 0} sites`}
+                icon="projects"
+                accent="navy"
+                href="/projects"
+              />
+              <StatCard
+                label="Pending Quotations"
+                value={summary?.pendingQuotations ?? 0}
+                hint="Draft, sent & viewed proposals"
+                icon="quotations"
+                accent="blue"
+                href="/quotations"
+              />
+              <StatCard
+                label="Outstanding Payments"
+                value={`Rs. ${Number(summary?.outstandingBalance ?? 0).toLocaleString('en-IN')}`}
+                hint={
+                  financeExtra?.overdueInvoicesCount
+                    ? `${financeExtra.overdueInvoicesCount} overdue invoice(s)`
+                    : 'Across issued invoices'
+                }
+                icon="invoices"
+                accent="navy"
+                href="/finance?tab=invoices"
+              />
+              <StatCard
+                label="Today's Service Jobs"
+                value={summary?.todaysServiceJobsCount ?? summary?.assignedJobs ?? 0}
+                hint={`${summary?.completedJobs ?? 0} completed jobs total`}
+                icon="services"
+                accent="blue"
+                href="/jobs"
+              />
+              <StatCard
+                label="Active Technicians"
+                value={summary ? summary.activeTechnicians : 0}
+                hint={`${technicianBreakdown.verifiedActive} KYC verified`}
+                icon="technicians"
+                accent="emerald"
+                href="/technicians"
+              />
+              <StatCard
+                label="AMC Renewals"
+                value={summary?.amcRenewalsCount ?? expiringAmcs.length}
+                hint="Contracts expiring or due in 30 days"
+                icon="amc"
+                accent="navy"
+                href="/amc"
+              />
+              <StatCard
+                label="Monthly Revenue"
+                value={`Rs. ${Number(latestMonthInvoiced ?? summary?.totalInvoiced ?? 0).toLocaleString('en-IN')}`}
+                hint={`Total collected: Rs. ${Number(summary?.totalCollected ?? 0).toLocaleString('en-IN')}`}
+                icon="finance"
+                accent="emerald"
+                href="/finance?tab=payments"
+              />
+            </div>
+          )}
 
           {/* Row 2: Business Performance + Priorities + Sales Pipeline */}
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
@@ -761,72 +1194,130 @@ export default function CrmDashboardPage() {
                   No active or planned projects yet. Create or convert a project from Quotations/Agreements.
                 </div>
               ) : (
-                <div className="mt-3 overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      <tr>
-                        <th className="py-2 pr-3">Project / Customer</th>
-                        <th className="py-2 pr-3">Progress</th>
-                        <th className="py-2 pr-3">Due</th>
-                        <th className="py-2">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {(summary?.activeProjectsList || []).map((proj) => (
-                        <tr key={proj._id} className="hover:bg-lcw-bg/50">
-                          <td className="py-2.5 pr-3">
-                            <div className="flex items-center gap-2.5">
-                              <img
-                                src={getDivisionThumb(proj.division)}
-                                alt={proj.division}
-                                loading="lazy"
-                                className="h-9 w-12 shrink-0 rounded-lg border border-slate-200 object-cover"
+                <>
+                  {/* Mobile cards */}
+                  <div className="mt-3 space-y-2.5 md:hidden">
+                    {(summary?.activeProjectsList || []).map((proj) => (
+                      <Link
+                        key={proj._id}
+                        href="/projects"
+                        className="block rounded-xl border border-slate-200/90 bg-slate-50/50 p-3 transition-colors hover:border-lcw-blue hover:bg-lcw-light/30"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <img
+                              src={getDivisionThumb(proj.division)}
+                              alt={proj.division}
+                              loading="lazy"
+                              className="h-9 w-12 shrink-0 rounded-lg border border-slate-200 object-cover"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-bold text-lcw-navy">
+                                {proj.title}
+                              </p>
+                              <p className="truncate text-[11px] text-slate-500">
+                                {proj.projectCode} &bull;{' '}
+                                {proj.customerId?.companyName ||
+                                  proj.customerId?.name ||
+                                  proj.division.replace(/_/g, ' ')}
+                              </p>
+                            </div>
+                          </div>
+                          <StatusBadge status={proj.status} />
+                        </div>
+                        <div className="mt-2.5 flex items-center justify-between gap-3">
+                          <div className="flex-1">
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
+                              <div
+                                style={{ width: `${proj.progressPercent}%` }}
+                                className="h-full rounded-full bg-lcw-blue"
                               />
-                              <div className="min-w-0">
-                                <Link
-                                  href="/projects"
-                                  className="block truncate font-bold text-lcw-navy hover:text-lcw-blue"
-                                >
-                                  {proj.title}
-                                </Link>
-                                <p className="truncate text-[11px] text-slate-500">
-                                  {proj.projectCode} &bull;{' '}
-                                  {proj.customerId?.companyName ||
-                                    proj.customerId?.name ||
-                                    proj.division.replace(/_/g, ' ')}
-                                </p>
-                              </div>
                             </div>
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <div className="w-24">
-                              <span className="font-bold text-lcw-navy">
-                                {proj.progressPercent}%
-                              </span>
-                              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                                <div
-                                  style={{ width: `${proj.progressPercent}%` }}
-                                  className="h-full rounded-full bg-lcw-blue"
-                                />
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-2.5 pr-3 whitespace-nowrap text-[11px] text-slate-500">
+                          </div>
+                          <span className="text-[11px] font-bold text-lcw-navy">
+                            {proj.progressPercent}%
+                          </span>
+                          <span className="text-[11px] text-slate-500">
                             {proj.targetEndDate
                               ? new Date(proj.targetEndDate).toLocaleDateString('en-IN', {
                                   day: '2-digit',
                                   month: 'short',
                                 })
                               : '—'}
-                          </td>
-                          <td className="py-2.5">
-                            <StatusBadge status={proj.status} />
-                          </td>
+                          </span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+
+                  {/* Desktop table */}
+                  <div className="mt-3 hidden overflow-x-auto md:block">
+                    <table className="w-full text-left text-xs">
+                      <thead className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        <tr>
+                          <th className="py-2 pr-3">Project / Customer</th>
+                          <th className="py-2 pr-3">Progress</th>
+                          <th className="py-2 pr-3">Due</th>
+                          <th className="py-2">Status</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(summary?.activeProjectsList || []).map((proj) => (
+                          <tr key={proj._id} className="hover:bg-lcw-bg/50">
+                            <td className="py-2.5 pr-3">
+                              <div className="flex items-center gap-2.5">
+                                <img
+                                  src={getDivisionThumb(proj.division)}
+                                  alt={proj.division}
+                                  loading="lazy"
+                                  className="h-9 w-12 shrink-0 rounded-lg border border-slate-200 object-cover"
+                                />
+                                <div className="min-w-0">
+                                  <Link
+                                    href="/projects"
+                                    className="block truncate font-bold text-lcw-navy hover:text-lcw-blue"
+                                  >
+                                    {proj.title}
+                                  </Link>
+                                  <p className="truncate text-[11px] text-slate-500">
+                                    {proj.projectCode} &bull;{' '}
+                                    {proj.customerId?.companyName ||
+                                      proj.customerId?.name ||
+                                      proj.division.replace(/_/g, ' ')}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <div className="w-24">
+                                <span className="font-bold text-lcw-navy">
+                                  {proj.progressPercent}%
+                                </span>
+                                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                  <div
+                                    style={{ width: `${proj.progressPercent}%` }}
+                                    className="h-full rounded-full bg-lcw-blue"
+                                  />
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-2.5 pr-3 whitespace-nowrap text-[11px] text-slate-500">
+                              {proj.targetEndDate
+                                ? new Date(proj.targetEndDate).toLocaleDateString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                  })
+                                : '—'}
+                            </td>
+                            <td className="py-2.5">
+                              <StatusBadge status={proj.status} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </section>
 

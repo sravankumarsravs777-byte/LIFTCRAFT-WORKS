@@ -1,8 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   EnquirySource,
+  IntegrationChannel,
+  LeadMessageDirection,
+  LeadPriority,
   LeadStatus,
   ServiceCategory,
 } from '@lcw/shared';
@@ -10,36 +14,203 @@ import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { StatCard } from '../../components/ui/StatCard';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch } from '../../modules/api-client';
+import { usePaginatedQuery } from '../../hooks/usePaginatedQuery';
+import { apiFetch, fetchPaginated } from '../../modules/api-client';
+import {
+  buildFollowUpPayload,
+  EnquiryFollowUpItem,
+  formatFollowUpLoggedAt,
+  formatNextFollowUpDate,
+  getFollowUpDisplayNote,
+} from '../../modules/follow-up-utils';
 
 interface EnquiryRecord {
   _id: string;
   enquiryCode: string;
   source: EnquirySource;
+  sourcePlatform?: string;
   customerName: string;
-  mobile: string;
+  mobile?: string;
   email?: string;
   serviceCategory: ServiceCategory;
   location: string;
   projectDescription: string;
+  priority?: LeadPriority;
   leadStatus: LeadStatus;
+  assignedTo?: { _id: string; fullName: string; department?: string };
+  campaignId?: string;
+  campaignName?: string;
+  adId?: string;
+  adName?: string;
+  formId?: string;
+  externalLeadId?: string;
+  conversationId?: string;
   sourcePage?: string;
+  websitePage?: string;
+  landingPage?: string;
+  enquiryForm?: string;
+  referrer?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+  receivedAt?: string;
+  nextFollowUpDate?: string;
   duplicateOfEnquiryId?: string;
+  needsDuplicateReview?: boolean;
+  duplicateMatchReasons?: string[];
   convertedCustomerId?: string;
-  followUps: Array<{ note: string; nextFollowUpAt?: string; createdAt: string }>;
+  followUps: EnquiryFollowUpItem[];
   createdAt: string;
 }
 
+interface LeadStats {
+  totalLeads: number;
+  newLeads: number;
+  websiteLeads: number;
+  whatsappLeads: number;
+  instagramLeads: number;
+  metaAdsLeads: number;
+  googleAdsLeads: number;
+  manualLeads: number;
+  followUpsDue: number;
+  duplicateReviewCount: number;
+}
+
+interface LeadMessageRow {
+  _id: string;
+  channel: IntegrationChannel.WHATSAPP_BUSINESS | IntegrationChannel.INSTAGRAM;
+  direction: LeadMessageDirection;
+  body: string;
+  templateName?: string;
+  deliveryStatus: string;
+  windowExpiresAt?: string;
+  createdAt: string;
+}
+
+const SOURCE_LABELS: Record<string, string> = {
+  WEBSITE: 'Website',
+  WHATSAPP: 'WhatsApp',
+  INSTAGRAM_DM: 'Instagram DM',
+  FACEBOOK_LEAD_AD: 'Facebook Ad',
+  INSTAGRAM_LEAD_AD: 'Instagram Ad',
+  GOOGLE_ADS: 'Google Ads',
+  PHONE: 'Phone Call',
+  MANUAL_CRM: 'Manual CRM',
+  REFERRAL: 'Referral',
+};
+
+function parseCsvText(raw: string): Array<{
+  customerName: string;
+  mobile?: string;
+  email?: string;
+  location?: string;
+  campaignName?: string;
+  projectDescription?: string;
+  externalLeadId?: string;
+}> {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return [];
+  const startIdx = lines[0].toLowerCase().includes('name') ? 1 : 0;
+  return lines.slice(startIdx).map((line) => {
+    const cols = line.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+    return {
+      customerName: cols[0] || '',
+      mobile: cols[1] || undefined,
+      email: cols[2] || undefined,
+      location: cols[3] || undefined,
+      campaignName: cols[4] || undefined,
+      projectDescription: cols[5] || undefined,
+      externalLeadId: cols[6] || undefined,
+    };
+  });
+}
+
 export default function EnquiriesPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, isSuperAdmin } = useAuth();
   const [rows, setRows] = useState<EnquiryRecord[]>([]);
-  const [sourceFilter, setSourceFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
+  const [totalRecords, setTotalRecords] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [hasNextPage, setHasNextPage] = useState(false);
+  const [hasPreviousPage, setHasPreviousPage] = useState(false);
+  const [loadingTable, setLoadingTable] = useState(true);
+  const [stats, setStats] = useState<LeadStats | null>(null);
+  const {
+    page,
+    limit,
+    search,
+    sortBy,
+    sortOrder,
+    filters,
+    setPage,
+    setLimit,
+    setSearch,
+    setFilter,
+    setSort,
+    resetAll,
+  } = usePaginatedQuery<{
+    source: string;
+    leadStatus: string;
+    priority: string;
+    campaign: string;
+    dateFrom: string;
+    followUpDue: string;
+    needsDuplicateReview: string;
+  }>({
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: {
+      source: '',
+      leadStatus: '',
+      priority: '',
+      campaign: '',
+      dateFrom: '',
+      followUpDue: '',
+      needsDuplicateReview: '',
+    },
+  });
   const [error, setError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [csvOpen, setCsvOpen] = useState(false);
+  const [csvSource, setCsvSource] = useState<EnquirySource>(
+    EnquirySource.GOOGLE_ADS,
+  );
+  const [csvText, setCsvText] = useState('');
+  const [csvSummary, setCsvSummary] = useState<string | null>(null);
+
+  const [selected, setSelected] = useState<EnquiryRecord | null>(null);
+  const [messages, setMessages] = useState<LeadMessageRow[]>([]);
+  const [replyBody, setReplyBody] = useState('');
+  const [replyTemplate, setReplyTemplate] = useState('');
+  const [replyError, setReplyError] = useState<string | null>(null);
+  const [sendingReply, setSendingReply] = useState(false);
+
+  const [followUpNote, setFollowUpNote] = useState('');
+  const [nextFollowUpAt, setNextFollowUpAt] = useState('');
+  const [followUpError, setFollowUpError] = useState<string | null>(null);
+  const [savingFollowUp, setSavingFollowUp] = useState(false);
+
+  const [form, setForm] = useState({
+    source: EnquirySource.MANUAL_CRM,
+    priority: LeadPriority.MEDIUM,
+    customerName: '',
+    mobile: '',
+    email: '',
+    serviceCategory: ServiceCategory.PASSENGER_ELEVATOR,
+    location: '',
+    campaignName: '',
+    projectDescription: '',
+    nextFollowUpDate: '',
+  });
 
   useEffect(() => {
     if (
@@ -49,33 +220,81 @@ export default function EnquiriesPage() {
       setCreateOpen(true);
     }
   }, [hasPermission]);
-  const [selected, setSelected] = useState<EnquiryRecord | null>(null);
-  const [followUpNote, setFollowUpNote] = useState('');
-  const [nextFollowUpAt, setNextFollowUpAt] = useState('');
 
-  const [form, setForm] = useState({
-    customerName: '',
-    mobile: '',
-    email: '',
-    serviceCategory: ServiceCategory.PASSENGER_ELEVATOR,
-    location: '',
-    projectDescription: '',
-  });
+  const loadMessages = useCallback(async (enquiryId: string) => {
+    try {
+      const list = await apiFetch<LeadMessageRow[]>(
+        `/enquiries/${enquiryId}/messages`,
+      );
+      setMessages(Array.isArray(list) ? list : []);
+    } catch {
+      setMessages([]);
+    }
+  }, []);
+
+  function openEnquiryModal(record: EnquiryRecord) {
+    setSelected(record);
+    setFollowUpNote('');
+    setNextFollowUpAt('');
+    setFollowUpError(null);
+    setReplyBody('');
+    setReplyTemplate('');
+    setReplyError(null);
+    if (
+      record.source === EnquirySource.WHATSAPP ||
+      record.source === EnquirySource.INSTAGRAM_DM ||
+      record.conversationId
+    ) {
+      loadMessages(record._id);
+    } else {
+      setMessages([]);
+    }
+  }
+
+  function closeEnquiryModal() {
+    setSelected(null);
+    setMessages([]);
+    setFollowUpNote('');
+    setNextFollowUpAt('');
+    setFollowUpError(null);
+    setReplyError(null);
+  }
 
   const loadEnquiries = useCallback(async () => {
+    setLoadingTable(true);
+    setError(null);
     try {
-      const qs = new URLSearchParams();
-      if (sourceFilter) qs.set('source', sourceFilter);
-      if (statusFilter) qs.set('leadStatus', statusFilter);
-      if (search.trim()) qs.set('search', search.trim());
-      const res = await apiFetch<{ items: EnquiryRecord[] }>(
-        `/enquiries?${qs.toString()}`,
-      );
-      setRows(res.items);
+      const [res, statsRes] = await Promise.all([
+        fetchPaginated<EnquiryRecord>('/enquiries', {
+          page,
+          limit,
+          search,
+          sortBy,
+          sortOrder,
+          filters: {
+            source: filters.source,
+            leadStatus: filters.leadStatus,
+            priority: filters.priority,
+            campaign: filters.campaign,
+            dateFrom: filters.dateFrom,
+            followUpDue: filters.followUpDue,
+            needsDuplicateReview: filters.needsDuplicateReview,
+          },
+        }),
+        apiFetch<LeadStats>('/enquiries/stats').catch(() => null),
+      ]);
+      setRows(res.data);
+      setTotalRecords(res.totalRecords);
+      setTotalPages(res.totalPages);
+      setHasNextPage(res.hasNextPage);
+      setHasPreviousPage(res.hasPreviousPage);
+      if (statsRes) setStats(statsRes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load enquiries');
+      setError(err instanceof Error ? err.message : 'Failed to load leads');
+    } finally {
+      setLoadingTable(false);
     }
-  }, [sourceFilter, statusFilter, search]);
+  }, [page, limit, search, sortBy, sortOrder, filters]);
 
   useEffect(() => {
     loadEnquiries();
@@ -90,20 +309,54 @@ export default function EnquiriesPage() {
         body: JSON.stringify({
           ...form,
           email: form.email || undefined,
+          campaignName: form.campaignName || undefined,
+          nextFollowUpDate: form.nextFollowUpDate || undefined,
         }),
       });
       setCreateOpen(false);
       setForm({
+        source: EnquirySource.MANUAL_CRM,
+        priority: LeadPriority.MEDIUM,
         customerName: '',
         mobile: '',
         email: '',
         serviceCategory: ServiceCategory.PASSENGER_ELEVATOR,
         location: '',
+        campaignName: '',
         projectDescription: '',
+        nextFollowUpDate: '',
       });
       await loadEnquiries();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Create failed');
+    }
+  }
+
+  async function handleCsvImport(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setCsvSummary(null);
+    const parsedRows = parseCsvText(csvText);
+    if (parsedRows.length === 0) {
+      setError('Paste at least one CSV lead row.');
+      return;
+    }
+    try {
+      const res = await apiFetch<{
+        total: number;
+        imported: number;
+        duplicates: number;
+        failed: number;
+      }>('/enquiries/import-csv', {
+        method: 'POST',
+        body: JSON.stringify({ source: csvSource, rows: parsedRows }),
+      });
+      setCsvSummary(
+        `Processed ${res.total}: ${res.imported} imported, ${res.duplicates} duplicates skipped, ${res.failed} failed.`,
+      );
+      await loadEnquiries();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'CSV import failed');
     }
   }
 
@@ -122,59 +375,158 @@ export default function EnquiriesPage() {
 
   async function handleAddFollowUp(e: React.FormEvent) {
     e.preventDefault();
-    if (!selected || !followUpNote.trim()) return;
+    if (!selected || savingFollowUp) return;
+    setFollowUpError(null);
+
+    let payload: ReturnType<typeof buildFollowUpPayload>;
+    try {
+      payload = buildFollowUpPayload(followUpNote, nextFollowUpAt);
+    } catch (err) {
+      setFollowUpError(
+        err instanceof Error ? err.message : 'Invalid follow-up details.',
+      );
+      return;
+    }
+
+    setSavingFollowUp(true);
     try {
       const updated = await apiFetch<EnquiryRecord>(
         `/enquiries/${selected._id}/follow-ups`,
         {
           method: 'POST',
-          body: JSON.stringify({
-            note: followUpNote.trim(),
-            nextFollowUpAt: nextFollowUpAt || undefined,
-          }),
+          body: JSON.stringify(payload),
         },
       );
-      setSelected(updated);
+      const mergedSelected: EnquiryRecord = {
+        ...selected,
+        ...updated,
+        leadStatus: updated.leadStatus ?? selected.leadStatus,
+        followUps: Array.isArray(updated.followUps)
+          ? updated.followUps
+          : selected.followUps,
+      };
+      setSelected(mergedSelected);
+      setRows((prev) =>
+        prev.map((item) =>
+          item._id === mergedSelected._id ? mergedSelected : item,
+        ),
+      );
       setFollowUpNote('');
       setNextFollowUpAt('');
       await loadEnquiries();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Follow-up failed');
+      setFollowUpError(err instanceof Error ? err.message : 'Follow-up failed');
+    } finally {
+      setSavingFollowUp(false);
     }
   }
 
   async function handleConvert(id: string) {
     try {
-      await apiFetch(`/enquiries/${id}/convert`, { method: 'POST' });
-      setSelected(null);
+      const res = await apiFetch<{ enquiry: EnquiryRecord }>(
+        `/enquiries/${id}/convert`,
+        { method: 'POST' },
+      );
+      if (res?.enquiry) setSelected(res.enquiry);
       await loadEnquiries();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Conversion failed');
     }
   }
 
+  async function handleDismissDuplicate(id: string) {
+    try {
+      const updated = await apiFetch<EnquiryRecord>(
+        `/enquiries/${id}/resolve-duplicate`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ resolution: 'DISMISS_DUPLICATE' }),
+        },
+      );
+      setSelected(updated);
+      await loadEnquiries();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Resolve failed');
+    }
+  }
+
+  async function handleSendReply(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected || sendingReply || !replyBody.trim()) return;
+    setReplyError(null);
+    setSendingReply(true);
+    const channel =
+      selected.source === EnquirySource.INSTAGRAM_DM
+        ? IntegrationChannel.INSTAGRAM
+        : IntegrationChannel.WHATSAPP_BUSINESS;
+
+    try {
+      await apiFetch(`/enquiries/${selected._id}/messages/reply`, {
+        method: 'POST',
+        body: JSON.stringify({
+          channel,
+          body: replyBody.trim(),
+          templateName: replyTemplate.trim() || undefined,
+        }),
+      });
+      setReplyBody('');
+      await loadMessages(selected._id);
+    } catch (err) {
+      setReplyError(err instanceof Error ? err.message : 'Reply failed');
+    } finally {
+      setSendingReply(false);
+    }
+  }
+
+  function handleExportCsv() {
+    const header = [
+      'Lead ID',
+      'Customer',
+      'Mobile',
+      'Email',
+      'Source',
+      'Campaign',
+      'Service',
+      'Location',
+      'Status',
+      'Received Date',
+    ];
+    const csvRows = [
+      header.join(','),
+      ...rows.map((r) =>
+        [
+          r.enquiryCode,
+          `"${(r.customerName || '').replace(/"/g, '""')}"`,
+          r.mobile || '',
+          r.email || '',
+          r.source,
+          `"${(r.campaignName || r.utmCampaign || '').replace(/"/g, '""')}"`,
+          r.serviceCategory,
+          `"${(r.location || '').replace(/"/g, '""')}"`,
+          r.leadStatus,
+          r.receivedAt || r.createdAt,
+        ].join(','),
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lcw-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   const columns: ColumnDef<EnquiryRecord>[] = [
     {
       key: 'code',
-      header: 'Enquiry ID',
+      header: 'Lead ID',
       render: (r) => (
-        <span className="font-bold text-lcw-navy">{r.enquiryCode}</span>
-      ),
-    },
-    {
-      key: 'source',
-      header: 'Source',
-      render: (r) => (
-        <div className="space-y-1">
-          <StatusBadge status={r.source} />
-          {r.sourcePage && (
-            <p className="text-[11px] text-slate-500">{r.sourcePage}</p>
-          )}
-          {r.duplicateOfEnquiryId && (
-            <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-              Duplicate Mobile
-            </span>
-          )}
+        <div>
+          <span className="font-bold text-lcw-navy">{r.enquiryCode}</span>
+          <p className="text-[10px] text-slate-400">
+            {new Date(r.receivedAt || r.createdAt).toLocaleDateString('en-IN')}
+          </p>
         </div>
       ),
     },
@@ -184,7 +536,42 @@ export default function EnquiriesPage() {
       render: (r) => (
         <div>
           <p className="font-semibold text-lcw-navy">{r.customerName}</p>
-          <p className="text-xs text-slate-500">{r.mobile}</p>
+          <p className="text-xs text-slate-500">
+            {r.mobile || r.email || r.conversationId || 'No contact yet'}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'source',
+      header: 'Source',
+      render: (r) => (
+        <div className="space-y-1">
+          <span className="inline-block rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-lcw-blue">
+            {SOURCE_LABELS[r.source] || r.source}
+          </span>
+          {(r.needsDuplicateReview || r.duplicateOfEnquiryId) && (
+            <span className="block w-fit rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+              Duplicate Check
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'campaign',
+      header: 'Campaign / Attribution',
+      render: (r) => (
+        <div className="text-xs">
+          <p className="font-semibold text-slate-700">
+            {r.campaignName || r.utmCampaign || r.websitePage || r.sourcePage || '—'}
+          </p>
+          {r.utmSource && (
+            <p className="text-[11px] text-slate-500">
+              {r.utmSource}
+              {r.utmMedium ? ` / ${r.utmMedium}` : ''}
+            </p>
+          )}
         </div>
       ),
     },
@@ -201,8 +588,26 @@ export default function EnquiriesPage() {
       ),
     },
     {
+      key: 'assignee',
+      header: 'Assigned / Follow-Up',
+      render: (r) => (
+        <div className="text-xs">
+          <p className="font-semibold text-slate-700">
+            {r.assignedTo?.fullName || 'Unassigned'}
+          </p>
+          {r.nextFollowUpDate && (
+            <p className="text-[11px] text-amber-700">
+              Due {new Date(r.nextFollowUpDate).toLocaleDateString('en-IN')}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
       key: 'status',
-      header: 'Lead Status',
+      sortKey: 'leadStatus',
+      sortable: true,
+      header: 'Status',
       render: (r) => <StatusBadge status={r.leadStatus} />,
     },
     {
@@ -211,7 +616,7 @@ export default function EnquiriesPage() {
       render: (r) => (
         <button
           type="button"
-          onClick={() => setSelected(r)}
+          onClick={() => openEnquiryModal(r)}
           className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white hover:opacity-90"
         >
           Manage
@@ -220,98 +625,243 @@ export default function EnquiriesPage() {
     },
   ];
 
+  const showInboxSection =
+    selected &&
+    (selected.source === EnquirySource.WHATSAPP ||
+      selected.source === EnquirySource.INSTAGRAM_DM ||
+      Boolean(selected.conversationId) ||
+      messages.length > 0);
+
   return (
     <CrmShell
-      title="Enquiry Management"
-      subtitle="Website and manual quote enquiries with follow-up tracking and customer conversion"
+      title="Unified Lead Inbox"
+      subtitle="Omnichannel lead management across Website, WhatsApp Business, Instagram, Meta Ads, Google Ads, and Manual entries"
       actions={
-        hasPermission('enquiries.write') && (
+        <div className="flex flex-wrap gap-2">
+          {isSuperAdmin && (
+            <Link
+              href="/settings/integrations"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-lcw-navy hover:bg-slate-50"
+            >
+              Lead Source Integrations
+            </Link>
+          )}
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
-            className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white hover:opacity-90"
+            onClick={handleExportCsv}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-lcw-navy hover:bg-slate-50"
           >
-            + Manual Enquiry
+            Export CSV
           </button>
-        )
+          {hasPermission('enquiries.write') && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setCsvSummary(null);
+                  setCsvOpen(true);
+                }}
+                className="rounded-lg border border-lcw-blue bg-white px-3 py-2 text-xs font-bold text-lcw-blue hover:bg-blue-50"
+              >
+                Import CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white hover:opacity-90"
+              >
+                + Manual Lead
+              </button>
+            </>
+          )}
+        </div>
       }
     >
       {error && (
-        <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">
+        <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
           {error}
         </div>
       )}
 
-      <div className="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-lcw-white p-4 sm:grid-cols-3">
-        <input
-          type="text"
-          placeholder="Search Enquiry ID, name, mobile, location..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-lcw-blue focus:outline-none"
-        />
-        <select
-          value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-lcw-blue focus:outline-none"
-        >
-          <option value="">All Sources</option>
-          <option value={EnquirySource.WEBSITE}>Website</option>
-          <option value={EnquirySource.MANUAL_CRM}>Manual CRM</option>
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-lcw-blue focus:outline-none"
-        >
-          <option value="">All Lead Statuses</option>
-          {Object.values(LeadStatus).map((st) => (
-            <option key={st} value={st}>
-              {st.replace(/_/g, ' ')}
-            </option>
-          ))}
-        </select>
-      </div>
+      {/* Omnichannel KPI Strip */}
+      {stats && (
+        <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <StatCard label="Total Leads" value={stats.totalLeads} icon="leads" accent="navy" />
+          <StatCard label="New Leads" value={stats.newLeads} icon="alert" accent="blue" />
+          <StatCard label="Website Leads" value={stats.websiteLeads} icon="cms" accent="blue" />
+          <StatCard label="WhatsApp Leads" value={stats.whatsappLeads} icon="notifications" accent="emerald" />
+          <StatCard label="Instagram Leads" value={stats.instagramLeads} icon="portfolio" accent="orange" />
+          <StatCard label="Meta Ads Leads" value={stats.metaAdsLeads} icon="seo" accent="blue" />
+          <StatCard label="Google Ads Leads" value={stats.googleAdsLeads} icon="leads" accent="emerald" />
+          <StatCard label="Manual / Calls" value={stats.manualLeads} icon="customers" accent="navy" />
+          <StatCard label="Follow-Ups Due" value={stats.followUpsDue} icon="calendar" accent="orange" />
+          <StatCard label="Duplicate Review" value={stats.duplicateReviewCount} icon="alert" accent="orange" />
+        </div>
+      )}
 
       <DataTable
         columns={columns}
         rows={rows}
         rowKey={(r) => r._id}
-        emptyMessage="No enquiries match the selected filters."
+        loading={loadingTable}
+        error={error}
+        emptyMessage="No leads match the selected filters."
+        serverSide
+        page={page}
+        pageSize={limit}
+        totalRecords={totalRecords}
+        totalPages={totalPages}
+        hasNextPage={hasNextPage}
+        hasPreviousPage={hasPreviousPage}
+        onPageChange={setPage}
+        onPageSizeChange={setLimit}
+        sortBy={sortBy}
+        sortOrder={sortOrder}
+        onSortChange={setSort}
+        toolbar={
+          <div className="space-y-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search ID, customer, phone, email..."
+                className="sm:max-w-xs"
+              />
+              <TableFilters
+                onFilterChange={setFilter}
+                onResetFilters={resetAll}
+                fields={[
+                  {
+                    key: 'source',
+                    label: 'Source',
+                    value: filters.source,
+                    options: Object.values(EnquirySource).map((src) => ({
+                      value: src,
+                      label: SOURCE_LABELS[src] || src,
+                    })),
+                  },
+                  {
+                    key: 'leadStatus',
+                    label: 'Status',
+                    value: filters.leadStatus,
+                    options: Object.values(LeadStatus).map((st) => ({
+                      value: st,
+                      label: st.replace(/_/g, ' '),
+                    })),
+                  },
+                  {
+                    key: 'priority',
+                    label: 'Priority',
+                    value: filters.priority,
+                    options: Object.values(LeadPriority).map((p) => ({
+                      value: p,
+                      label: p,
+                    })),
+                  },
+                  {
+                    key: 'dateFrom',
+                    label: 'From',
+                    type: 'date',
+                    value: filters.dateFrom,
+                  },
+                  {
+                    key: 'campaign',
+                    label: 'Campaign',
+                    type: 'text',
+                    placeholder: 'Filter campaign...',
+                    value: filters.campaign,
+                  },
+                ]}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-lcw-navy">
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={filters.followUpDue === 'true'}
+                  onChange={(e) =>
+                    setFilter('followUpDue', e.target.checked ? 'true' : '')
+                  }
+                />
+                Due Only
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={filters.needsDuplicateReview === 'true'}
+                  onChange={(e) =>
+                    setFilter('needsDuplicateReview', e.target.checked ? 'true' : '')
+                  }
+                />
+                Duplicates Only
+              </label>
+            </div>
+          </div>
+        }
       />
 
-      {/* Create Manual Enquiry Modal */}
+      {/* Create Manual Lead Modal */}
       <Modal
         open={createOpen}
-        title="Create Manual Enquiry"
+        title="Add Manual Lead"
         onClose={() => setCreateOpen(false)}
       >
         <form onSubmit={handleCreateManual} className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <select
+              value={form.source}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, source: e.target.value as EnquirySource }))
+              }
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
+            >
+              {Object.values(EnquirySource).map((src) => (
+                <option key={src} value={src}>
+                  {SOURCE_LABELS[src] || src}
+                </option>
+              ))}
+            </select>
+            <select
+              value={form.priority}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, priority: e.target.value as LeadPriority }))
+              }
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
+            >
+              {Object.values(LeadPriority).map((p) => (
+                <option key={p} value={p}>
+                  Priority: {p}
+                </option>
+              ))}
+            </select>
+          </div>
           <input
             type="text"
             required
-            placeholder="Customer Name"
+            placeholder="Customer Name *"
             value={form.customerName}
             onChange={(e) =>
               setForm((f) => ({ ...f, customerName: e.target.value }))
             }
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
-          <input
-            type="tel"
-            required
-            placeholder="Mobile Number"
-            value={form.mobile}
-            onChange={(e) => setForm((f) => ({ ...f, mobile: e.target.value }))}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            type="email"
-            placeholder="Email (optional)"
-            value={form.email}
-            onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input
+              type="tel"
+              required
+              placeholder="Mobile Number *"
+              value={form.mobile}
+              onChange={(e) => setForm((f) => ({ ...f, mobile: e.target.value }))}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              type="email"
+              placeholder="Email (optional)"
+              value={form.email}
+              onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
           <select
             value={form.serviceCategory}
             onChange={(e) =>
@@ -328,60 +878,169 @@ export default function EnquiriesPage() {
               </option>
             ))}
           </select>
-          <input
-            type="text"
-            required
-            placeholder="Location"
-            value={form.location}
-            onChange={(e) =>
-              setForm((f) => ({ ...f, location: e.target.value }))
-            }
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input
+              type="text"
+              required
+              placeholder="Location *"
+              value={form.location}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, location: e.target.value }))
+              }
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              type="text"
+              placeholder="Campaign Name (optional)"
+              value={form.campaignName}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, campaignName: e.target.value }))
+              }
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
           <textarea
             rows={3}
             required
             minLength={10}
-            placeholder="Project Description (min 10 chars)"
+            placeholder="Enquiry details (min 10 chars) *"
             value={form.projectDescription}
             onChange={(e) =>
               setForm((f) => ({ ...f, projectDescription: e.target.value }))
             }
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              Follow-Up Date (Optional)
+            </label>
+            <input
+              type="date"
+              value={form.nextFollowUpDate}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, nextFollowUpDate: e.target.value }))
+              }
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            />
+          </div>
           <button
             type="submit"
             className="rounded-lg bg-lcw-blue px-4 py-2 text-sm font-bold text-lcw-white"
           >
-            Save Enquiry
+            Save Lead
           </button>
         </form>
       </Modal>
 
-      {/* Enquiry Detail & Follow-Up Modal */}
+      {/* Manual CSV Lead Import Fallback Modal */}
+      <Modal
+        open={csvOpen}
+        title="Import Leads via CSV"
+        onClose={() => setCsvOpen(false)}
+      >
+        <form onSubmit={handleCsvImport} className="space-y-3 text-xs">
+          <p className="text-slate-600">
+            Manual CSV fallback for Google Ads, Meta exports, or trade show sheets. Format columns:{' '}
+            <code className="rounded bg-slate-100 px-1 py-0.5">
+              customerName,mobile,email,location,campaignName,description,externalLeadId
+            </code>
+          </p>
+          <select
+            value={csvSource}
+            onChange={(e) => setCsvSource(e.target.value as EnquirySource)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 font-semibold"
+          >
+            {Object.values(EnquirySource).map((src) => (
+              <option key={src} value={src}>
+                {SOURCE_LABELS[src] || src}
+              </option>
+            ))}
+          </select>
+          <textarea
+            rows={6}
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            placeholder="customerName,mobile,email,location,campaignName,description,externalLeadId"
+            className="w-full rounded-lg border border-slate-300 p-2.5 font-mono text-xs"
+          />
+          {csvSummary && (
+            <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 font-semibold text-emerald-800">
+              {csvSummary}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="rounded-lg bg-lcw-blue px-4 py-2 font-bold text-white"
+          >
+            Import CSV Leads
+          </button>
+        </form>
+      </Modal>
+
+      {/* Lead Detail, Attribution, Inbox & Workflow Modal */}
       <Modal
         open={Boolean(selected)}
-        title={selected ? `Enquiry ${selected.enquiryCode}` : ''}
-        onClose={() => setSelected(null)}
+        title={selected ? `Lead ${selected.enquiryCode}` : ''}
+        onClose={closeEnquiryModal}
       >
         {selected && (
           <div className="space-y-5 text-sm">
             <div className="rounded-lg bg-lcw-bg p-4">
-              <p className="font-bold text-lcw-navy">{selected.customerName}</p>
-              <p className="text-xs text-slate-600">
-                {selected.mobile} {selected.email ? `• ${selected.email}` : ''}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bold text-lcw-navy">{selected.customerName}</p>
+                <span className="rounded bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-lcw-blue">
+                  {SOURCE_LABELS[selected.source] || selected.source}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">
+                {selected.mobile || 'No phone'}{' '}
+                {selected.email ? `• ${selected.email}` : ''}
               </p>
-              {selected.sourcePage && (
-                <p className="mt-1 text-xs font-medium text-lcw-blue">
-                  Source Page: {selected.sourcePage}
-                </p>
-              )}
-              {selected.duplicateOfEnquiryId && (
-                <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                  Matches existing active enquiry on same mobile number
-                </p>
-              )}
               <p className="mt-2 text-slate-700">{selected.projectDescription}</p>
+
+              {/* Verified Attribution Metadata */}
+              {(selected.websitePage ||
+                selected.landingPage ||
+                selected.utmSource ||
+                selected.utmCampaign ||
+                selected.campaignName ||
+                selected.externalLeadId) && (
+                <div className="mt-3 rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] text-slate-600">
+                  <p className="font-bold text-lcw-navy">Source Attribution</p>
+                  {selected.websitePage && <p>Page: {selected.websitePage}</p>}
+                  {selected.landingPage && <p>Landing: {selected.landingPage}</p>}
+                  {selected.enquiryForm && <p>Form: {selected.enquiryForm}</p>}
+                  {selected.referrer && <p>Referrer: {selected.referrer}</p>}
+                  {(selected.utmSource || selected.utmMedium || selected.utmCampaign) && (
+                    <p>
+                      UTM: {[selected.utmSource, selected.utmMedium, selected.utmCampaign].filter(Boolean).join(' / ')}
+                    </p>
+                  )}
+                  {selected.campaignName && <p>Campaign: {selected.campaignName}</p>}
+                  {selected.adName && <p>Ad: {selected.adName}</p>}
+                  {selected.formId && <p>Form ID: {selected.formId}</p>}
+                  {selected.externalLeadId && <p>External ID: {selected.externalLeadId}</p>}
+                </div>
+              )}
+
+              {(selected.needsDuplicateReview || selected.duplicateOfEnquiryId) && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800">
+                  <span>
+                    Duplicate review:{' '}
+                    {(selected.duplicateMatchReasons || []).join(', ') ||
+                      'Matched phone/email'}
+                  </span>
+                  {selected.needsDuplicateReview && hasPermission('enquiries.write') && (
+                    <button
+                      type="button"
+                      onClick={() => handleDismissDuplicate(selected._id)}
+                      className="rounded bg-amber-700 px-2 py-1 font-bold text-white"
+                    >
+                      Mark Reviewed
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {hasPermission('enquiries.write') && (
@@ -406,16 +1065,90 @@ export default function EnquiriesPage() {
                   ))}
                 </select>
 
-                {!selected.convertedCustomerId &&
-                  hasPermission('customers.write') && (
-                    <button
-                      type="button"
-                      onClick={() => handleConvert(selected._id)}
-                      className="ml-auto rounded-lg bg-lcw-navy px-4 py-1.5 text-xs font-bold text-lcw-white hover:opacity-95"
+                <div className="ml-auto flex flex-wrap gap-2">
+                  {!selected.convertedCustomerId &&
+                    hasPermission('customers.write') && (
+                      <button
+                        type="button"
+                        onClick={() => handleConvert(selected._id)}
+                        className="rounded-lg bg-lcw-navy px-4 py-1.5 text-xs font-bold text-lcw-white hover:opacity-95"
+                      >
+                        Convert to Customer
+                      </button>
+                    )}
+                  {selected.convertedCustomerId && (
+                    <Link
+                      href={`/quotations?new=1&customerId=${selected.convertedCustomerId}&enquiryId=${selected._id}`}
+                      className="rounded-lg bg-lcw-blue px-4 py-1.5 text-xs font-bold text-white hover:opacity-95"
                     >
-                      Convert to Customer
-                    </button>
+                      Create Manual Quotation &rarr;
+                    </Link>
                   )}
+                </div>
+              </div>
+            )}
+
+            {/* Official WhatsApp / Instagram Conversation Inbox */}
+            {showInboxSection && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-lcw-navy">
+                  Official {selected.source === EnquirySource.INSTAGRAM_DM ? 'Instagram DM' : 'WhatsApp Cloud'} Inbox
+                </h4>
+                <div className="mt-2 max-h-44 space-y-2 overflow-y-auto">
+                  {messages.length === 0 ? (
+                    <p className="text-xs text-slate-500">No messages recorded.</p>
+                  ) : (
+                    messages.map((m) => (
+                      <div
+                        key={m._id}
+                        className={`rounded-lg p-2 text-xs ${
+                          m.direction === LeadMessageDirection.OUTBOUND
+                            ? 'ml-6 bg-lcw-blue text-white'
+                            : 'mr-6 border border-slate-200 bg-white text-lcw-navy'
+                        }`}
+                      >
+                        <p>{m.body}</p>
+                        <p className="mt-1 text-[10px] opacity-75">
+                          {m.direction} &bull; {new Date(m.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
+                {hasPermission('enquiries.write') && (
+                  <form onSubmit={handleSendReply} className="mt-3 space-y-2 border-t pt-2">
+                    {replyError && (
+                      <p className="text-xs font-semibold text-rose-700">
+                        {replyError}
+                      </p>
+                    )}
+                    <input
+                      type="text"
+                      value={replyBody}
+                      onChange={(e) => setReplyBody(e.target.value)}
+                      placeholder="Reply via official Meta Cloud API..."
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      {selected.source !== EnquirySource.INSTAGRAM_DM && (
+                        <input
+                          type="text"
+                          value={replyTemplate}
+                          onChange={(e) => setReplyTemplate(e.target.value)}
+                          placeholder="Template name (required outside 24h)"
+                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        />
+                      )}
+                      <button
+                        type="submit"
+                        disabled={sendingReply || !replyBody.trim()}
+                        className="rounded-lg bg-lcw-navy px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                      >
+                        {sendingReply ? 'Sending...' : 'Send Official Reply'}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             )}
 
@@ -424,49 +1157,85 @@ export default function EnquiriesPage() {
                 Follow-Up History
               </h4>
               <ul className="mt-2 space-y-2">
-                {selected.followUps.length === 0 ? (
+                {(selected.followUps || []).length === 0 ? (
                   <li className="text-xs text-slate-500">No follow-ups yet.</li>
                 ) : (
-                  selected.followUps.map((f, idx) => (
-                    <li
-                      key={idx}
-                      className="rounded-lg border border-slate-200 p-2.5 text-xs"
-                    >
-                      <p className="text-lcw-navy">{f.note}</p>
-                      <p className="mt-1 text-[11px] text-slate-400">
-                        Logged {new Date(f.createdAt).toLocaleString()}
-                        {f.nextFollowUpAt
-                          ? ` • Next: ${new Date(f.nextFollowUpAt).toLocaleDateString()}`
-                          : ''}
-                      </p>
-                    </li>
-                  ))
+                  (selected.followUps || []).map((f, idx) => {
+                    const noteText = getFollowUpDisplayNote(f);
+                    const nextDateLabel = formatNextFollowUpDate(f);
+                    return (
+                      <li
+                        key={idx}
+                        className="rounded-lg border border-slate-200 p-2.5 text-xs"
+                      >
+                        <p className="whitespace-pre-wrap break-words text-lcw-navy">
+                          {noteText || 'No note provided'}
+                        </p>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          Logged {formatFollowUpLoggedAt(f)}
+                          {nextDateLabel ? ` • Next: ${nextDateLabel}` : ''}
+                        </p>
+                      </li>
+                    );
+                  })
                 )}
               </ul>
             </div>
 
             {hasPermission('enquiries.write') && (
               <form onSubmit={handleAddFollowUp} className="space-y-2 border-t pt-3">
+                {followUpError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
+                  >
+                    {followUpError}
+                  </p>
+                )}
+                <label
+                  htmlFor="lcw-followup-note"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-lcw-navy"
+                >
+                  Follow-Up Note
+                </label>
                 <textarea
+                  id="lcw-followup-note"
                   rows={2}
                   required
                   placeholder="Add customer follow-up note..."
                   value={followUpNote}
-                  onChange={(e) => setFollowUpNote(e.target.value)}
+                  onChange={(e) => {
+                    setFollowUpNote(e.target.value);
+                    if (followUpError) setFollowUpError(null);
+                  }}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
-                <div className="flex items-center justify-between gap-2">
-                  <input
-                    type="date"
-                    value={nextFollowUpAt}
-                    onChange={(e) => setNextFollowUpAt(e.target.value)}
-                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                  />
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <label
+                      htmlFor="lcw-next-followup-date"
+                      className="mb-1 block text-[11px] font-semibold text-slate-600"
+                    >
+                      Next Follow-Up Date (Optional)
+                    </label>
+                    <input
+                      id="lcw-next-followup-date"
+                      type="date"
+                      max="9999-12-31"
+                      value={nextFollowUpAt}
+                      onChange={(e) => {
+                        setNextFollowUpAt(e.target.value);
+                        if (followUpError) setFollowUpError(null);
+                      }}
+                      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
                   <button
                     type="submit"
-                    className="rounded-lg bg-lcw-blue px-4 py-1.5 text-xs font-bold text-lcw-white"
+                    disabled={savingFollowUp}
+                    className="rounded-lg bg-lcw-blue px-4 py-1.5 text-xs font-bold text-lcw-white disabled:opacity-60"
                   >
-                    Add Follow-Up
+                    {savingFollowUp ? 'Saving...' : 'Add Follow-Up'}
                   </button>
                 </div>
               </form>

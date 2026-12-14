@@ -11,8 +11,11 @@ import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch, downloadApiFile } from '../../modules/api-client';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
+import { apiFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
 
 interface ProjectOption {
   _id: string;
@@ -80,12 +83,20 @@ interface DraftLine {
 
 export default function QuotationsPage() {
   const { hasPermission } = useAuth();
-  const [rows, setRows] = useState<QuotationRecord[]>([]);
+  const quotationsTable = useServerTable<
+    QuotationRecord,
+    { status: string; division: string }
+  >({
+    endpoint: '/quotations',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { status: '', division: '' },
+  });
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const error = quotationsTable.error;
+  const setError = quotationsTable.setError;
+  const loadData = quotationsTable.reload;
 
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -131,30 +142,20 @@ export default function QuotationsPage() {
     },
   ]);
 
-  const loadData = useCallback(async () => {
-    try {
-      const qs = new URLSearchParams();
-      if (statusFilter) qs.set('status', statusFilter);
-      if (search.trim()) qs.set('search', search.trim());
-      const [qRes, cRes, pRes] = await Promise.all([
-        apiFetch<{ items: QuotationRecord[] }>(`/quotations?${qs.toString()}`),
-        apiFetch<{ items: CustomerOption[] }>('/customers?limit=100'),
-        apiFetch<{ items: ProjectOption[] }>('/projects?limit=100'),
-      ]);
-      setRows(qRes.items);
-      setCustomers(cRes.items);
-      setProjects(pRes.items);
-      if (!customerId && cRes.items.length > 0) {
-        setCustomerId(cRes.items[0]._id);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load quotations');
-    }
-  }, [statusFilter, search, customerId]);
-
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    Promise.all([
+      fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 }),
+      fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 }),
+    ])
+      .then(([cRes, pRes]) => {
+        setCustomers(cRes.data);
+        setProjects(pRes.data);
+        if (cRes.data.length > 0) {
+          setCustomerId((prev) => prev || cRes.data[0]._id);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const draftSubtotal = items.reduce(
     (acc, item) => acc + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
@@ -244,6 +245,8 @@ export default function QuotationsPage() {
   const columns: ColumnDef<QuotationRecord>[] = [
     {
       key: 'code',
+      sortKey: 'quotationCode',
+      sortable: true,
       header: 'Quotation ID',
       render: (r) => (
         <button
@@ -269,6 +272,8 @@ export default function QuotationsPage() {
     },
     {
       key: 'title',
+      sortKey: 'title',
+      sortable: true,
       header: 'Proposal',
       render: (r) => (
         <div>
@@ -281,6 +286,8 @@ export default function QuotationsPage() {
     },
     {
       key: 'total',
+      sortKey: 'grandTotal',
+      sortable: true,
       header: 'Grand Total',
       render: (r) => (
         <span className="font-bold text-lcw-navy">
@@ -290,6 +297,7 @@ export default function QuotationsPage() {
     },
     {
       key: 'status',
+      sortable: true,
       header: 'Status',
       render: (r) => <StatusBadge status={r.status} />,
     },
@@ -353,39 +361,54 @@ export default function QuotationsPage() {
         </div>
       )}
 
-      <div className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-lcw-white p-4 sm:grid-cols-3">
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search quotation code or title..."
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-lcw-navy"
-        />
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-lcw-navy"
-        >
-          <option value="">All Statuses</option>
-          {Object.values(QuotationStatus).map((st) => (
-            <option key={st} value={st}>
-              {st}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={loadData}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-lcw-navy hover:border-lcw-blue"
-        >
-          Refresh List
-        </button>
-      </div>
-
       <DataTable
         columns={columns}
-        rows={rows}
         rowKey={(r) => r._id}
         emptyMessage="No quotations found."
+        {...quotationsTable.tableProps}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={quotationsTable.search}
+              onChange={quotationsTable.setSearch}
+              placeholder="Search quotation code or title..."
+              className="sm:max-w-xs"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <TableFilters
+                onFilterChange={quotationsTable.setFilter}
+                onResetFilters={quotationsTable.resetAll}
+                fields={[
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    value: quotationsTable.filters.status,
+                    options: Object.values(QuotationStatus).map((st) => ({
+                      value: st,
+                      label: st,
+                    })),
+                  },
+                  {
+                    key: 'division',
+                    label: 'Division',
+                    value: quotationsTable.filters.division,
+                    options: Object.values(BusinessDivision).map((d) => ({
+                      value: d,
+                      label: d.replace(/_/g, ' '),
+                    })),
+                  },
+                ]}
+              />
+              <button
+                type="button"
+                onClick={loadData}
+                className="min-h-[38px] rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-bold text-lcw-navy hover:border-lcw-blue"
+              >
+                Refresh
+              </button>
+            </div>
+          </div>
+        }
       />
 
       <Modal

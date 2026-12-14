@@ -10,14 +10,18 @@ import {
   InvoiceType,
   PdfTemplateType,
   QuotationItemType,
+  normalizePaginatedPayload,
 } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
-import { apiFetch, getApiBaseUrl } from '../../modules/api-client';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
+import { apiFetch, fetchPaginated, getApiBaseUrl } from '../../modules/api-client';
 
 interface OptionItem {
   _id: string;
@@ -80,16 +84,25 @@ export default function DocumentsRepositoryPage() {
   const [tab, setTab] = useState<'studio' | 'repository'>('studio');
 
   // Repository state
-  const [rows, setRows] = useState<DocumentRecordItem[]>([]);
+  const docsTable = useServerTable<
+    DocumentRecordItem,
+    { category: string; customerId: string }
+  >({
+    endpoint: '/documents',
+    enabled: !loading && Boolean(user) && canReadProjects,
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { category: '', customerId: '' },
+  });
+  const rows = docsTable.rows;
   const [customers, setCustomers] = useState<OptionItem[]>([]);
   const [projects, setProjects] = useState<OptionItem[]>([]);
   const [termsTemplates, setTermsTemplates] = useState<TermsTemplates | null>(
     null,
   );
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [customerFilter, setCustomerFilter] = useState('');
-  const [search, setSearch] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const error = localError || docsTable.error;
+  const setError = setLocalError;
   const [notice, setNotice] = useState<string | null>(null);
 
   // Studio Creation state
@@ -160,27 +173,22 @@ export default function DocumentsRepositoryPage() {
   const loadData = useCallback(async () => {
     if (loading || !user || !canReadProjects) return;
     setError(null);
+    docsTable.reload();
     try {
-      const qs = new URLSearchParams();
-      if (categoryFilter) qs.set('category', categoryFilter);
-      if (customerFilter) qs.set('customerId', customerFilter);
-      if (search.trim()) qs.set('search', search.trim());
-      const [dRes, cRes, pRes, tRes] = await Promise.all([
-        apiFetch<{ items: DocumentRecordItem[] }>(`/documents?${qs.toString()}`),
+      const [cRes, pRes, tRes] = await Promise.all([
         canReadCustomers
-          ? apiFetch<{ items: OptionItem[] }>('/customers?limit=100').catch(() => ({ items: [] }))
-          : Promise.resolve({ items: [] as OptionItem[] }),
-        apiFetch<{ items: OptionItem[] }>('/projects?limit=100').catch(() => ({ items: [] })),
+          ? fetchPaginated<OptionItem>('/customers', { page: 1, limit: 100 }).catch(() => ({ data: [] as OptionItem[] }))
+          : Promise.resolve({ data: [] as OptionItem[] }),
+        fetchPaginated<OptionItem>('/projects', { page: 1, limit: 100 }).catch(() => ({ data: [] as OptionItem[] })),
         canReadDashboard
           ? apiFetch<TermsTemplates>('/settings/terms-templates').catch(() => null)
           : Promise.resolve(null),
       ]);
-      setRows(dRes.items);
-      setCustomers(cRes.items);
-      setProjects(pRes.items);
+      setCustomers(cRes.data);
+      setProjects(pRes.data);
       setTermsTemplates(tRes);
-      if (!studioCustomerId && cRes.items.length > 0) {
-        setStudioCustomerId(cRes.items[0]._id);
+      if (!studioCustomerId && cRes.data.length > 0) {
+        setStudioCustomerId(cRes.data[0]._id);
       }
       if (!termsText && tRes?.invoiceTerms) {
         setTermsText(tRes.invoiceTerms.join('\n'));
@@ -188,18 +196,8 @@ export default function DocumentsRepositoryPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load documents');
     }
-  }, [
-    categoryFilter,
-    customerFilter,
-    search,
-    studioCustomerId,
-    termsText,
-    loading,
-    user,
-    canReadProjects,
-    canReadCustomers,
-    canReadDashboard,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studioCustomerId, termsText, loading, user, canReadProjects, canReadCustomers, canReadDashboard]);
 
   useEffect(() => {
     loadData();
@@ -917,54 +915,55 @@ export default function DocumentsRepositoryPage() {
           </div>
         </div>
       ) : (
-        <>
-          <div className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-lcw-white p-4 sm:grid-cols-4">
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search document code, title, reference..."
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-lcw-navy"
-            />
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-lcw-navy"
-            >
-              <option value="">All Categories</option>
-              {Object.values(DocumentCategory).map((c) => (
-                <option key={c} value={c}>
-                  {c.replace(/_/g, ' ')}
-                </option>
-              ))}
-            </select>
-            <select
-              value={customerFilter}
-              onChange={(e) => setCustomerFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-lcw-navy"
-            >
-              <option value="">All Customers</option>
-              {customers.map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.customerCode} — {c.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={loadData}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-lcw-navy hover:border-lcw-blue"
-            >
-              Refresh
-            </button>
-          </div>
-
-          <DataTable
-            columns={columns}
-            rows={rows}
-            rowKey={(r) => r._id}
-            emptyMessage="No documents uploaded yet."
-          />
-        </>
+        <DataTable
+          columns={columns}
+          rowKey={(r) => r._id}
+          emptyMessage="No documents uploaded yet."
+          {...docsTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={docsTable.search}
+                onChange={docsTable.setSearch}
+                placeholder="Search document code, title, reference..."
+                className="sm:max-w-xs"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <TableFilters
+                  onFilterChange={docsTable.setFilter}
+                  onResetFilters={docsTable.resetAll}
+                  fields={[
+                    {
+                      key: 'category',
+                      label: 'Category',
+                      value: docsTable.filters.category,
+                      options: Object.values(DocumentCategory).map((c) => ({
+                        value: c,
+                        label: c.replace(/_/g, ' '),
+                      })),
+                    },
+                    {
+                      key: 'customerId',
+                      label: 'Customer',
+                      value: docsTable.filters.customerId,
+                      options: customers.map((c) => ({
+                        value: c._id,
+                        label: `${c.customerCode} — ${c.name}`,
+                      })),
+                    },
+                  ]}
+                />
+                <button
+                  type="button"
+                  onClick={loadData}
+                  className="min-h-[38px] rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-bold text-lcw-navy hover:border-lcw-blue"
+                >
+                  Refresh
+                </button>
+              </div>
+            </div>
+          }
+        />
       )}
 
       <PdfPreviewModal

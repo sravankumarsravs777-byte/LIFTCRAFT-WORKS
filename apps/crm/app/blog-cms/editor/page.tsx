@@ -481,6 +481,7 @@ function BlogEditorStudioInner() {
 
   return (
     <CrmShell
+      superAdminOnly
       title={articleId ? `Article Studio — ${postCode || 'Editing'}` : 'Create Blog Article'}
       subtitle="Enterprise rich-text publishing workspace with Media Library integration, SEO checks & workflow controls"
       hidePageHeader

@@ -20,6 +20,7 @@ export interface CachedSessionRecord {
   email?: string;
   verificationStatus: string;
   isActive: boolean;
+  preferredLanguage?: string;
   lastSyncedAt?: string;
 }
 
@@ -99,6 +100,22 @@ export interface CachedNotificationRow {
   created_at: string;
 }
 
+export interface CachedAssetRow {
+  id: string;
+  asset_code: string;
+  division: string;
+  customer_name: string;
+  site_id: string;
+  site_address: string;
+  asset_type: string;
+  capacity_or_rating: string;
+  floors_or_channels: string;
+  installation_date: string;
+  maintenance_schedule: string;
+  notes: string;
+  updated_at: string;
+}
+
 class OfflineDatabase {
   private migrated = false;
 
@@ -129,6 +146,7 @@ class OfflineDatabase {
         email TEXT,
         verification_status TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 0,
+        preferred_language TEXT,
         last_synced_at TEXT
       );`,
       `CREATE TABLE IF NOT EXISTS cached_sites (
@@ -201,10 +219,30 @@ class OfflineDatabase {
         retry_count INTEGER NOT NULL DEFAULT 0,
         last_error TEXT
       );`,
+      `CREATE TABLE IF NOT EXISTS cached_assets (
+        id TEXT PRIMARY KEY,
+        asset_code TEXT NOT NULL,
+        division TEXT NOT NULL,
+        customer_name TEXT NOT NULL DEFAULT '',
+        site_id TEXT NOT NULL DEFAULT '',
+        site_address TEXT NOT NULL DEFAULT '',
+        asset_type TEXT NOT NULL DEFAULT '',
+        capacity_or_rating TEXT NOT NULL DEFAULT '',
+        floors_or_channels TEXT NOT NULL DEFAULT '',
+        installation_date TEXT NOT NULL DEFAULT '',
+        maintenance_schedule TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      );`,
     ];
 
     for (const sql of statements) {
       await this.exec(sql);
+    }
+    try {
+      await this.exec(`ALTER TABLE cached_session ADD COLUMN preferred_language TEXT;`);
+    } catch {
+      // Column already exists on initialized databases
     }
   }
 
@@ -212,8 +250,8 @@ class OfflineDatabase {
     await this.ensureReady();
     await this.exec(
       `INSERT OR REPLACE INTO cached_session
-        (id, user_id, technician_id, technician_code, first_name, last_name, mobile, email, verification_status, is_active, last_synced_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        (id, user_id, technician_id, technician_code, first_name, last_name, mobile, email, verification_status, is_active, preferred_language, last_synced_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       [
         session.userId,
         session.technicianId,
@@ -224,6 +262,7 @@ class OfflineDatabase {
         session.email || null,
         session.verificationStatus,
         session.isActive ? 1 : 0,
+        session.preferredLanguage || null,
         session.lastSyncedAt || null,
       ],
     );
@@ -246,6 +285,9 @@ class OfflineDatabase {
       email: row.email ? String(row.email) : undefined,
       verificationStatus: String(row.verification_status),
       isActive: Number(row.is_active) === 1,
+      preferredLanguage: row.preferred_language
+        ? String(row.preferred_language)
+        : undefined,
       lastSyncedAt: row.last_synced_at ? String(row.last_synced_at) : undefined,
     };
   }
@@ -264,6 +306,7 @@ class OfflineDatabase {
     technician?: {
       verificationStatus: string;
       isActive: boolean;
+      preferredLanguage?: string;
     };
     jobs?: Array<Record<string, unknown>>;
     materialRequests?: Array<Record<string, unknown>>;
@@ -273,10 +316,11 @@ class OfflineDatabase {
 
     if (delta.technician) {
       await this.exec(
-        `UPDATE cached_session SET verification_status = ?, is_active = ?, last_synced_at = ? WHERE id = 1;`,
+        `UPDATE cached_session SET verification_status = ?, is_active = ?, preferred_language = COALESCE(?, preferred_language), last_synced_at = ? WHERE id = 1;`,
         [
           delta.technician.verificationStatus,
           delta.technician.isActive ? 1 : 0,
+          delta.technician.preferredLanguage || null,
           delta.serverTimestamp,
         ],
       );
@@ -392,6 +436,75 @@ class OfflineDatabase {
       [siteId],
     );
     return rows[0] || null;
+  }
+
+  async getCachedSites(): Promise<CachedSiteRow[]> {
+    await this.ensureReady();
+    return this.exec<CachedSiteRow>(
+      `SELECT * FROM cached_sites ORDER BY site_name ASC;`,
+    );
+  }
+
+  async updateJobStatusLocally(jobId: string, status: string): Promise<void> {
+    await this.ensureReady();
+    await this.exec(
+      `UPDATE cached_jobs SET status = ?, updated_at = ? WHERE id = ?;`,
+      [status, new Date().toISOString(), jobId],
+    );
+  }
+
+  async saveLocalAsset(asset: CachedAssetRow): Promise<void> {
+    await this.ensureReady();
+    await this.exec(
+      `INSERT OR REPLACE INTO cached_assets
+        (id, asset_code, division, customer_name, site_id, site_address, asset_type, capacity_or_rating, floors_or_channels, installation_date, maintenance_schedule, notes, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      [
+        asset.id,
+        asset.asset_code,
+        asset.division,
+        asset.customer_name,
+        asset.site_id,
+        asset.site_address,
+        asset.asset_type,
+        asset.capacity_or_rating,
+        asset.floors_or_channels,
+        asset.installation_date,
+        asset.maintenance_schedule,
+        asset.notes,
+        asset.updated_at,
+      ],
+    );
+  }
+
+  async getCachedAssets(division?: string): Promise<CachedAssetRow[]> {
+    await this.ensureReady();
+    if (division) {
+      return this.exec<CachedAssetRow>(
+        `SELECT * FROM cached_assets WHERE division = ? ORDER BY updated_at DESC;`,
+        [division],
+      );
+    }
+    return this.exec<CachedAssetRow>(
+      `SELECT * FROM cached_assets ORDER BY updated_at DESC;`,
+    );
+  }
+
+  async getCachedAssetByCode(code: string): Promise<CachedAssetRow | null> {
+    await this.ensureReady();
+    const rows = await this.exec<CachedAssetRow>(
+      `SELECT * FROM cached_assets WHERE UPPER(asset_code) = UPPER(?);`,
+      [code],
+    );
+    return rows[0] || null;
+  }
+
+  async markNotificationRead(id: string): Promise<void> {
+    await this.ensureReady();
+    await this.exec(
+      `UPDATE cached_notifications SET is_read = 1 WHERE id = ?;`,
+      [id],
+    );
   }
 
   async getCachedMaterialRequests(): Promise<CachedMaterialRequestRow[]> {
@@ -514,6 +627,25 @@ class OfflineDatabase {
     );
   }
 
+  async getAllSyncMedia(): Promise<SyncMediaRow[]> {
+    await this.ensureReady();
+    return this.exec<SyncMediaRow>(
+      `SELECT * FROM sync_media_queue ORDER BY operation_id DESC;`,
+    );
+  }
+
+  async retryOperation(operationId: string): Promise<void> {
+    await this.ensureReady();
+    await this.exec(
+      `UPDATE sync_operations SET sync_status = ?, last_error = NULL WHERE operation_id = ?;`,
+      [SyncStatus.PENDING, operationId],
+    );
+    await this.exec(
+      `UPDATE sync_media_queue SET sync_status = ?, last_error = NULL WHERE operation_id = ? AND sync_status != ?;`,
+      [SyncStatus.PENDING, operationId, SyncStatus.SYNCED],
+    );
+  }
+
   async getDashboardCounts(): Promise<{
     assignedJobs: number;
     pendingJobs: number;
@@ -521,13 +653,22 @@ class OfflineDatabase {
     completedJobs: number;
     materialRequests: number;
     pendingSync: number;
+    failedSync: number;
+    unreadNotifications: number;
   }> {
-    const jobs = await this.getCachedJobs();
-    const mats = await this.getCachedMaterialRequests();
-    const ops = await this.getAllSyncOperations();
+    const [jobs, mats, ops, notifs] = await Promise.all([
+      this.getCachedJobs(),
+      this.getCachedMaterialRequests(),
+      this.getAllSyncOperations(),
+      this.getCachedNotifications(),
+    ]);
     const pendingSync = ops.filter(
       (o) => o.sync_status !== SyncStatus.SYNCED,
     ).length;
+    const failedSync = ops.filter((o) =>
+      [SyncStatus.FAILED, SyncStatus.RETRY_REQUIRED].includes(o.sync_status),
+    ).length;
+    const unreadNotifications = notifs.filter((n) => Number(n.is_read) === 0).length;
 
     return {
       assignedJobs: jobs.length,
@@ -540,6 +681,8 @@ class OfflineDatabase {
       completedJobs: jobs.filter((j) => j.status === 'COMPLETED').length,
       materialRequests: mats.length,
       pendingSync,
+      failedSync,
+      unreadNotifications,
     };
   }
 }

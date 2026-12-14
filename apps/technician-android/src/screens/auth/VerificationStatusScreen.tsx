@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text } from 'react-native';
+import { LanguageCompactStrip } from '../../components/LanguageSelector';
 import { VerificationStatus } from '@lcw/shared';
 import {
   colors,
@@ -11,6 +13,7 @@ import { mobileApiFetch } from '../../services/api-client';
 import { useTechnicianAuth } from '../../services/auth-context';
 
 export function VerificationStatusScreen({ navigation }: { navigation: any }) {
+  const { t } = useTranslation();
   const { session, refreshSessionFromServer, logout } = useTechnicianAuth();
   const [statusData, setStatusData] = useState<{
     technicianCode: string;
@@ -45,7 +48,10 @@ export function VerificationStatusScreen({ navigation }: { navigation: any }) {
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
       <LcwCard>
-        <Text style={styles.heading}>Account Verification Status</Text>
+        <LanguageCompactStrip />
+      </LcwCard>
+      <LcwCard>
+        <Text style={styles.heading}>{t('auth.verification.heading')}</Text>
         <Text style={styles.code}>
           {statusData?.technicianCode || session?.technicianCode}
         </Text>
@@ -53,26 +59,42 @@ export function VerificationStatusScreen({ navigation }: { navigation: any }) {
 
         {statusData?.verificationRemarks ? (
           <Text style={styles.remarks}>
-            Admin Remarks: {statusData.verificationRemarks}
+            {t('auth.verification.remarksPrefix', {
+              remarks: statusData.verificationRemarks,
+            })}
           </Text>
         ) : null}
 
         <Text style={styles.info}>
           {currentStatus === VerificationStatus.VERIFIED
-            ? 'Your account is verified and active. You can now receive and execute jobs.'
-            : 'Unapproved technicians cannot receive jobs. Admin verification is required.'}
+            ? t('auth.verification.verifiedInfo')
+            : t('auth.verification.pendingInfo')}
         </Text>
 
         {statusData && (
           <Text style={styles.checklist}>
-            Profile Photo: {statusData.hasProfilePhoto ? 'Uploaded' : 'Missing'}
-            {'\n'}Identity Proof: {statusData.hasIdentityProof ? 'Uploaded' : 'Missing'}
-            {'\n'}Address Proof: {statusData.hasAddressProof ? 'Uploaded' : 'Missing'}
+            {t('auth.verification.profilePhotoStatus', {
+              status: statusData.hasProfilePhoto
+                ? t('auth.verification.uploaded')
+                : t('auth.verification.missing'),
+            })}
+            {'\n'}
+            {t('auth.verification.identityProofStatus', {
+              status: statusData.hasIdentityProof
+                ? t('auth.verification.uploaded')
+                : t('auth.verification.missing'),
+            })}
+            {'\n'}
+            {t('auth.verification.addressProofStatus', {
+              status: statusData.hasAddressProof
+                ? t('auth.verification.uploaded')
+                : t('auth.verification.missing'),
+            })}
           </Text>
         )}
 
         <LcwButton
-          title="Refresh Status"
+          title={t('auth.verification.refreshStatus')}
           onPress={loadStatus}
           loading={loading}
           variant="blue"
@@ -83,13 +105,13 @@ export function VerificationStatusScreen({ navigation }: { navigation: any }) {
           !statusData?.hasIdentityProof ||
           !statusData?.hasAddressProof) && (
           <LcwButton
-            title="Upload / Resubmit Profile & KYC Documents"
+            title={t('auth.verification.resubmitKyc')}
             onPress={() => navigation.navigate('ProfileDetails')}
             variant="outline"
           />
         )}
 
-        <LcwButton title="Sign Out" onPress={logout} variant="navy" />
+        <LcwButton title={t('common.signOut')} onPress={logout} variant="navy" />
       </LcwCard>
     </ScrollView>
   );

@@ -7,6 +7,8 @@ import {
   ServiceCategory,
 } from '@lcw/shared';
 import { submitPublicEnquiry } from '../lib/api';
+import { captureWebsiteAttribution } from '../lib/attribution';
+import { LCWInlineLoader } from './loaders/LcwLoaders';
 
 const HERO_SERVICE_OPTIONS: Array<{
   label: string;
@@ -70,6 +72,7 @@ export function HeroEnquiryCard() {
 
     setSubmitting(true);
     try {
+      const attr = captureWebsiteAttribution('HeroEnquiryCard');
       const res = await submitPublicEnquiry({
         customerName: fullName.trim(),
         mobile: mobile.trim(),
@@ -77,8 +80,8 @@ export function HeroEnquiryCard() {
         serviceCategory: option.category,
         location: location.trim(),
         projectDescription: `[${selectedService}] ${message.trim()}`,
-        sourcePage:
-          typeof window !== 'undefined' ? window.location.pathname : undefined,
+        sourcePage: attr.websitePage,
+        ...attr,
         websiteHoneypot,
       });
       setEnquiryCode(res.enquiryCode);
@@ -284,6 +287,11 @@ export function HeroEnquiryCard() {
           >
             {submitting ? 'Submitting Enquiry...' : 'Submit Enquiry →'}
           </button>
+          {submitting && (
+            <div className="flex justify-center pt-1">
+              <LCWInlineLoader size="xs" message="Sending enquiry to LCW team..." />
+            </div>
+          )}
         </form>
       )}
     </div>

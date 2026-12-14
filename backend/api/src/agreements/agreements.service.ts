@@ -783,7 +783,7 @@ export class AgreementsService implements OnModuleInit {
     }
 
     const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(query.limit) || 25));
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
     const skip = (page - 1) * limit;
 
     const now = new Date();

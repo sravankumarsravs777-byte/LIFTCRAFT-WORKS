@@ -1,0 +1,22 @@
+{
+  "name": "LIFTCRAFT WORKS",
+  "short_name": "LCW",
+  "description": "Engineered Lifts & Elevators, CCTV & Security Systems, and Electrical Services in Hyderabad & Telangana.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#071A32",
+  "icons": [
+    {
+      "src": "/brand/lcw-favicon.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    },
+    {
+      "src": "/brand/lcw-app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -7,18 +7,32 @@ import React, {
 } from 'react';
 import { BusinessDivision } from '@lcw/shared';
 import { CachedSessionRecord, offlineDb } from '../database/sqlite';
+import { translate } from '../i18n';
 import {
   clearAuthTokens,
   getAccessToken,
   mobileApiFetch,
   saveAuthTokens,
+  saveLoginPreference,
+  subscribeAuthSessionExpired,
 } from './api-client';
+import { parseLoginIdentifier } from './auth-flow';
 import { syncEngine } from '../sync/sync-engine';
+
+interface LoginOptions {
+  rememberMe?: boolean;
+}
 
 interface AuthContextValue {
   session: CachedSessionRecord | null;
   initializing: boolean;
-  login: (mobile: string, password: string) => Promise<void>;
+  sessionNotice: string | null;
+  clearSessionNotice: () => void;
+  login: (
+    identifier: string,
+    password: string,
+    options?: LoginOptions,
+  ) => Promise<void>;
   register: (dto: {
     firstName: string;
     lastName: string;
@@ -41,6 +55,7 @@ export function TechnicianAuthProvider({
 }) {
   const [session, setSession] = useState<CachedSessionRecord | null>(null);
   const [initializing, setInitializing] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
   const loadLocalSession = useCallback(async () => {
     try {
@@ -59,52 +74,116 @@ export function TechnicianAuthProvider({
 
   useEffect(() => {
     loadLocalSession();
-    const unsub = syncEngine.subscribe(() => {
+    const unsubSync = syncEngine.subscribe(() => {
       offlineDb.getSession().then((s) => {
         if (s) setSession(s);
       });
     });
+    const unsubExpired = subscribeAuthSessionExpired(() => {
+      offlineDb.clearAll().catch(() => {});
+      setSession(null);
+      setSessionNotice(translate('auth.sessionExpired'));
+    });
     return () => {
-      unsub();
+      unsubSync();
+      unsubExpired();
     };
   }, [loadLocalSession]);
 
-  const login = useCallback(async (mobile: string, password: string) => {
-    const res = await mobileApiFetch<{
-      accessToken: string;
-      refreshToken: string;
-      technician: {
-        id: string;
-        technicianCode: string;
-        firstName: string;
-        lastName: string;
-        mobile: string;
-        email?: string;
-        verificationStatus: string;
-        isActive: boolean;
-      };
-    }>('/auth/technician/login', {
-      method: 'POST',
-      body: JSON.stringify({ mobile, password, deviceId: 'android-app' }),
-    });
-
-    await saveAuthTokens(res.accessToken, res.refreshToken);
-    const nextSession: CachedSessionRecord = {
-      userId: res.technician.id,
-      technicianId: res.technician.id,
-      technicianCode: res.technician.technicianCode,
-      firstName: res.technician.firstName,
-      lastName: res.technician.lastName,
-      mobile: res.technician.mobile,
-      email: res.technician.email,
-      verificationStatus: res.technician.verificationStatus,
-      isActive: res.technician.isActive,
-    };
-    await offlineDb.saveSession(nextSession);
-    setSession(nextSession);
-    await syncEngine.init();
-    await syncEngine.syncNow().catch(() => {});
+  const clearSessionNotice = useCallback(() => {
+    setSessionNotice(null);
   }, []);
+
+  const login = useCallback(
+    async (identifier: string, password: string, options?: LoginOptions) => {
+      const parsed = parseLoginIdentifier(identifier);
+      if (!parsed.valid) {
+        throw new Error(parsed.message);
+      }
+      if (!password) {
+        throw new Error(translate('auth.enterPassword'));
+      }
+
+      const rememberMe = options?.rememberMe ?? true;
+      const res = await mobileApiFetch<{
+        accessToken: string;
+        refreshToken: string;
+        technician: {
+          id: string;
+          technicianCode: string;
+          firstName: string;
+          lastName: string;
+          mobile: string;
+          email?: string;
+          verificationStatus: string;
+          isActive: boolean;
+          preferredLanguage?: string;
+        };
+      }>('/auth/technician/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          mobile: parsed.normalized,
+          password,
+          deviceId: 'android-app',
+        }),
+      });
+
+      if (!res?.accessToken || !res?.refreshToken || !res?.technician?.id) {
+        throw new Error(translate('auth.unexpectedResponse'));
+      }
+
+      await saveAuthTokens(res.accessToken, res.refreshToken, rememberMe);
+      await saveLoginPreference(rememberMe, parsed.normalized);
+
+      // Verify JWT role & permissions via /auth/me without granting client privileges.
+      let profilePreferredLanguage = res.technician.preferredLanguage;
+      try {
+        const profile = await mobileApiFetch<{
+          userType?: string;
+          role?: string;
+          preferredLanguage?: string;
+        }>('/auth/me');
+        if (profile?.preferredLanguage) {
+          profilePreferredLanguage = profile.preferredLanguage;
+        }
+        if (profile?.userType && profile.userType !== 'TECHNICIAN') {
+          await clearAuthTokens();
+          throw new Error(translate('auth.technicianOnlyError'));
+        }
+      } catch (err) {
+        const statusCode = (err as { statusCode?: number })?.statusCode;
+        if (statusCode === 401 || statusCode === 403) {
+          await clearAuthTokens();
+          throw err;
+        }
+        if (
+          err instanceof Error &&
+          err.message === translate('auth.technicianOnlyError')
+        ) {
+          throw err;
+        }
+      }
+
+      const nextSession: CachedSessionRecord = {
+        userId: res.technician.id,
+        technicianId: res.technician.id,
+        technicianCode: res.technician.technicianCode,
+        firstName: res.technician.firstName,
+        lastName: res.technician.lastName,
+        mobile: res.technician.mobile,
+        email: res.technician.email,
+        verificationStatus: res.technician.verificationStatus,
+        isActive: res.technician.isActive,
+        preferredLanguage: profilePreferredLanguage,
+      };
+      await offlineDb.saveSession(nextSession);
+      setSessionNotice(null);
+      setSession(nextSession);
+      await syncEngine.init();
+      await syncEngine.syncNow().catch(() => {});
+    },
+    [],
+  );
 
   const register = useCallback(
     async (dto: {
@@ -188,6 +267,8 @@ export function TechnicianAuthProvider({
       value={{
         session,
         initializing,
+        sessionNotice,
+        clearSessionNotice,
         login,
         register,
         refreshSessionFromServer,

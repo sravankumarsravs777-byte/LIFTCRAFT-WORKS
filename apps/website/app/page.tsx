@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import React from 'react';
-import { BusinessDivision } from '@lcw/shared';
+import { BusinessDivision, LCW_BRAND } from '@lcw/shared';
+import { BrandWatermark } from '../components/BrandWatermark';
 import { FaqAccordion } from '../components/FaqAccordion';
 import { HeroEnquiryCard } from '../components/HeroEnquiryCard';
 import { ImageGallerySection } from '../components/ImageGallerySection';
@@ -690,9 +691,15 @@ export default async function HomePage() {
       {/* 7. About Section */}
       <section
         id="about"
-        className="border-y border-slate-200 bg-lcw-white py-16 lg:py-20"
+        className="relative overflow-hidden border-y border-slate-200 bg-lcw-white py-16 lg:py-20"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <BrandWatermark
+          variant="symbol"
+          opacity={LCW_BRAND.WATERMARK_OPACITY.WEBSITE}
+          position="bottom-right"
+          size="lg"
+        />
+        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
             <div className="lg:col-span-5">
               <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">

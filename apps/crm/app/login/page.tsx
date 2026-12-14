@@ -2,6 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import React, { useEffect } from 'react';
+import { LCW_BRAND } from '@lcw/shared';
+import { BrandWatermark } from '../../components/BrandWatermark';
 import { BrandHeader } from '../../components/auth/BrandHeader';
 import { FeatureHighlights } from '../../components/auth/FeatureHighlights';
 import { IndustryImageGallery } from '../../components/auth/IndustryImageGallery';
@@ -40,8 +42,14 @@ export default function LoginPage() {
           fill="currentColor"
         />
       </svg>
+      <BrandWatermark
+        variant="symbol"
+        opacity={LCW_BRAND.WATERMARK_OPACITY.LOGIN}
+        position="bottom-right"
+        size="lg"
+      />
 
-      <div className="relative mx-auto flex w-full max-w-7xl flex-col justify-center px-4 py-8 sm:px-8 lg:px-12 lg:py-10">
+      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col justify-center px-4 py-8 sm:px-8 lg:px-12 lg:py-10">
         {/* Compact mobile-only top brand + concise intro */}
         <div className="mb-6 flex flex-col items-center text-center lg:hidden">
           <BrandHeader compact />

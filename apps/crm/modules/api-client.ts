@@ -1,3 +1,10 @@
+import {
+  buildPaginationQueryString,
+  normalizePaginatedPayload,
+  type PaginatedResponseData,
+  type PaginationQueryParams,
+} from '@lcw/shared';
+
 const DEFAULT_API_BASE =
   process.env.NODE_ENV === 'production'
     ? 'https://lcwapi-production.up.railway.app/api/v1'
@@ -229,6 +236,17 @@ export async function apiFetch<T>(
     throw new ApiError(message, res.status);
   }
   return json.data as T;
+}
+
+export async function fetchPaginated<T>(
+  basePath: string,
+  params: PaginationQueryParams = {},
+): Promise<PaginatedResponseData<T>> {
+  const qs = buildPaginationQueryString(params);
+  const sep = basePath.includes('?') ? '&' : '?';
+  const url = qs ? `${basePath}${sep}${qs}` : basePath;
+  const raw = await apiFetch<unknown>(url);
+  return normalizePaginatedPayload<T>(raw, params.page || 1, params.limit || 10);
 }
 
 export async function downloadApiFile(

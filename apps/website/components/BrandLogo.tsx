@@ -5,26 +5,45 @@ import { LCW_BRAND } from '@lcw/shared';
 
 interface BrandLogoProps {
   variant?: 'light' | 'dark';
+  symbolOnly?: boolean;
+  compact?: boolean;
   className?: string;
 }
 
 /**
- * Renders the original supplied LIFTCRAFT WORKS logo from /brand/lcw-logo.png.
- * Never redraws the logo mark; provides a clean typographic fallback only until
- * the binary logo asset is placed in public/brand/lcw-logo.png.
+ * Renders the original supplied LIFTCRAFT WORKS logo from centralized brand assets.
+ * Never redraws, distorts, or recolours the official logo.
  */
-export function BrandLogo({ variant = 'light', className = '' }: BrandLogoProps) {
+export function BrandLogo({
+  variant = 'light',
+  symbolOnly = false,
+  compact = false,
+  className = '',
+}: BrandLogoProps) {
   const [imgError, setImgError] = useState(false);
 
   if (!imgError) {
+    const src = symbolOnly
+      ? LCW_BRAND.ASSETS.SYMBOL_LOGO
+      : LCW_BRAND.ASSETS.HORIZONTAL_LOGO;
+    const sizeClass = symbolOnly
+      ? compact
+        ? 'h-8 w-8 object-contain'
+        : 'h-9 w-9 object-contain'
+      : compact
+        ? 'h-8 w-auto object-contain'
+        : 'h-9 w-auto object-contain';
+
     return (
       <span
-        className={`inline-flex items-center rounded bg-lcw-white px-2.5 py-1.5 ${className}`}
+        className={`inline-flex items-center rounded bg-lcw-white ${
+          symbolOnly ? 'p-1' : 'px-2.5 py-1.5'
+        } ${className}`}
       >
         <img
-          src="/brand/lcw-logo.png"
+          src={src}
           alt={LCW_BRAND.COMPANY_NAME}
-          className="h-9 w-auto object-contain"
+          className={sizeClass}
           onError={() => setImgError(true)}
         />
       </span>
@@ -42,22 +61,24 @@ export function BrandLogo({ variant = 'light', className = '' }: BrandLogoProps)
       >
         {LCW_BRAND.SHORT_NAME}
       </span>
-      <span className="flex flex-col leading-none">
-        <span
-          className={`text-sm font-bold tracking-wider ${
-            variant === 'dark' ? 'text-lcw-white' : 'text-lcw-navy'
-          }`}
-        >
-          LIFTCRAFT
+      {!symbolOnly && (
+        <span className="flex flex-col leading-none">
+          <span
+            className={`text-sm font-bold tracking-wider ${
+              variant === 'dark' ? 'text-lcw-white' : 'text-lcw-navy'
+            }`}
+          >
+            LIFTCRAFT
+          </span>
+          <span
+            className={`text-[11px] font-medium tracking-[0.22em] ${
+              variant === 'dark' ? 'text-lcw-blue' : 'text-lcw-navy'
+            }`}
+          >
+            WORKS
+          </span>
         </span>
-        <span
-          className={`text-[11px] font-medium tracking-[0.22em] ${
-            variant === 'dark' ? 'text-lcw-blue' : 'text-lcw-navy'
-          }`}
-        >
-          WORKS
-        </span>
-      </span>
+      )}
     </span>
   );
 }

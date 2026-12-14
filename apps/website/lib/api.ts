@@ -18,6 +18,15 @@ export interface SubmitEnquiryPayload {
   projectDescription: string;
   attachmentKeys?: string[];
   sourcePage?: string;
+  websitePage?: string;
+  landingPage?: string;
+  enquiryForm?: string;
+  referrer?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
   websiteHoneypot?: string;
 }
 

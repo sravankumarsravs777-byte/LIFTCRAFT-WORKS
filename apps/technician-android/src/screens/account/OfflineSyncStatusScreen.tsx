@@ -1,23 +1,41 @@
+import { SyncStatus } from '@lcw/shared';
 import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   colors,
   LcwBadge,
+  LcwBottomNav,
   LcwButton,
   LcwCard,
+  LcwOnlineStatusBanner,
+  useLcwResponsiveLayout,
 } from '../../components/LcwUi';
-import { offlineDb, SyncOperationRow } from '../../database/sqlite';
+import {
+  offlineDb,
+  SyncMediaRow,
+  SyncOperationRow,
+} from '../../database/sqlite';
+import { LCWSyncLoader } from '../../components/LcwLoaders';
 import { useTechnicianAuth } from '../../services/auth-context';
 import { syncEngine } from '../../sync/sync-engine';
 
-export function OfflineSyncStatusScreen() {
+export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
+  const { t } = useTranslation();
+  const { contentWidth, gutter } = useLcwResponsiveLayout();
   const { session } = useTechnicianAuth();
   const [ops, setOps] = useState<SyncOperationRow[]>([]);
+  const [mediaQueue, setMediaQueue] = useState<SyncMediaRow[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [lastResult, setLastResult] = useState<string | null>(null);
 
   const loadQueue = useCallback(async () => {
-    const all = await offlineDb.getAllSyncOperations();
-    setOps([...all].reverse());
+    const [allOps, allMedia] = await Promise.all([
+      offlineDb.getAllSyncOperations(),
+      offlineDb.getAllSyncMedia(),
+    ]);
+    setOps([...allOps].reverse());
+    setMediaQueue(allMedia);
   }, []);
 
   useEffect(() => {
@@ -32,77 +50,219 @@ export function OfflineSyncStatusScreen() {
 
   async function handleSyncNow() {
     setSyncing(true);
-    await syncEngine.syncNow().catch(() => {});
+    setLastResult(null);
+    const res = await syncEngine.syncNow().catch(() => null);
     await loadQueue();
+    if (res?.skippedOffline) {
+      setLastResult(t('account.sync.offlineResult'));
+    } else if (res) {
+      setLastResult(
+        t('account.sync.completeResult', {
+          synced: res.synced,
+          failed: res.failed,
+        }),
+      );
+    }
     setSyncing(false);
   }
+
+  async function handleRetryOne(operationId: string) {
+    await offlineDb.retryOperation(operationId);
+    await handleSyncNow();
+  }
+
+  const pendingOpsCount = ops.filter((o) => o.sync_status !== SyncStatus.SYNCED).length;
+  const pendingMediaCount = mediaQueue.filter((m) => m.sync_status !== SyncStatus.SYNCED).length;
 
   return (
     <View style={styles.container}>
       <FlatList
         data={ops}
         keyExtractor={(item) => item.operation_id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[
+          styles.list,
+          {
+            width: '100%',
+            maxWidth: contentWidth,
+            alignSelf: 'center',
+            padding: gutter,
+          },
+        ]}
         ListHeaderComponent={
-          <LcwCard>
-            <Text style={styles.title}>Offline Synchronization Queue</Text>
-            <Text style={styles.sub}>
-              Last Synced:{' '}
-              {session?.lastSyncedAt
-                ? new Date(session.lastSyncedAt).toLocaleString()
-                : 'Not yet synced'}
-            </Text>
-            <Text style={styles.note}>
-              Android WorkManager schedules background sync when connected,
-              subject to Android battery optimization rules. Local unsynced data
-              is never deleted before server confirmation.
-            </Text>
-            <LcwButton
-              title="Sync Now"
-              onPress={handleSyncNow}
-              loading={syncing}
-              variant="blue"
-            />
-          </LcwCard>
+          <View>
+            <LcwOnlineStatusBanner pendingSyncCount={pendingOpsCount} />
+            <LcwCard>
+              <Text style={styles.title}>{t('account.sync.title')}</Text>
+              <Text style={styles.sub}>
+                {t('account.sync.lastSynced', {
+                  value: session?.lastSyncedAt
+                    ? new Date(session.lastSyncedAt).toLocaleString()
+                    : t('common.notYetSynced'),
+                })}
+              </Text>
+              <Text style={styles.queueStats}>
+                {t('account.sync.stats', {
+                  ops: pendingOpsCount,
+                  media: pendingMediaCount,
+                })}
+              </Text>
+              <Text style={styles.note}>{t('account.sync.note')}</Text>
+              {lastResult && <Text style={styles.resultNotice}>{lastResult}</Text>}
+              {syncing && (
+                <View style={styles.syncLoaderWrap}>
+                  <LCWSyncLoader
+                    backgroundMode="white"
+                    message={t('field.uploadHub.retrying')}
+                  />
+                </View>
+              )}
+              <LcwButton
+                title={t('account.sync.syncNowBtn')}
+                onPress={handleSyncNow}
+                loading={syncing}
+                variant="blue"
+              />
+            </LcwCard>
+          </View>
         }
         ListEmptyComponent={
           <LcwCard>
-            <Text style={styles.empty}>All caught up — no sync operations recorded.</Text>
+            <Text style={styles.empty}>{t('account.sync.empty')}</Text>
           </LcwCard>
         }
-        renderItem={({ item }) => (
-          <LcwCard>
-            <View style={styles.rowBetween}>
-              <Text style={styles.opType}>{item.entity_type.replace(/_/g, ' ')}</Text>
-              <LcwBadge text={item.sync_status} />
-            </View>
-            <Text style={styles.opId}>Op ID: {item.operation_id}</Text>
-            <Text style={styles.date}>
-              Created: {new Date(item.created_at).toLocaleString()}
-              {item.synced_at
-                ? ` • Synced: ${new Date(item.synced_at).toLocaleString()}`
-                : ''}
-            </Text>
-            {item.last_error && (
-              <Text style={styles.err}>Error: {item.last_error}</Text>
-            )}
-          </LcwCard>
-        )}
+        renderItem={({ item }) => {
+          const itemMedia = mediaQueue.filter(
+            (m) => m.operation_id === item.operation_id,
+          );
+          const canRetry = [
+            SyncStatus.FAILED,
+            SyncStatus.RETRY_REQUIRED,
+          ].includes(item.sync_status);
+
+          return (
+            <LcwCard>
+              <View style={styles.rowBetween}>
+                <Text style={styles.opType}>
+                  {item.entity_type.replace(/_/g, ' ')}
+                </Text>
+                <LcwBadge text={item.sync_status} />
+              </View>
+              <Text style={styles.opId}>
+                {t('account.sync.opId', { id: item.operation_id })}
+              </Text>
+              <Text style={styles.date}>
+                {t('account.sync.created', {
+                  date: new Date(item.created_at).toLocaleString(),
+                })}
+                {item.synced_at
+                  ? t('account.sync.syncedAt', {
+                      date: new Date(item.synced_at).toLocaleString(),
+                    })
+                  : ''}
+              </Text>
+              {itemMedia.length > 0 && (
+                <Text style={styles.mediaSummary}>
+                  {t('account.sync.mediaSummary', {
+                    total: itemMedia.length,
+                    uploaded: itemMedia.filter(
+                      (m) => m.sync_status === SyncStatus.SYNCED,
+                    ).length,
+                  })}
+                </Text>
+              )}
+              {item.last_error && (
+                <Text style={styles.err}>
+                  {t('account.sync.error', { error: item.last_error })}
+                </Text>
+              )}
+              {canRetry && (
+                <TouchableOpacity
+                  onPress={() => handleRetryOne(item.operation_id)}
+                  style={styles.retryBtn}
+                >
+                  <Text style={styles.retryText}>{t('account.sync.retryBtn')}</Text>
+                </TouchableOpacity>
+              )}
+            </LcwCard>
+          );
+        }}
       />
+
+      {navigation && (
+        <LcwBottomNav
+          activeTab="SYNC"
+          navigation={navigation}
+          pendingSyncCount={pendingOpsCount}
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.LIGHT_BACKGROUND },
-  list: { padding: 16 },
+  list: { flexGrow: 1 },
   title: { fontSize: 18, fontWeight: '800', color: colors.PRIMARY_NAVY },
-  sub: { fontSize: 12, fontWeight: '700', color: colors.SECONDARY_BLUE, marginTop: 4 },
-  note: { fontSize: 12, color: colors.TEXT_MUTED, marginVertical: 8, lineHeight: 17 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  opType: { fontSize: 14, fontWeight: '700', color: colors.PRIMARY_NAVY },
+  sub: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.SECONDARY_BLUE,
+    marginTop: 4,
+  },
+  queueStats: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.PRIMARY_NAVY,
+    marginTop: 6,
+  },
+  note: {
+    fontSize: 12,
+    color: colors.TEXT_MUTED,
+    marginVertical: 8,
+    lineHeight: 18,
+  },
+  resultNotice: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.SECONDARY_BLUE,
+    marginBottom: 4,
+  },
+  empty: { fontSize: 13, color: colors.TEXT_MUTED, textAlign: 'center' },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  opType: { fontSize: 14, fontWeight: '800', color: colors.PRIMARY_NAVY },
   opId: { fontSize: 11, color: colors.TEXT_MUTED, marginTop: 4 },
   date: { fontSize: 11, color: colors.TEXT_BODY, marginTop: 4 },
-  err: { fontSize: 12, color: colors.PRIMARY_NAVY, fontWeight: '600', marginTop: 6 },
-  empty: { fontSize: 13, color: colors.TEXT_MUTED, textAlign: 'center' },
+  mediaSummary: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.SECONDARY_BLUE,
+    marginTop: 4,
+  },
+  err: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.ACCENT_RED,
+    marginTop: 6,
+  },
+  retryBtn: {
+    marginTop: 8,
+    minHeight: 44,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.SECONDARY_BLUE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  syncLoaderWrap: {
+    marginBottom: 10,
+  },
+  retryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.SECONDARY_BLUE,
+  },
 });

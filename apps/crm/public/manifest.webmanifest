@@ -1,0 +1,22 @@
+{
+  "name": "LIFTCRAFT WORKS CRM",
+  "short_name": "LCW CRM",
+  "description": "LIFTCRAFT WORKS (LCW) Enterprise Operations, Sales, Agreements & Field Service CRM.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5F6F8",
+  "theme_color": "#071A32",
+  "icons": [
+    {
+      "src": "/brand/lcw-favicon.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    },
+    {
+      "src": "/brand/lcw-app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

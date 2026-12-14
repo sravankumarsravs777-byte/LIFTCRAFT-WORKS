@@ -1,4 +1,5 @@
 import React from 'react';
+import { LCW_BRAND } from '@lcw/shared';
 import { LCW_CONTACT } from '../lib/contact-config';
 
 export function JsonLd({ data }: { data: Record<string, unknown> }) {
@@ -16,7 +17,7 @@ export function getOrganizationSchema() {
     '@type': 'Organization',
     name: LCW_CONTACT.companyName,
     url: LCW_CONTACT.website,
-    logo: `${LCW_CONTACT.website}/brand/lcw-logo.png`,
+    logo: `${LCW_CONTACT.website}${LCW_BRAND.ASSETS.ORIGINAL_LOGO}`,
     email: LCW_CONTACT.email,
     telephone: LCW_CONTACT.phone,
     areaServed: {
@@ -32,7 +33,7 @@ export function getLocalBusinessSchema() {
     '@type': 'LocalBusiness',
     name: LCW_CONTACT.companyName,
     url: LCW_CONTACT.website,
-    image: `${LCW_CONTACT.website}/brand/lcw-logo.png`,
+    image: `${LCW_CONTACT.website}${LCW_BRAND.ASSETS.ORIGINAL_LOGO}`,
     telephone: LCW_CONTACT.phone,
     email: LCW_CONTACT.email,
     address: {

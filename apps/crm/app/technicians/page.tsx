@@ -1,12 +1,15 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { VerificationStatus } from '@lcw/shared';
+import { VerificationStatus, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch, getApiBaseUrl } from '../../modules/api-client';
 
 interface KycDocRef {
@@ -36,38 +39,46 @@ export default function TechniciansPage() {
   const { hasPermission } = useAuth();
   const [tab, setTab] = useState<'pending' | 'all'>('pending');
   const [pendingRows, setPendingRows] = useState<TechnicianRecord[]>([]);
-  const [allRows, setAllRows] = useState<TechnicianRecord[]>([]);
+  const [pendingTotal, setPendingTotal] = useState(0);
+  const canVerify = hasPermission('technicians.verify');
+  const allTechTable = useServerTable<
+    TechnicianRecord,
+    { verificationStatus: string }
+  >({
+    endpoint: '/technicians',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { verificationStatus: '' },
+  });
   const [selected, setSelected] = useState<TechnicianRecord | null>(null);
   const [remarks, setRemarks] = useState('');
   const [signedPreview, setSignedPreview] = useState<{
     url: string;
     label: string;
   } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const error = allTechTable.error;
+  const setError = allTechTable.setError;
 
-  const canVerify = hasPermission('technicians.verify');
+  const loadPending = useCallback(async () => {
+    if (!canVerify) return;
+    try {
+      const pendRes = await apiFetch<unknown>('/verification/pending?limit=100');
+      const normalized = normalizePaginatedPayload<TechnicianRecord>(pendRes);
+      setPendingRows(normalized.data);
+      setPendingTotal(normalized.totalRecords);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load pending technicians');
+    }
+  }, [canVerify, setError]);
 
   const loadData = useCallback(async () => {
-    try {
-      const allRes = await apiFetch<{ items: TechnicianRecord[] }>(
-        '/technicians?limit=100',
-      );
-      setAllRows(allRes.items);
-
-      if (canVerify) {
-        const pendRes = await apiFetch<TechnicianRecord[]>(
-          '/verification/pending',
-        );
-        setPendingRows(pendRes);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load technicians');
-    }
-  }, [canVerify]);
+    allTechTable.reload();
+    await loadPending();
+  }, [allTechTable, loadPending]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadPending();
+  }, [loadPending]);
 
   async function handleViewKycDocument(doc: KycDocRef) {
     setError(null);
@@ -180,15 +191,6 @@ export default function TechniciansPage() {
     },
   ];
 
-  const activeRows =
-    tab === 'pending' && canVerify
-      ? pendingRows
-      : allRows.map((t) => ({
-          ...t,
-          documents:
-            pendingRows.find((p) => p._id === t._id)?.documents || t.documents,
-        }));
-
   return (
     <CrmShell
       title="Technician Management & KYC Verification"
@@ -211,7 +213,7 @@ export default function TechniciansPage() {
                 : 'border border-slate-200 bg-lcw-white text-lcw-navy'
             }`}
           >
-            Pending Verification ({pendingRows.length})
+            Pending Verification ({pendingTotal})
           </button>
         )}
         <button
@@ -223,16 +225,50 @@ export default function TechniciansPage() {
               : 'border border-slate-200 bg-lcw-white text-lcw-navy'
           }`}
         >
-          All Technicians ({allRows.length})
+          All Technicians ({allTechTable.totalRecords})
         </button>
       </div>
 
-      <DataTable
-        columns={columns}
-        rows={activeRows}
-        rowKey={(r) => r._id}
-        emptyMessage="No technicians in this queue."
-      />
+      {tab === 'all' || !canVerify ? (
+        <DataTable
+          columns={columns}
+          rowKey={(r) => r._id}
+          emptyMessage="No technicians match your filters."
+          {...allTechTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={allTechTable.search}
+                onChange={allTechTable.setSearch}
+                placeholder="Search code, name, or mobile..."
+                className="sm:max-w-xs"
+              />
+              <TableFilters
+                onFilterChange={allTechTable.setFilter}
+                onResetFilters={allTechTable.resetAll}
+                fields={[
+                  {
+                    key: 'verificationStatus',
+                    label: 'KYC Status',
+                    value: allTechTable.filters.verificationStatus,
+                    options: Object.values(VerificationStatus).map((vs) => ({
+                      value: vs,
+                      label: vs.replace(/_/g, ' '),
+                    })),
+                  },
+                ]}
+              />
+            </div>
+          }
+        />
+      ) : (
+        <DataTable
+          columns={columns}
+          rows={pendingRows}
+          rowKey={(r) => r._id}
+          emptyMessage="No technicians in this queue."
+        />
+      )}
 
       <Modal
         open={Boolean(selected)}

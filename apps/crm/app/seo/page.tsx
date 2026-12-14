@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
@@ -41,8 +42,8 @@ export default function SeoManagerPage() {
 
   const loadSeo = useCallback(async () => {
     try {
-      const res = await apiFetch<SeoRow[]>('/cms/seo');
-      setRows(res || []);
+      const res = await apiFetch<unknown>('/cms/seo');
+      setRows(normalizePaginatedPayload<SeoRow>(res).data);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load SEO settings', 'error');
     }
@@ -132,6 +133,7 @@ export default function SeoManagerPage() {
 
   return (
     <CrmShell
+      superAdminOnly
       title="SEO Manager"
       subtitle="Configure per-route SEO titles, meta descriptions, canonical URLs, OG social tags, and sitemap inclusion"
       actions={

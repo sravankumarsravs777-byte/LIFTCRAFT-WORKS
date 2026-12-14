@@ -8,22 +8,16 @@ interface BrandHeaderProps {
 }
 
 export function BrandHeader({ compact = false }: BrandHeaderProps) {
-  const [logoSrc, setLogoSrc] = useState<'/images/lcw-logo.png' | '/brand/lcw-logo.png' | null>(
-    '/images/lcw-logo.png',
-  );
+  const [imgError, setImgError] = useState(false);
 
   return (
     <div className={`flex flex-col ${compact ? 'items-center text-center' : 'items-start'}`}>
       <div className="flex items-center gap-3">
-        {logoSrc ? (
+        {!imgError ? (
           <img
-            src={logoSrc}
+            src={LCW_BRAND.ASSETS.HORIZONTAL_LOGO}
             alt={LCW_BRAND.COMPANY_NAME}
-            onError={() =>
-              setLogoSrc((prev) =>
-                prev === '/images/lcw-logo.png' ? '/brand/lcw-logo.png' : null,
-              )
-            }
+            onError={() => setImgError(true)}
             className={compact ? 'h-10 w-auto object-contain' : 'h-12 w-auto object-contain'}
           />
         ) : (

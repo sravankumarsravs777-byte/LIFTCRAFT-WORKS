@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ScrollView,
   StyleSheet,
@@ -44,6 +45,7 @@ const ADDRESS_TYPES = [
 ];
 
 export function DocumentUploadScreen({ navigation }: { navigation: any }) {
+  const { t } = useTranslation();
   const [idType, setIdType] = useState<IdentityDocumentType>(
     IdentityDocumentType.AADHAAR,
   );
@@ -89,13 +91,11 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
   async function handleSubmit() {
     setError(null);
     if (!idFile) {
-      setError('Please capture or select your Identity Proof document.');
+      setError(t('auth.kycUpload.missingIdError'));
       return;
     }
     if (needsSeparateAddress && !addrFile) {
-      setError(
-        'Your selected Identity Proof does not contain a valid address. Please upload a separate Address Proof.',
-      );
+      setError(t('auth.kycUpload.missingAddressError'));
       return;
     }
 
@@ -113,7 +113,9 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
       }
       navigation.replace('VerificationStatus');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Document upload failed');
+      setError(
+        err instanceof Error ? err.message : t('auth.kycUpload.uploadFailed'),
+      );
     } finally {
       setUploading(false);
     }
@@ -122,23 +124,21 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
       <LcwCard>
-        <Text style={styles.heading}>Identity &amp; Address Proof Upload</Text>
-        <Text style={styles.sub}>
-          Step 3 of 3: Stored encrypted in private storage (no public URLs).
-        </Text>
+        <Text style={styles.heading}>{t('auth.kycUpload.heading')}</Text>
+        <Text style={styles.sub}>{t('auth.kycUpload.sub')}</Text>
 
         {error && <Text style={styles.error}>{error}</Text>}
 
-        <Text style={styles.label}>Select Identity Document Type *</Text>
+        <Text style={styles.label}>{t('auth.kycUpload.selectIdType')}</Text>
         <View style={styles.chips}>
-          {ID_TYPES.map((t) => {
-            const active = idType === t.key;
+          {ID_TYPES.map((item) => {
+            const active = idType === item.key;
             return (
               <TouchableOpacity
-                key={t.key}
+                key={item.key}
                 onPress={() => {
-                  setIdType(t.key);
-                  setIdContainsAddress(identityDocUsuallyHasAddress(t.key));
+                  setIdType(item.key);
+                  setIdContainsAddress(identityDocUsuallyHasAddress(item.key));
                 }}
                 style={[
                   styles.chip,
@@ -155,7 +155,9 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
                     active ? styles.chipLabelActive : styles.chipLabelInactive,
                   ]}
                 >
-                  {t.label}
+                  {t(`auth.kycUpload.idTypes.${item.key}`, {
+                    defaultValue: item.label,
+                  })}
                 </Text>
               </TouchableOpacity>
             );
@@ -163,10 +165,10 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
         </View>
 
         <LcwInput
-          label="Document Last 4 Digits / Reference (Optional)"
+          label={t('auth.kycUpload.idNumberLabel')}
           value={idNumber}
           onChangeText={setIdNumber}
-          placeholder="Stored masked & encrypted"
+          placeholder="XXXX-XXXX-1234"
         />
 
         {idType !== IdentityDocumentType.PAN && (
@@ -177,16 +179,16 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
               trackColor={{ false: '#CBD5E1', true: colors.SECONDARY_BLUE }}
             />
             <Text style={styles.switchText}>
-              This Identity Proof includes my current residential address
+              {t('auth.kycUpload.idContainsAddress')}
             </Text>
           </View>
         )}
 
         <Text style={styles.fileText}>
-          Identity File: {idFile ? idFile.fileName : 'Not selected'}
+          {idFile ? idFile.fileName : t('auth.verification.missing')}
         </Text>
         <LcwButton
-          title="Capture Identity Proof"
+          title={t('auth.kycUpload.captureId')}
           onPress={async () => {
             const f = await pickFromCamera();
             if (f) setIdFile(f);
@@ -194,7 +196,7 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
           variant="outline"
         />
         <LcwButton
-          title="Choose Identity Proof from Gallery"
+          title={t('auth.kycUpload.chooseIdGallery')}
           onPress={async () => {
             const f = await pickFromGallery();
             if (f) setIdFile(f);
@@ -204,14 +206,14 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
 
         {needsSeparateAddress && (
           <View style={styles.addrSection}>
-            <Text style={styles.label}>Separate Address Proof Required *</Text>
+            <Text style={styles.label}>{t('auth.kycUpload.addressSection')}</Text>
             <View style={styles.chips}>
-              {ADDRESS_TYPES.map((t) => {
-                const active = addrType === t.key;
+              {ADDRESS_TYPES.map((item) => {
+                const active = addrType === item.key;
                 return (
                   <TouchableOpacity
-                    key={t.key}
-                    onPress={() => setAddrType(t.key)}
+                    key={item.key}
+                    onPress={() => setAddrType(item.key)}
                     style={[
                       styles.chip,
                       {
@@ -229,17 +231,19 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
                           : styles.chipLabelInactive,
                       ]}
                     >
-                      {t.label}
+                      {t(`auth.kycUpload.addressTypes.${item.key}`, {
+                        defaultValue: item.label,
+                      })}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
             <Text style={styles.fileText}>
-              Address Proof File: {addrFile ? addrFile.fileName : 'Not selected'}
+              {addrFile ? addrFile.fileName : t('auth.verification.missing')}
             </Text>
             <LcwButton
-              title="Capture / Choose Address Proof"
+              title={t('auth.kycUpload.chooseAddressGallery')}
               onPress={async () => {
                 const f = await pickFromGallery();
                 if (f) setAddrFile(f);
@@ -250,7 +254,7 @@ export function DocumentUploadScreen({ navigation }: { navigation: any }) {
         )}
 
         <LcwButton
-          title="Submit KYC Documents for Admin Review"
+          title={t('auth.kycUpload.submitKyc')}
           onPress={handleSubmit}
           loading={uploading}
           variant="blue"

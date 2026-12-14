@@ -8,9 +8,11 @@ import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { MediaPickerModal } from '../../components/blog/MediaPickerModal';
 import { ConfirmationDialog } from '../../components/ui/ConfirmationDialog';
-import { FilterDropdown } from '../../components/ui/FilterDropdown';
+import { TableFilters } from '../../components/ui/TableFilters';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useToast } from '../../components/ui/ToastProvider';
 import { useAuth } from '../../hooks/useAuth';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 import {
   apiFetch,
   getApiBaseUrl,
@@ -42,9 +44,16 @@ export default function TestimonialsCmsPage() {
   const canApprove = hasPermission('testimonials.approve');
   const apiOrigin = getApiBaseUrl().replace(/\/api\/v1\/?$/, '');
 
-  const [rows, setRows] = useState<TestimonialRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [catFilter, setCatFilter] = useState('');
+  const testimonialsTable = useServerTable<
+    TestimonialRow,
+    { category: string; status: string }
+  >({
+    endpoint: '/cms/testimonials',
+    initialSortBy: 'updatedAt',
+    initialSortOrder: 'desc',
+    initialFilters: { category: '', status: '' },
+  });
+  const rows = testimonialsTable.rows;
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -70,21 +79,9 @@ export default function TestimonialsCmsPage() {
   const [deleteTarget, setDeleteTarget] = useState<TestimonialRow | null>(null);
 
   const loadRows = useCallback(async () => {
-    setLoading(true);
-    try {
-      const qs = catFilter ? `?category=${catFilter}` : '';
-      const res = await apiFetch<TestimonialRow[]>(`/cms/testimonials${qs}`);
-      setRows(Array.isArray(res) ? res : []);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to load testimonials', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [catFilter, showToast]);
-
-  useEffect(() => {
-    loadRows();
-  }, [loadRows]);
+    testimonialsTable.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function openCreateModal() {
     setEditingId(null);
@@ -353,6 +350,7 @@ export default function TestimonialsCmsPage() {
 
   return (
     <CrmShell
+      superAdminOnly
       title="Video Testimonials Manager"
       subtitle="Upload real customer testimonial videos (MP4/WebM) & photos directly — approved stories update the Website Front Page in real time"
       actions={
@@ -367,25 +365,45 @@ export default function TestimonialsCmsPage() {
         )
       }
     >
-      <div className="mb-5">
-        <FilterDropdown
-          label="Category"
-          value={catFilter}
-          onChange={setCatFilter}
-          options={Object.values(TestimonialCategory).map((c) => ({
-            label: c,
-            value: c,
-          }))}
-          allLabel="All Categories"
-        />
-      </div>
-
       <DataTable
         columns={columns}
-        rows={rows}
-        loading={loading}
         rowKey={(r) => r._id}
         emptyMessage="No customer testimonials added yet. Click '+ Add Customer Testimonial' to upload a video & publish live."
+        {...testimonialsTable.tableProps}
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <TableSearch
+              value={testimonialsTable.search}
+              onChange={testimonialsTable.setSearch}
+              placeholder="Search testimonial code, customer, or location..."
+              className="sm:max-w-xs"
+            />
+            <TableFilters
+              onFilterChange={testimonialsTable.setFilter}
+              onResetFilters={testimonialsTable.resetAll}
+              fields={[
+                {
+                  key: 'category',
+                  label: 'Category',
+                  value: testimonialsTable.filters.category,
+                  options: Object.values(TestimonialCategory).map((c) => ({
+                    label: c,
+                    value: c,
+                  })),
+                },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  value: testimonialsTable.filters.status,
+                  options: Object.values(WebsiteContentStatus).map((s) => ({
+                    label: s.replace(/_/g, ' '),
+                    value: s,
+                  })),
+                },
+              ]}
+            />
+          </div>
+        }
       />
 
       <Modal

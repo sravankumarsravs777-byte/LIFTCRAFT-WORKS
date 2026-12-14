@@ -11,6 +11,10 @@ import {
 } from '@lcw/shared';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import {
+  formatNestPaginated,
+  resolveNestPagination,
+} from '../common/pagination.helper';
 import { CounterService } from '../database/counter.service';
 import { Invoice, InvoiceDocument } from '../finance/schemas/invoice.schema';
 import { Payment, PaymentDocument } from '../finance/schemas/payment.schema';
@@ -88,33 +92,39 @@ export class CustomersService {
     return customer;
   }
 
-  async findAll(query: { page?: number; limit?: number; search?: string }) {
-    const page = Math.max(1, Number(query.page || 1));
-    const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
+  async findAll(query: {
+    page?: number | string;
+    limit?: number | string;
+    search?: string;
+    sortBy?: string;
+    sortOrder?: string;
+  }) {
+    const { page, limit, skip, search, sort } = resolveNestPagination(query, {
+      defaultLimit: 10,
+      defaultSortBy: 'createdAt',
+      allowedSortFields: ['createdAt', 'updatedAt', 'customerCode', 'name', 'companyName'],
+    });
     const filter: FilterQuery<CustomerDocument> = {};
-    if (query.search) {
+    if (search) {
       filter.$or = [
-        { customerCode: { $regex: query.search, $options: 'i' } },
-        { name: { $regex: query.search, $options: 'i' } },
-        { companyName: { $regex: query.search, $options: 'i' } },
-        { primaryMobile: { $regex: query.search, $options: 'i' } },
+        { customerCode: { $regex: search, $options: 'i' } },
+        { name: { $regex: search, $options: 'i' } },
+        { companyName: { $regex: search, $options: 'i' } },
+        { primaryMobile: { $regex: search, $options: 'i' } },
       ];
     }
 
     const [items, total] = await Promise.all([
       this.customerModel
         .find(filter)
-        .sort({ createdAt: -1 })
-        .skip((page - 1) * limit)
+        .sort(sort)
+        .skip(skip)
         .limit(limit)
         .lean(),
       this.customerModel.countDocuments(filter),
     ]);
 
-    return {
-      items,
-      meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
-    };
+    return formatNestPaginated(items, total, page, limit);
   }
 
   async findById(id: string) {

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { MaterialStockReportStatus } from '@lcw/shared';
 import {
   colors,
@@ -7,8 +8,14 @@ import {
   LcwButton,
   LcwCard,
   LcwInput,
+  LcwScreenContainer,
 } from '../../components/LcwUi';
-import { CachedMaterialRequestRow, offlineDb } from '../../database/sqlite';
+import {
+  CachedJobRow,
+  CachedMaterialRequestRow,
+  offlineDb,
+} from '../../database/sqlite';
+import { formatStatusLabel } from '../../i18n';
 import { pickFromGallery, PickedImageFile } from '../../services/media';
 import { generateOperationId, syncEngine } from '../../sync/sync-engine';
 
@@ -17,9 +24,12 @@ const STOCK_STATES = Object.values(MaterialStockReportStatus);
 export function MaterialRequestScreen({
   route,
 }: {
-  route: { params: { jobId: string; siteId: string } };
+  route: { params?: { jobId?: string; siteId?: string } };
 }) {
-  const { jobId } = route.params;
+  const { t } = useTranslation();
+  const initialJobId = route?.params?.jobId || '';
+  const [selectedJobId, setSelectedJobId] = useState(initialJobId);
+  const [jobs, setJobs] = useState<CachedJobRow[]>([]);
   const [stockState, setStockState] = useState<MaterialStockReportStatus>(
     MaterialStockReportStatus.REQUIRED,
   );
@@ -31,23 +41,31 @@ export function MaterialRequestScreen({
   const [requests, setRequests] = useState<CachedMaterialRequestRow[]>([]);
   const [saving, setSaving] = useState(false);
 
-  async function loadRequests() {
-    setRequests(await offlineDb.getCachedMaterialRequests());
-  }
+  const loadRequests = useCallback(async () => {
+    const [reqs, cachedJobs] = await Promise.all([
+      offlineDb.getCachedMaterialRequests(),
+      offlineDb.getCachedJobs(),
+    ]);
+    setRequests(reqs);
+    setJobs(cachedJobs);
+    if (cachedJobs.length > 0) {
+      setSelectedJobId((prev) => prev || cachedJobs[0].id);
+    }
+  }, []);
 
   useEffect(() => {
     loadRequests();
-  }, []);
+  }, [loadRequests]);
 
   async function handleSubmit() {
-    if (!materialName.trim() || !unit.trim() || Number(quantity) <= 0) return;
+    if (!selectedJobId || !materialName.trim() || !unit.trim() || Number(quantity) <= 0) return;
     setSaving(true);
     const opId = generateOperationId('mat');
     await offlineDb.enqueueOperation({
       operationId: opId,
       entityType: 'MATERIAL_REQUEST',
       payload: {
-        jobId,
+        jobId: selectedJobId,
         materialName: materialName.trim(),
         unit: unit.trim(),
         requestedQty: Number(quantity),
@@ -103,9 +121,39 @@ export function MaterialRequestScreen({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll}>
+    <LcwScreenContainer>
       <LcwCard>
-        <Text style={styles.title}>Material Request &amp; Stock Report</Text>
+        <Text style={styles.title}>{t('materials.title')}</Text>
+        {!initialJobId && jobs.length > 0 && (
+          <View style={styles.chips}>
+            {jobs.slice(0, 5).map((j) => (
+              <TouchableOpacity
+                key={j.id}
+                onPress={() => setSelectedJobId(j.id)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor:
+                      selectedJobId === j.id
+                        ? colors.PRIMARY_NAVY
+                        : colors.LIGHT_BACKGROUND,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chipLabel,
+                    selectedJobId === j.id
+                      ? styles.chipLabelActive
+                      : styles.chipLabelInactive,
+                  ]}
+                >
+                  {j.job_code}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
         <View style={styles.chips}>
           {STOCK_STATES.map((st) => (
             <TouchableOpacity
@@ -129,33 +177,37 @@ export function MaterialRequestScreen({
                     : styles.chipLabelInactive,
                 ]}
               >
-                {st.replace(/_/g, ' ')}
+                {formatStatusLabel(st, t)}
               </Text>
             </TouchableOpacity>
           ))}
         </View>
 
         <LcwInput
-          label="Material Name *"
+          label={t('materials.nameLabel')}
           value={materialName}
           onChangeText={setMaterialName}
-          placeholder="e.g., T89 Guide Rail / Cat6 Cable"
+          placeholder={t('materials.namePlaceholder')}
         />
         <LcwInput
-          label="Quantity *"
+          label={t('materials.qtyLabel')}
           keyboardType="numeric"
           value={quantity}
           onChangeText={setQuantity}
         />
-        <LcwInput label="Unit *" value={unit} onChangeText={setUnit} />
+        <LcwInput label={t('materials.unitLabel')} value={unit} onChangeText={setUnit} />
         <LcwInput
-          label="Description"
+          label={t('materials.descLabel')}
           value={description}
           onChangeText={setDescription}
-          placeholder="Optional specification..."
+          placeholder={t('materials.descPlaceholder')}
         />
         <LcwButton
-          title={photo ? `Photo: ${photo.fileName}` : 'Attach Optional Photo'}
+          title={
+            photo
+              ? t('materials.attachedPhoto', { name: photo.fileName })
+              : t('materials.attachPhoto')
+          }
           onPress={async () => {
             const p = await pickFromGallery();
             if (p) setPhoto(p);
@@ -163,7 +215,7 @@ export function MaterialRequestScreen({
           variant="outline"
         />
         <LcwButton
-          title="Submit Material Request"
+          title={t('materials.submitBtn')}
           onPress={handleSubmit}
           loading={saving}
           variant="blue"
@@ -180,12 +232,20 @@ export function MaterialRequestScreen({
             {r.material_name} ({r.unit})
           </Text>
           <Text style={styles.qtyText}>
-            Req: {r.requested_qty} | Disp: {r.dispatched_qty} | Rec: {r.received_qty} |
-            Used: {r.used_qty} | Rem: {r.remaining_qty}
+            {t('materials.qtySummary', {
+              req: r.requested_qty,
+              disp: r.dispatched_qty,
+              rec: r.received_qty,
+              used: r.used_qty,
+              rem: r.remaining_qty,
+            })}
           </Text>
           {r.workflow_status === 'DISPATCHED' && (
             <LcwButton
-              title={`Confirm Receipt (${r.dispatched_qty} ${r.unit})`}
+              title={t('materials.confirmReceiptBtn', {
+                qty: r.dispatched_qty,
+                unit: r.unit,
+              })}
               onPress={() => handleConfirmReceipt(r)}
               variant="navy"
             />
@@ -193,22 +253,21 @@ export function MaterialRequestScreen({
           {['RECEIVED', 'PARTIALLY_USED'].includes(r.workflow_status) &&
             r.remaining_qty > 0 && (
               <LcwButton
-                title={`Log 1 ${r.unit} Used`}
+                title={t('materials.logUsageBtn', { unit: r.unit })}
                 onPress={() => handleLogUsage(r)}
                 variant="outline"
               />
             )}
         </LcwCard>
       ))}
-    </ScrollView>
+    </LcwScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, backgroundColor: colors.LIGHT_BACKGROUND, padding: 16 },
   title: { fontSize: 19, fontWeight: '800', color: colors.PRIMARY_NAVY, marginBottom: 10 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
-  chip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  chip: { paddingHorizontal: 12, paddingVertical: 10, minHeight: 44, justifyContent: 'center', borderRadius: 8 },
   chipLabel: { fontSize: 11, fontWeight: '700' },
   chipLabelActive: { color: colors.WHITE },
   chipLabelInactive: { color: colors.PRIMARY_NAVY },
