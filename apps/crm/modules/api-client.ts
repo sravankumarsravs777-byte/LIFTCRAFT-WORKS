@@ -5,13 +5,15 @@ import {
   type PaginationQueryParams,
 } from '@lcw/shared';
 
-const DEFAULT_API_BASE =
-  process.env.NODE_ENV === 'production'
-    ? 'https://lcwapi-production.up.railway.app/api/v1'
-    : 'http://localhost:4000/api/v1';
-const API_BASE = (
-  process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || DEFAULT_API_BASE
-).replace(/\/+$/, '');
+const API_BASE = (() => {
+  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
+    return process.env.NEXT_PUBLIC_API_BASE_URL.trim().replace(/\/+$/, '');
+  }
+  if (process.env.NODE_ENV === 'production') {
+    return 'https://api.liftcraftworks.in/api/v1';
+  }
+  return 'http://localhost:4000/api/v1';
+})();
 
 const ACCESS_KEY = 'lcw_crm_access_token';
 const REFRESH_KEY = 'lcw_crm_refresh_token';
