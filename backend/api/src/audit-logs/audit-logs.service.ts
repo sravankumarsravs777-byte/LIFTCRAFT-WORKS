@@ -2,6 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, FilterQuery, Model, Types } from 'mongoose';
 import { AuditLog, AuditLogDocument } from './audit-log.schema';
+import {
+  buildSearchRegex,
+  formatNestPaginated,
+  resolveNestPagination,
+} from '../common/pagination.helper';
 
 export interface CreateAuditLogInput {
   actorUserId?: string;
@@ -60,40 +65,48 @@ export class AuditLogsService {
   }
 
   async findAll(query: {
-    page?: number;
-    limit?: number;
+    page?: number | string;
+    limit?: number | string;
+    search?: string;
+    sortBy?: string;
+    sortOrder?: string;
     action?: string;
     entityType?: string;
     actorUserId?: string;
   }) {
-    const page = Math.max(1, Number(query.page || 1));
-    const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
+    const pagination = resolveNestPagination(query as Record<string, unknown>, {
+      defaultLimit: 10,
+      defaultSortBy: 'createdAt',
+      defaultSortOrder: 'desc',
+      allowedSortFields: ['createdAt', 'action', 'entityType', 'actorRole'],
+    });
     const filter: FilterQuery<AuditLogDocument> = {};
     if (query.action) filter.action = query.action;
     if (query.entityType) filter.entityType = query.entityType;
     if (query.actorUserId && Types.ObjectId.isValid(query.actorUserId)) {
       filter.actorUserId = new Types.ObjectId(query.actorUserId);
     }
+    const rx = buildSearchRegex(pagination.search);
+    if (rx) {
+      filter.$or = [
+        { action: rx },
+        { entityType: rx },
+        { entityId: rx },
+        { actorRole: rx },
+      ];
+    }
 
     const [items, total] = await Promise.all([
       this.auditModel
         .find(filter)
-        .sort({ createdAt: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
+        .sort(pagination.sort)
+        .skip(pagination.skip)
+        .limit(pagination.limit)
         .populate('actorUserId', 'fullName mobile email')
         .lean(),
       this.auditModel.countDocuments(filter),
     ]);
 
-    return {
-      items,
-      meta: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit) || 1,
-      },
-    };
+    return formatNestPaginated(items, total, pagination.page, pagination.limit);
   }
 }

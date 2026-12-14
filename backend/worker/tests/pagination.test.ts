@@ -86,20 +86,68 @@ describe('@lcw/worker server-side pagination', () => {
     expect(emptyJson.data.hasPreviousPage).toBe(false);
     expect(emptyJson.data.data).toEqual([]);
 
-    // 2) Single-page dataset
-    const singleMock = makePaginatedMockEnv([{ _id: '1', name: 'A1' }, { _id: '2', name: 'A2' }]);
-    const singleRes = await app.fetch(
+    // 2) Single-record & exact 10-record single-page boundaries
+    const oneRecordRes = await app.fetch(
       new Request('https://api.liftcraftworks.in/api/v1/customers?page=1&limit=10', {
         headers: { Authorization: `Bearer ${token}` },
       }),
-      singleMock.env,
+      makePaginatedMockEnv([{ _id: '1', name: 'Only Client' }]).env,
     );
-    expect(singleRes.status).toBe(200);
-    const singleJson = (await singleRes.json()) as { data: Record<string, unknown> };
-    expect(singleJson.data.totalRecords).toBe(2);
-    expect(singleJson.data.totalPages).toBe(1);
-    expect(singleJson.data.hasNextPage).toBe(false);
-    expect(singleJson.data.hasPreviousPage).toBe(false);
+    expect(oneRecordRes.status).toBe(200);
+    const oneRecordJson = (await oneRecordRes.json()) as { data: Record<string, unknown> };
+    expect(oneRecordJson.data.totalRecords).toBe(1);
+    expect(oneRecordJson.data.totalPages).toBe(1);
+    expect(oneRecordJson.data.hasNextPage).toBe(false);
+    expect(oneRecordJson.data.hasPreviousPage).toBe(false);
+
+    const tenRecords = Array.from({ length: 10 }, (_, idx) => ({
+      _id: String(idx + 1),
+      name: `Tenant ${idx + 1}`,
+    }));
+    const tenRes = await app.fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/customers?page=1&limit=10', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      makePaginatedMockEnv(tenRecords).env,
+    );
+    expect(tenRes.status).toBe(200);
+    const tenJson = (await tenRes.json()) as { data: Record<string, unknown> };
+    expect(tenJson.data.totalRecords).toBe(10);
+    expect(tenJson.data.totalPages).toBe(1);
+    expect(tenJson.data.hasNextPage).toBe(false);
+    expect(tenJson.data.hasPreviousPage).toBe(false);
+    expect(tenJson.data.data).toHaveLength(10);
+
+    // 2b) 100+ records with page size 100 and out-of-range page metadata
+    const overHundred = Array.from({ length: 115 }, (_, idx) => ({
+      _id: String(idx + 1),
+      name: `Enterprise ${idx + 1}`,
+    }));
+    const overHundredRes = await app.fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/customers?page=2&limit=100', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      makePaginatedMockEnv(overHundred).env,
+    );
+    expect(overHundredRes.status).toBe(200);
+    const overHundredJson = (await overHundredRes.json()) as { data: Record<string, unknown> };
+    expect(overHundredJson.data.totalRecords).toBe(115);
+    expect(overHundredJson.data.totalPages).toBe(2);
+    expect(overHundredJson.data.hasNextPage).toBe(false);
+    expect(overHundredJson.data.hasPreviousPage).toBe(true);
+    expect(overHundredJson.data.data).toHaveLength(15);
+
+    const outOfRangeRes = await app.fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/customers?page=9&limit=10', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      makePaginatedMockEnv(tenRecords).env,
+    );
+    expect(outOfRangeRes.status).toBe(200);
+    const outOfRangeJson = (await outOfRangeRes.json()) as { data: Record<string, unknown> };
+    expect(outOfRangeJson.data.page).toBe(9);
+    expect(outOfRangeJson.data.totalPages).toBe(1);
+    expect(outOfRangeJson.data.data).toEqual([]);
 
     // 3) Large dataset (35 records, page 2, limit 10, sortBy + search + filters)
     const many = Array.from({ length: 35 }, (_, idx) => ({ _id: String(idx + 1), name: `Client ${idx + 1}` }));
@@ -179,5 +227,63 @@ describe('@lcw/worker server-side pagination', () => {
       mock.env,
     );
     expect(forbiddenRes.status).toBe(403);
+  });
+
+  it('paginates, searches, sorts, and enforces RBAC on /cms/seo', async () => {
+    const app = createApp();
+    const token = await signJwtHs256(
+      { sub: '675700000000000000000001', role: 'MANAGER', userType: 'CRM_STAFF' },
+      'x'.repeat(64),
+      300,
+    );
+    const seoRecords = Array.from({ length: 14 }, (_, idx) => ({
+      _id: String(idx + 1),
+      routePath: `/services/lift-${idx + 1}`,
+      seoTitle: `Lift Service ${idx + 1}`,
+      metaDescription: 'Custom SEO description',
+      noIndex: false,
+      includeInSitemap: true,
+    }));
+    const seoMock = makePaginatedMockEnv(seoRecords, ['seo.read']);
+
+    const res = await app.fetch(
+      new Request(
+        'https://api.liftcraftworks.in/api/v1/cms/seo?page=2&limit=10&sortBy=seoTitle&sortOrder=desc&search=lift-1',
+        { headers: { Authorization: `Bearer ${token}` } },
+      ),
+      seoMock.env,
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      data: {
+        data: unknown[];
+        page: number;
+        limit: number;
+        totalRecords: number;
+        totalPages: number;
+        hasNextPage: boolean;
+        hasPreviousPage: boolean;
+      };
+    };
+    expect(json.data.page).toBe(2);
+    expect(json.data.limit).toBe(10);
+    expect(json.data.totalRecords).toBe(14);
+    expect(json.data.totalPages).toBe(2);
+    expect(json.data.hasNextPage).toBe(false);
+    expect(json.data.hasPreviousPage).toBe(true);
+    expect(json.data.data).toHaveLength(4);
+
+    const lastCall = seoMock.findSpy.mock.calls[0];
+    const filterSent = EJSON.parse(String(lastCall[1])) as Record<string, unknown>;
+    expect(JSON.stringify(filterSent.$or)).toContain('lift-1');
+    expect(lastCall[2]).toMatchObject({ skip: 10, limit: 10, sort: { seoTitle: -1, _id: -1 } });
+
+    const forbiddenSeo = await app.fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/cms/seo', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      makePaginatedMockEnv([], ['customers.read']).env,
+    );
+    expect(forbiddenSeo.status).toBe(403);
   });
 });

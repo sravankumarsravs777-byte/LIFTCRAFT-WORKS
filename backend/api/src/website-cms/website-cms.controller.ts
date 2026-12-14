@@ -793,8 +793,20 @@ export class WebsiteCmsController {
   @ApiBearerAuth()
   @RequirePermissions('seo.read')
   @Get('cms/seo')
-  listSeoSettings() {
-    return this.cmsService.listSeoSettings();
+  listSeoSettings(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
+  ) {
+    return this.cmsService.listSeoSettings({
+      page,
+      limit,
+      search,
+      sortBy,
+      sortOrder,
+    });
   }
 
   @ApiBearerAuth()

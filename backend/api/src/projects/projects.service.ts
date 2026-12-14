@@ -14,6 +14,11 @@ import {
 } from '@lcw/shared';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import {
+  buildSearchRegex,
+  formatNestPaginated,
+  resolveNestPagination,
+} from '../common/pagination.helper';
 import { LcwPdfService } from '../common/pdf/lcw-pdf.service';
 import { Customer, CustomerDocument } from '../customers/customer.schema';
 import { CounterService } from '../database/counter.service';
@@ -110,25 +115,36 @@ export class ProjectsService {
     return project;
   }
 
-  async findAll(query: {
-    page?: number;
-    limit?: number;
-    customerId?: string;
-    status?: ProjectStatus;
-    search?: string;
-  }) {
-    const page = Math.max(1, Number(query.page || 1));
-    const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
+  async findAll(query: Record<string, unknown>) {
+    const { page, limit, skip, search, sort } = resolveNestPagination(query, {
+      defaultLimit: 10,
+      defaultSortBy: 'createdAt',
+      defaultSortOrder: 'desc',
+      allowedSortFields: [
+        'createdAt',
+        'updatedAt',
+        'projectCode',
+        'title',
+        'status',
+        'division',
+        'budget',
+      ],
+    });
     const filter: FilterQuery<ProjectDocument> = {};
-    if (query.customerId && Types.ObjectId.isValid(query.customerId)) {
-      filter.customerId = new Types.ObjectId(query.customerId);
+    const customerId =
+      typeof query.customerId === 'string' ? query.customerId : undefined;
+    if (customerId && Types.ObjectId.isValid(customerId)) {
+      filter.customerId = new Types.ObjectId(customerId);
     }
-    if (query.status) filter.status = query.status;
-    if (query.search) {
-      filter.$or = [
-        { projectCode: { $regex: query.search, $options: 'i' } },
-        { title: { $regex: query.search, $options: 'i' } },
-      ];
+    const status = typeof query.status === 'string' ? query.status.trim() : '';
+    if (status) filter.status = status;
+    const division =
+      typeof query.division === 'string' ? query.division.trim() : '';
+    if (division) filter.division = division;
+
+    const searchRegex = buildSearchRegex(search);
+    if (searchRegex) {
+      filter.$or = [{ projectCode: searchRegex }, { title: searchRegex }];
     }
 
     const [items, total] = await Promise.all([
@@ -136,17 +152,14 @@ export class ProjectsService {
         .find(filter)
         .populate('customerId', 'customerCode name primaryMobile')
         .populate('projectManagerId', 'fullName department')
-        .sort({ createdAt: -1 })
-        .skip((page - 1) * limit)
+        .sort(sort)
+        .skip(skip)
         .limit(limit)
         .lean(),
       this.projectModel.countDocuments(filter),
     ]);
 
-    return {
-      items,
-      meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
-    };
+    return formatNestPaginated(items, total, page, limit);
   }
 
   async findById(id: string) {

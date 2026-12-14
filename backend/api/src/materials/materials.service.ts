@@ -15,6 +15,11 @@ import {
 } from '@lcw/shared';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import {
+  buildSearchRegex,
+  formatNestPaginated,
+  resolveNestPagination,
+} from '../common/pagination.helper';
 import { CounterService } from '../database/counter.service';
 import { TransactionService } from '../database/transaction.service';
 import {
@@ -93,16 +98,49 @@ export class MaterialsService {
     return material;
   }
 
-  async listMaterials(search?: string) {
+  async listMaterials(rawQuery?: string | Record<string, unknown>) {
+    const queryObj =
+      typeof rawQuery === 'string'
+        ? { search: rawQuery }
+        : rawQuery || {};
+    const { page, limit, skip, search, sort } = resolveNestPagination(queryObj, {
+      defaultLimit: 10,
+      defaultSortBy: 'name',
+      defaultSortOrder: 'asc',
+      allowedSortFields: [
+        'name',
+        'sku',
+        'category',
+        'currentStock',
+        'reorderLevel',
+        'createdAt',
+      ],
+    });
+
     const filter: FilterQuery<MaterialDocument> = {};
-    if (search) {
+    const category =
+      typeof queryObj.category === 'string' ? queryObj.category.trim() : '';
+    if (category) filter.category = category;
+
+    const searchRegex = buildSearchRegex(search);
+    if (searchRegex) {
       filter.$or = [
-        { sku: { $regex: search, $options: 'i' } },
-        { name: { $regex: search, $options: 'i' } },
-        { category: { $regex: search, $options: 'i' } },
+        { sku: searchRegex },
+        { name: searchRegex },
+        { category: searchRegex },
       ];
     }
-    return this.materialModel.find(filter).sort({ name: 1 }).lean();
+
+    const [items, total] = await Promise.all([
+      this.materialModel
+        .find(filter)
+        .sort(sort)
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      this.materialModel.countDocuments(filter),
+    ]);
+    return formatNestPaginated(items, total, page, limit);
   }
 
   async listLowStock() {
@@ -250,21 +288,37 @@ export class MaterialsService {
   }
 
   async listRequests(query: {
-    page?: number;
-    limit?: number;
+    page?: unknown;
+    limit?: unknown;
+    search?: unknown;
+    sortBy?: unknown;
+    sortOrder?: unknown;
     siteId?: string;
     workflowStatus?: MaterialRequestStatus;
+    status?: MaterialRequestStatus;
     technicianId?: string;
   }) {
-    const page = Math.max(1, Number(query.page || 1));
-    const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
+    const { page, limit, skip, search, sort } = resolveNestPagination(
+      query as Record<string, unknown>,
+      {
+        defaultLimit: 10,
+        defaultSortBy: 'createdAt',
+        defaultSortOrder: 'desc',
+        allowedSortFields: ['createdAt', 'requestCode', 'workflowStatus', 'requestedQty'],
+      },
+    );
     const filter: FilterQuery<MaterialRequestDocument> = {};
     if (query.siteId && Types.ObjectId.isValid(query.siteId)) {
       filter.siteId = new Types.ObjectId(query.siteId);
     }
-    if (query.workflowStatus) filter.workflowStatus = query.workflowStatus;
+    const statusFilter = query.workflowStatus || query.status;
+    if (statusFilter) filter.workflowStatus = statusFilter;
     if (query.technicianId && Types.ObjectId.isValid(query.technicianId)) {
       filter.requestedByTechnicianId = new Types.ObjectId(query.technicianId);
+    }
+    const searchRegex = buildSearchRegex(search);
+    if (searchRegex) {
+      filter.$or = [{ requestCode: searchRegex }, { materialName: searchRegex }];
     }
 
     const [items, total] = await Promise.all([
@@ -273,17 +327,14 @@ export class MaterialsService {
         .populate('siteId', 'siteCode siteName')
         .populate('jobId', 'jobCode title')
         .populate('requestedByTechnicianId', 'technicianCode firstName lastName')
-        .sort({ createdAt: -1 })
-        .skip((page - 1) * limit)
+        .sort(sort)
+        .skip(skip)
         .limit(limit)
         .lean(),
       this.requestModel.countDocuments(filter),
     ]);
 
-    return {
-      items,
-      meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
-    };
+    return formatNestPaginated(items, total, page, limit);
   }
 
   async approveRequest(
@@ -546,27 +597,43 @@ export class MaterialsService {
     });
   }
 
-  async listInventoryTransactions(query: {
-    projectId?: string;
-    siteId?: string;
-    materialId?: string;
-  }) {
+  async listInventoryTransactions(query: Record<string, unknown>) {
+    const { page, limit, skip, search, sort } = resolveNestPagination(query, {
+      defaultLimit: 10,
+      defaultSortBy: 'createdAt',
+      defaultSortOrder: 'desc',
+      allowedSortFields: ['createdAt', 'transactionType', 'quantityDelta', 'balanceAfter'],
+    });
     const filter: FilterQuery<InventoryTransactionDocument> = {};
-    if (query.projectId && Types.ObjectId.isValid(query.projectId)) {
-      filter.projectId = new Types.ObjectId(query.projectId);
+    const projectId = typeof query.projectId === 'string' ? query.projectId : undefined;
+    const siteId = typeof query.siteId === 'string' ? query.siteId : undefined;
+    const materialId = typeof query.materialId === 'string' ? query.materialId : undefined;
+
+    if (projectId && Types.ObjectId.isValid(projectId)) {
+      filter.projectId = new Types.ObjectId(projectId);
     }
-    if (query.siteId && Types.ObjectId.isValid(query.siteId)) {
-      filter.siteId = new Types.ObjectId(query.siteId);
+    if (siteId && Types.ObjectId.isValid(siteId)) {
+      filter.siteId = new Types.ObjectId(siteId);
     }
-    if (query.materialId && Types.ObjectId.isValid(query.materialId)) {
-      filter.materialId = new Types.ObjectId(query.materialId);
+    if (materialId && Types.ObjectId.isValid(materialId)) {
+      filter.materialId = new Types.ObjectId(materialId);
     }
-    return this.txModel
-      .find(filter)
-      .populate('materialId', 'sku name unit')
-      .populate('materialRequestId', 'requestCode')
-      .sort({ createdAt: -1 })
-      .limit(100)
-      .lean();
+    const searchRegex = buildSearchRegex(search);
+    if (searchRegex) {
+      filter.$or = [{ transactionType: searchRegex }, { remarks: searchRegex }];
+    }
+
+    const [items, total] = await Promise.all([
+      this.txModel
+        .find(filter)
+        .populate('materialId', 'sku name unit')
+        .populate('materialRequestId', 'requestCode')
+        .sort(sort)
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      this.txModel.countDocuments(filter),
+    ]);
+    return formatNestPaginated(items, total, page, limit);
   }
 }

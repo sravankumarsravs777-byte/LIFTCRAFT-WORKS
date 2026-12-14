@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import {
+  buildSearchRegex,
+  escapeRegex,
   formatNestPaginated,
   resolveNestPagination,
 } from './pagination.helper';
@@ -30,5 +32,24 @@ describe('NestJS global pagination helper', () => {
         { allowedSortFields: ['createdAt', 'name'] },
       ),
     ).toThrow(BadRequestException);
+  });
+
+  it('allows limit=100, defaults sortBy to first allowedSortField, and escapes search regex', () => {
+    const maxLimit = resolveNestPagination(
+      { page: '2', limit: '100', search: 'A+B (lift).*', sortOrder: 'asc' },
+      { defaultSortBy: 'createdAt', allowedSortFields: ['updatedAt', 'title'] },
+    );
+    expect(maxLimit.page).toBe(2);
+    expect(maxLimit.limit).toBe(100);
+    expect(maxLimit.skip).toBe(100);
+    expect(maxLimit.sortBy).toBe('updatedAt');
+    expect(maxLimit.sort).toEqual({ updatedAt: 1, _id: 1 });
+
+    expect(escapeRegex('Hyd+1 (Test).*')).toBe('Hyd\\+1 \\(Test\\)\\.\\*');
+    expect(buildSearchRegex('   ')).toBeUndefined();
+    expect(buildSearchRegex('  Lift [A]  ')).toEqual({
+      $regex: 'Lift \\[A\\]',
+      $options: 'i',
+    });
   });
 });

@@ -141,6 +141,10 @@ export function normalizePaginatedPayload<T>(
   }
   if (payload && typeof payload === 'object') {
     const record = payload as Record<string, unknown>;
+    const meta =
+      record.meta && typeof record.meta === 'object'
+        ? (record.meta as Record<string, unknown>)
+        : undefined;
     const rows = Array.isArray(record.data)
       ? (record.data as T[])
       : Array.isArray(record.items)
@@ -151,12 +155,26 @@ export function normalizePaginatedPayload<T>(
         ? record.totalRecords
         : typeof record.total === 'number'
           ? record.total
-          : rows.length;
-    const page = typeof record.page === 'number' && record.page >= 1 ? record.page : fallbackPage;
+          : typeof meta?.totalRecords === 'number'
+            ? meta.totalRecords
+            : typeof meta?.total === 'number'
+              ? meta.total
+              : rows.length;
+    const rawPage =
+      typeof record.page === 'number'
+        ? record.page
+        : typeof meta?.page === 'number'
+          ? meta.page
+          : fallbackPage;
+    const page = rawPage >= 1 ? rawPage : fallbackPage;
+    const rawLimit =
+      typeof record.limit === 'number'
+        ? record.limit
+        : typeof meta?.limit === 'number'
+          ? meta.limit
+          : fallbackLimit;
     const limit =
-      typeof record.limit === 'number' && record.limit >= 1
-        ? Math.min(MAX_PAGE_SIZE, record.limit)
-        : fallbackLimit;
+      rawLimit >= 1 ? Math.min(MAX_PAGE_SIZE, rawLimit) : fallbackLimit;
     return buildPaginatedResponse(rows, totalRecords, page, limit);
   }
   return buildPaginatedResponse([], 0, fallbackPage, fallbackLimit);

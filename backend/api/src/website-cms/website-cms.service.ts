@@ -17,6 +17,11 @@ import {
 } from '@lcw/shared';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import {
+  buildSearchRegex,
+  formatNestPaginated,
+  resolveNestPagination,
+} from '../common/pagination.helper';
 import { AuthenticatedUser } from '../common/decorators/auth.decorators';
 import { CounterService } from '../database/counter.service';
 import {
@@ -1780,8 +1785,40 @@ export class WebsiteCmsService implements OnModuleInit {
 
   // ==================== SEO MANAGER ====================
 
-  async listSeoSettings() {
-    return this.seoModel.find().sort({ routePath: 1 }).lean();
+  async listSeoSettings(
+    query: {
+      page?: number | string;
+      limit?: number | string;
+      search?: string;
+      sortBy?: string;
+      sortOrder?: string;
+    } = {},
+  ) {
+    const pagination = resolveNestPagination(query as Record<string, unknown>, {
+      defaultLimit: 10,
+      defaultSortBy: 'routePath',
+      defaultSortOrder: 'asc',
+      allowedSortFields: ['routePath', 'seoTitle', 'updatedAt'],
+    });
+    const filter: Record<string, unknown> = {};
+    const rx = buildSearchRegex(pagination.search);
+    if (rx) {
+      filter.$or = [
+        { routePath: rx },
+        { seoTitle: rx },
+        { metaDescription: rx },
+      ];
+    }
+    const [items, total] = await Promise.all([
+      this.seoModel
+        .find(filter)
+        .sort(pagination.sort)
+        .skip(pagination.skip)
+        .limit(pagination.limit)
+        .lean(),
+      this.seoModel.countDocuments(filter),
+    ]);
+    return formatNestPaginated(items, total, pagination.page, pagination.limit);
   }
 
   async upsertSeoSetting(

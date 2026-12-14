@@ -7,6 +7,7 @@ import {
   AgreementStatus,
   AgreementType,
   GstSupplyType,
+  normalizePaginatedPayload,
   UserRole,
 } from '@lcw/shared';
 import { CrmShell } from '../../../components/CrmShell';
@@ -319,23 +320,17 @@ function AgreementEditorInner() {
       try {
         const [tplList, custRes, projRes, quotRes] = await Promise.all([
           apiFetch<AgreementTemplateRecord[]>('/agreements/templates'),
-          apiFetch<CustomerOption[] | { items: CustomerOption[] }>('/customers?limit=200').catch(() => []),
-          apiFetch<ProjectOption[] | { items: ProjectOption[] }>('/projects?limit=200').catch(() => []),
-          apiFetch<QuotationOption[] | { items: QuotationOption[] }>('/quotations?limit=200').catch(() => []),
+          apiFetch<unknown>('/customers?page=1&limit=100'),
+          apiFetch<unknown>('/projects?page=1&limit=100'),
+          apiFetch<unknown>('/quotations?page=1&limit=100'),
         ]);
 
         if (!active) return;
-        const safeTemplates = Array.isArray(tplList) ? tplList : [];
+        const safeTemplates = normalizePaginatedPayload<AgreementTemplateRecord>(tplList).data;
         setTemplates(safeTemplates);
-        setCustomers(
-          Array.isArray(custRes) ? custRes : Array.isArray(custRes?.items) ? custRes.items : [],
-        );
-        setProjects(
-          Array.isArray(projRes) ? projRes : Array.isArray(projRes?.items) ? projRes.items : [],
-        );
-        setQuotations(
-          Array.isArray(quotRes) ? quotRes : Array.isArray(quotRes?.items) ? quotRes.items : [],
-        );
+        setCustomers(normalizePaginatedPayload<CustomerOption>(custRes, 1, 100).data);
+        setProjects(normalizePaginatedPayload<ProjectOption>(projRes, 1, 100).data);
+        setQuotations(normalizePaginatedPayload<QuotationOption>(quotRes, 1, 100).data);
 
         if (editId) {
           const doc = await apiFetch<AgreementRecord>(`/agreements/${editId}`);

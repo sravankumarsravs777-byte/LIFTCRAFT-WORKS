@@ -887,6 +887,8 @@ export class AgreementsController {
     @Query('includeArchived') includeArchived?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
   ) {
     return this.agreementsService.listAgreements({
       customerId,
@@ -899,6 +901,8 @@ export class AgreementsController {
       includeArchived,
       page,
       limit,
+      sortBy,
+      sortOrder,
     });
   }
 
@@ -1084,12 +1088,20 @@ export class AgreementsController {
     @Query('projectId') projectId?: string,
     @Query('category') category?: DocumentCategory,
     @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
   ) {
     return this.agreementsService.listDocuments({
       customerId,
       projectId,
       category,
       search,
+      page,
+      limit,
+      sortBy,
+      sortOrder,
     });
   }
 

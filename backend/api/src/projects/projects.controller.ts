@@ -149,20 +149,8 @@ export class ProjectsController {
 
   @Get()
   @RequirePermissions('projects.read')
-  findAll(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Query('customerId') customerId?: string,
-    @Query('status') status?: ProjectStatus,
-    @Query('search') search?: string,
-  ) {
-    return this.projectsService.findAll({
-      page: page ? Number(page) : 1,
-      limit: limit ? Number(limit) : 20,
-      customerId,
-      status,
-      search,
-    });
+  findAll(@Query() query: Record<string, unknown>) {
+    return this.projectsService.findAll(query);
   }
 
   @Get(':id')

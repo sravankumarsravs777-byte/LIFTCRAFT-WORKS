@@ -630,9 +630,25 @@ cmsAdminRoutes.post('/blog/:id/publish-status', requirePermissions('blog.publish
 
 // ---- SEO ----
 cmsAdminRoutes.get('/seo', requirePermissions('seo.read'), async (c) => {
+  const { page, limit, skip, sort, searchRegex } = parseWorkerPagination(c, {
+    defaultLimit: 10,
+    defaultSortBy: 'routePath',
+    defaultSortOrder: 'asc',
+    allowedSortFields: ['routePath', 'seoTitle', 'updatedAt'],
+  });
+  const filter: Record<string, unknown> = {};
+  applySearchFilter(filter, searchRegex, [
+    'routePath',
+    'seoTitle',
+    'metaDescription',
+  ]);
+
   const db = new WorkerDb(c.env);
-  const items = await db.find(COLLECTIONS.SEO_SETTINGS, {}, { sort: { routePath: 1 } });
-  return ok(c, items.map((i) => serializeDoc(i)));
+  const [items, total] = await Promise.all([
+    db.find(COLLECTIONS.SEO_SETTINGS, filter, { sort, skip, limit }),
+    db.count(COLLECTIONS.SEO_SETTINGS, filter),
+  ]);
+  return paginatedOk(c, items, total, page, limit, (i) => serializeDoc(i));
 });
 
 cmsAdminRoutes.post('/seo', requirePermissions('seo.write'), async (c) => {

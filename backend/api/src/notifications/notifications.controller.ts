@@ -17,12 +17,19 @@ export class NotificationsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
+    @Query('isRead') isRead?: string,
   ) {
-    return this.notificationsService.listForUser(
-      user.userId,
-      page ? Number(page) : 1,
-      limit ? Number(limit) : 20,
-    );
+    return this.notificationsService.listForUser(user.userId, {
+      page,
+      limit,
+      search,
+      sortBy,
+      sortOrder,
+      isRead,
+    });
   }
 
   @Patch(':id/read')

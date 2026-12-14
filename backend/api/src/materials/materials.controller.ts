@@ -139,8 +139,8 @@ export class MaterialsController {
 
   @Get('materials')
   @RequirePermissions('materials.read')
-  listCatalog(@Query('search') search?: string) {
-    return this.materialsService.listMaterials(search);
+  listCatalog(@Query() query: Record<string, unknown>) {
+    return this.materialsService.listMaterials(query);
   }
 
   @Get('materials/low-stock')
@@ -176,14 +176,12 @@ export class MaterialsController {
   @Get('material-requests')
   @RequirePermissions('materials.read')
   listRequests(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
+    @Query() query: Record<string, unknown>,
     @Query('siteId') siteId?: string,
     @Query('workflowStatus') workflowStatus?: MaterialRequestStatus,
   ) {
     return this.materialsService.listRequests({
-      page: page ? Number(page) : 1,
-      limit: limit ? Number(limit) : 20,
+      ...query,
       siteId,
       workflowStatus,
     });
@@ -275,15 +273,7 @@ export class MaterialsController {
 
   @Get('inventory/transactions')
   @RequirePermissions('materials.read')
-  listTransactions(
-    @Query('projectId') projectId?: string,
-    @Query('siteId') siteId?: string,
-    @Query('materialId') materialId?: string,
-  ) {
-    return this.materialsService.listInventoryTransactions({
-      projectId,
-      siteId,
-      materialId,
-    });
+  listTransactions(@Query() query: Record<string, unknown>) {
+    return this.materialsService.listInventoryTransactions(query);
   }
 }

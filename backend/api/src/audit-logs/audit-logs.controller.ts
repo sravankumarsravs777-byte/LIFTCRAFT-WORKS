@@ -14,13 +14,19 @@ export class AuditLogsController {
   findAll(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
     @Query('action') action?: string,
     @Query('entityType') entityType?: string,
     @Query('actorUserId') actorUserId?: string,
   ) {
     return this.auditLogsService.findAll({
-      page: page ? Number(page) : 1,
-      limit: limit ? Number(limit) : 20,
+      page,
+      limit,
+      search,
+      sortBy,
+      sortOrder,
       action,
       entityType,
       actorUserId,

@@ -206,6 +206,22 @@ export function usePaginatedQuery<
   };
 }
 
+/**
+ * Computes a safe target page when the requested page exceeds the backend's
+ * available `totalPages` (e.g., after filtering or record deletion).
+ */
+export function resolveOutOfRangePage(
+  currentPage: number,
+  totalPages: number,
+): number | null {
+  if (!Number.isFinite(currentPage) || currentPage <= 1) return null;
+  if (totalPages === 0) return 1;
+  if (totalPages > 0 && currentPage > totalPages) {
+    return totalPages;
+  }
+  return null;
+}
+
 export interface UseServerTableOptions<
   F extends Record<string, string> = Record<string, string>,
 > extends UsePaginatedQueryOptions<F> {
@@ -240,6 +256,7 @@ export function useServerTable<
   useEffect(() => {
     if (!enabled) return;
     let active = true;
+    let recovering = false;
     setLoading(true);
     setError(null);
     fetchPaginated<T>(endpoint, {
@@ -252,6 +269,12 @@ export function useServerTable<
     })
       .then((res) => {
         if (!active) return;
+        const recoveredPage = resolveOutOfRangePage(query.page, res.totalPages);
+        if (recoveredPage !== null && recoveredPage !== query.page) {
+          recovering = true;
+          query.setPage(recoveredPage);
+          return;
+        }
         setRows(res.data);
         setMeta({
           page: res.page,
@@ -268,7 +291,7 @@ export function useServerTable<
         setError(err instanceof Error ? err.message : 'Failed to load records');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !recovering) setLoading(false);
       });
     return () => {
       active = false;

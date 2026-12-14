@@ -53,6 +53,22 @@ describe('@lcw/shared pagination utilities', () => {
     expect(single.hasNextPage).toBe(false);
     expect(single.hasPreviousPage).toBe(false);
 
+    const exactBoundary = buildPaginatedResponse(
+      Array.from({ length: 10 }, (_, idx) => ({ id: idx + 1 })),
+      10,
+      1,
+      10,
+    );
+    expect(exactBoundary.totalPages).toBe(1);
+    expect(exactBoundary.totalRecords).toBe(10);
+    expect(exactBoundary.hasNextPage).toBe(false);
+    expect(exactBoundary.hasPreviousPage).toBe(false);
+
+    const overHundred = buildPaginatedResponse([{ id: 101 }], 125, 2, 100);
+    expect(overHundred.totalPages).toBe(2);
+    expect(overHundred.hasNextPage).toBe(false);
+    expect(overHundred.hasPreviousPage).toBe(true);
+
     const middle = buildPaginatedResponse([{ id: 11 }], 95, 2, 10);
     expect(middle.totalPages).toBe(10);
     expect(middle.hasNextPage).toBe(true);

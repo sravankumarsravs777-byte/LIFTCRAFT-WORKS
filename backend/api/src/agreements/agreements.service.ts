@@ -20,6 +20,11 @@ import {
 } from '@lcw/shared';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import {
+  buildSearchRegex,
+  formatNestPaginated,
+  resolveNestPagination,
+} from '../common/pagination.helper';
 import { Customer, CustomerDocument } from '../customers/customer.schema';
 import { CounterService } from '../database/counter.service';
 import { Project, ProjectDocument } from '../projects/project.schema';
@@ -726,6 +731,8 @@ export class AgreementsService implements OnModuleInit {
     includeArchived?: string;
     page?: number | string;
     limit?: number | string;
+    sortBy?: string;
+    sortOrder?: string;
   }) {
     const filter: FilterQuery<AgreementDocument> = {};
     if (query.status === AgreementStatus.ARCHIVED) {
@@ -782,9 +789,20 @@ export class AgreementsService implements OnModuleInit {
       ];
     }
 
-    const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
-    const skip = (page - 1) * limit;
+    const pagination = resolveNestPagination(query as Record<string, unknown>, {
+      defaultLimit: 10,
+      defaultSortBy: 'updatedAt',
+      defaultSortOrder: 'desc',
+      allowedSortFields: [
+        'updatedAt',
+        'createdAt',
+        'agreementCode',
+        'title',
+        'status',
+        'contractValue',
+        'endDate',
+      ],
+    });
 
     const now = new Date();
     const next30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -807,9 +825,9 @@ export class AgreementsService implements OnModuleInit {
         )
         .populate('projectId', 'projectCode title location')
         .populate('quotationId', 'quotationCode title grandTotal')
-        .sort({ updatedAt: -1 })
-        .skip(skip)
-        .limit(limit)
+        .sort(pagination.sort)
+        .skip(pagination.skip)
+        .limit(pagination.limit)
         .lean(),
       this.agreementModel.countDocuments(filter),
       this.agreementModel.countDocuments({ isArchived: { $ne: true } }),
@@ -843,13 +861,7 @@ export class AgreementsService implements OnModuleInit {
     ]);
 
     return {
-      items,
-      meta: {
-        page,
-        limit,
-        total,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
-      },
+      ...formatNestPaginated(items, total, pagination.page, pagination.limit),
       stats: {
         total: totalActiveCount,
         draft: draftCount,
@@ -1763,6 +1775,10 @@ export class AgreementsService implements OnModuleInit {
     projectId?: string;
     category?: DocumentCategory;
     search?: string;
+    page?: number | string;
+    limit?: number | string;
+    sortBy?: string;
+    sortOrder?: string;
   }) {
     const filter: FilterQuery<DocumentRecordDocument> = {};
     if (query.category) filter.category = query.category;
@@ -1772,19 +1788,46 @@ export class AgreementsService implements OnModuleInit {
     if (query.projectId && Types.ObjectId.isValid(query.projectId)) {
       filter.projectId = new Types.ObjectId(query.projectId);
     }
-    if (query.search) {
-      filter.$or = [
-        { title: { $regex: query.search, $options: 'i' } },
-        { referenceCode: { $regex: query.search, $options: 'i' } },
-      ];
+    const rx = buildSearchRegex(query.search);
+    if (rx) {
+      filter.$or = [{ title: rx }, { referenceCode: rx }];
     }
 
-    return this.documentModel
-      .find(filter)
-      .populate('customerId', 'customerCode name')
-      .populate('projectId', 'projectCode title')
-      .sort({ updatedAt: -1 })
-      .lean();
+    const wantsPagination =
+      query.page !== undefined ||
+      query.limit !== undefined ||
+      query.sortBy !== undefined ||
+      query.sortOrder !== undefined;
+
+    if (!wantsPagination) {
+      return this.documentModel
+        .find(filter)
+        .populate('customerId', 'customerCode name')
+        .populate('projectId', 'projectCode title')
+        .sort({ updatedAt: -1 })
+        .lean();
+    }
+
+    const pagination = resolveNestPagination(query as Record<string, unknown>, {
+      defaultLimit: 10,
+      defaultSortBy: 'updatedAt',
+      defaultSortOrder: 'desc',
+      allowedSortFields: ['updatedAt', 'createdAt', 'title', 'referenceCode', 'category'],
+    });
+
+    const [items, total] = await Promise.all([
+      this.documentModel
+        .find(filter)
+        .populate('customerId', 'customerCode name')
+        .populate('projectId', 'projectCode title')
+        .sort(pagination.sort)
+        .skip(pagination.skip)
+        .limit(pagination.limit)
+        .lean(),
+      this.documentModel.countDocuments(filter),
+    ]);
+
+    return formatNestPaginated(items, total, pagination.page, pagination.limit);
   }
 
   async uploadDocument(

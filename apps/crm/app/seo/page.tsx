@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { normalizePaginatedPayload } from '@lcw/shared';
+import React, { useState } from 'react';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
+import { TableSearch } from '../../components/ui/TableSearch';
 import { useToast } from '../../components/ui/ToastProvider';
 import { useAuth } from '../../hooks/useAuth';
+import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch } from '../../modules/api-client';
 
 interface SeoRow {
@@ -27,7 +28,11 @@ export default function SeoManagerPage() {
   const { showToast } = useToast();
   const canWrite = hasPermission('seo.write');
 
-  const [rows, setRows] = useState<SeoRow[]>([]);
+  const seoTable = useServerTable<SeoRow>({
+    endpoint: '/cms/seo',
+    initialSortBy: 'routePath',
+    initialSortOrder: 'asc',
+  });
   const [modalOpen, setModalOpen] = useState(false);
 
   const [routePath, setRoutePath] = useState('/about');
@@ -39,19 +44,6 @@ export default function SeoManagerPage() {
   const [defaultImageAlt, setDefaultImageAlt] = useState('');
   const [noIndex, setNoIndex] = useState(false);
   const [includeInSitemap, setIncludeInSitemap] = useState(true);
-
-  const loadSeo = useCallback(async () => {
-    try {
-      const res = await apiFetch<unknown>('/cms/seo');
-      setRows(normalizePaginatedPayload<SeoRow>(res).data);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to load SEO settings', 'error');
-    }
-  }, [showToast]);
-
-  useEffect(() => {
-    loadSeo();
-  }, [loadSeo]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -72,7 +64,7 @@ export default function SeoManagerPage() {
       });
       showToast(`SEO rules saved for ${routePath}`, 'success');
       setModalOpen(false);
-      await loadSeo();
+      await seoTable.reload();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save SEO rule', 'error');
     }
@@ -80,12 +72,16 @@ export default function SeoManagerPage() {
 
   const columns: ColumnDef<SeoRow>[] = [
     {
-      key: 'route',
+      key: 'routePath',
+      sortKey: 'routePath',
+      sortable: true,
       header: 'Route Path',
       render: (r) => <span className="font-mono text-xs font-bold text-lcw-navy">{r.routePath}</span>,
     },
     {
-      key: 'title',
+      key: 'seoTitle',
+      sortKey: 'seoTitle',
+      sortable: true,
       header: 'SEO Title & Meta Description',
       render: (r) => (
         <div>
@@ -123,7 +119,7 @@ export default function SeoManagerPage() {
               setIncludeInSitemap(r.includeInSitemap);
               setModalOpen(true);
             }}
-            className="rounded-lg border border-slate-200 px-3 py-1 text-[11px] font-bold text-lcw-navy hover:border-lcw-orange"
+            className="rounded-lg border border-slate-200 px-3 py-1 text-[11px] font-bold text-lcw-navy hover:border-lcw-blue hover:text-lcw-blue"
           >
             Edit SEO
           </button>
@@ -152,18 +148,33 @@ export default function SeoManagerPage() {
               setIncludeInSitemap(true);
               setModalOpen(true);
             }}
-            className="rounded-xl bg-lcw-orange px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#E67C00]"
+            className="rounded-xl bg-lcw-blue px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-lcw-navy"
           >
             + Configure Route SEO
           </button>
         )
       }
     >
+      {seoTable.error && (
+        <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">
+          {seoTable.error}
+        </div>
+      )}
       <DataTable
         columns={columns}
-        rows={rows}
         rowKey={(r) => r._id}
+        {...seoTable.tableProps}
         emptyMessage="No custom SEO overrides configured yet; public defaults are active."
+        toolbar={
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <TableSearch
+              value={seoTable.search}
+              onChange={seoTable.setSearch}
+              placeholder="Search route path, title, or meta description..."
+              className="sm:max-w-xs"
+            />
+          </div>
+        }
       />
 
       <Modal

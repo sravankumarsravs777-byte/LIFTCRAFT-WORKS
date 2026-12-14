@@ -14,6 +14,16 @@ export interface NestPaginationOptions {
   allowedSortFields?: readonly string[];
 }
 
+export function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function buildSearchRegex(search?: string): { $regex: string; $options: 'i' } | undefined {
+  const trimmed = search?.trim();
+  if (!trimmed) return undefined;
+  return { $regex: escapeRegex(trimmed), $options: 'i' };
+}
+
 export function resolveNestPagination(
   query: Record<string, unknown>,
   options: NestPaginationOptions = {},
