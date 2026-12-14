@@ -5,11 +5,24 @@ import React from 'react';
 import { BlogViewBeacon } from '../../../components/BlogViewBeacon';
 import { Breadcrumbs } from '../../../components/Breadcrumbs';
 import { getBlogCategoryByEnum } from '../../../lib/blog-categories';
-import { getPublishedBlogPost, resolveCmsMediaUrl } from '../../../lib/cms-api';
+import {
+  getPublishedBlogPost,
+  getPublishedBlogPosts,
+  resolveCmsMediaUrl,
+} from '../../../lib/cms-api';
 import { LCW_CONTACT } from '../../../lib/contact-config';
 import { SERVICE_PAGES } from '../../../lib/services-data';
 
-export const revalidate = 60;
+export const dynamic = 'force-static';
+export const dynamicParams = false;
+
+export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
+  const posts = await getPublishedBlogPosts();
+  if (!posts || posts.length === 0) {
+    return [{ slug: 'engineering-guide' }];
+  }
+  return posts.map((post) => ({ slug: post.slug }));
+}
 
 function sanitizeArticleHtml(html: string): string {
   const apiOrigin = (
@@ -70,6 +83,24 @@ export default async function BlogDetailPage({
   const { slug } = await params;
   const detail = await getPublishedBlogPost(slug);
   if (!detail) {
+    if (slug === 'engineering-guide') {
+      return (
+        <main className="mx-auto max-w-3xl px-4 py-20 text-center">
+          <h1 className="text-3xl font-extrabold text-lcw-navy">
+            LIFTCRAFT WORKS Engineering Blog
+          </h1>
+          <p className="mt-4 text-sm text-slate-600">
+            Browse published technical guides on Lifts &amp; Elevators, CCTV Security, and Electrical Services.
+          </p>
+          <Link
+            href="/blog"
+            className="mt-6 inline-block rounded-lg bg-lcw-blue px-6 py-3 text-sm font-bold text-white"
+          >
+            View All Blog Articles
+          </Link>
+        </main>
+      );
+    }
     notFound();
   }
 

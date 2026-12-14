@@ -6,7 +6,7 @@ import { VideoTestimonialsSection } from '../../components/VideoTestimonialsSect
 import { getPublishedTestimonials } from '../../lib/cms-api';
 import { LCW_CONTACT } from '../../lib/contact-config';
 
-export const dynamic = 'force-dynamic';
+export const dynamic = 'force-static';
 
 export const metadata: Metadata = {
   title: 'Customer Video Testimonials | LIFTCRAFT WORKS',

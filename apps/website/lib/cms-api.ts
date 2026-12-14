@@ -139,7 +139,7 @@ async function fetchPublicCms<T>(path: string, fallback: T): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 2500);
     const res = await fetch(`${API_BASE}${path}`, {
-      cache: 'no-store',
+      ...(typeof window !== 'undefined' ? { cache: 'no-store' as RequestCache } : {}),
       signal: controller.signal,
     });
     clearTimeout(timer);

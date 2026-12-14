@@ -15,7 +15,7 @@ import {
 import { LCW_CONTACT } from '../lib/contact-config';
 import { SERVICE_PAGES } from '../lib/services-data';
 
-export const dynamic = 'force-dynamic';
+export const dynamic = 'force-static';
 
 function mapCmsDivisionLabel(category: BusinessDivision): string {
   switch (category) {
