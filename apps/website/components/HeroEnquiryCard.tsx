@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   isValidIndianMobile,
   isValidOptionalEmail,
@@ -18,31 +18,31 @@ const HERO_SERVICE_OPTIONS: Array<{
   { label: 'Home Elevators', category: ServiceCategory.HOME_ELEVATOR },
   { label: 'Hospital Elevators', category: ServiceCategory.HOSPITAL_ELEVATOR },
   { label: 'Goods Elevators', category: ServiceCategory.GOODS_ELEVATOR },
+  { label: 'Elevator Installation', category: ServiceCategory.ELEVATOR_INSTALLATION },
+  { label: 'Elevator Maintenance / AMC', category: ServiceCategory.ELEVATOR_MAINTENANCE },
   { label: 'CCTV & Security', category: ServiceCategory.CCTV_SECURITY },
   { label: 'Electrical Services', category: ServiceCategory.ELECTRICAL_SERVICES },
-  {
-    label: 'Installation & Maintenance',
-    category: ServiceCategory.ELEVATOR_INSTALLATION,
-  },
 ];
 
 export function HeroEnquiryCard() {
   const [fullName, setFullName] = useState('');
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
-  const [selectedService, setSelectedService] = useState<string>(
-    HERO_SERVICE_OPTIONS[0].label,
+  const [selectedCategory, setSelectedCategory] = useState<ServiceCategory>(
+    HERO_SERVICE_OPTIONS[0].category,
   );
   const [location, setLocation] = useState('');
   const [message, setMessage] = useState('');
   const [websiteHoneypot, setWebsiteHoneypot] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [enquiryCode, setEnquiryCode] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError(null);
 
     if (fullName.trim().length < 2) {
@@ -67,9 +67,10 @@ export function HeroEnquiryCard() {
     }
 
     const option =
-      HERO_SERVICE_OPTIONS.find((item) => item.label === selectedService) ||
+      HERO_SERVICE_OPTIONS.find((item) => item.category === selectedCategory) ||
       HERO_SERVICE_OPTIONS[0];
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const attr = captureWebsiteAttribution('HeroEnquiryCard');
@@ -79,7 +80,7 @@ export function HeroEnquiryCard() {
         email: email.trim() || undefined,
         serviceCategory: option.category,
         location: location.trim(),
-        projectDescription: `[${selectedService}] ${message.trim()}`,
+        projectDescription: `[${option.label}] ${message.trim()}`,
         sourcePage: attr.websitePage,
         ...attr,
         websiteHoneypot,
@@ -88,6 +89,7 @@ export function HeroEnquiryCard() {
       setFullName('');
       setMobile('');
       setEmail('');
+      setSelectedCategory(HERO_SERVICE_OPTIONS[0].category);
       setLocation('');
       setMessage('');
     } catch (err) {
@@ -97,12 +99,13 @@ export function HeroEnquiryCard() {
           : 'Unable to submit enquiry right now. Please call us or try again.',
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="rounded-3xl border border-slate-100 bg-lcw-white p-6 text-lcw-navy shadow-floating sm:p-7">
+    <div className="rounded-3xl border border-slate-100 bg-lcw-white p-5 text-lcw-navy shadow-floating sm:p-7">
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-4">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-widest text-lcw-blue">
@@ -118,7 +121,7 @@ export function HeroEnquiryCard() {
       </div>
 
       {enquiryCode ? (
-        <div className="py-6">
+        <div className="py-6" role="status" aria-live="polite">
           <span className="inline-block rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-lcw-blue">
             Enquiry Registered
           </span>
@@ -139,7 +142,7 @@ export function HeroEnquiryCard() {
           <button
             type="button"
             onClick={() => setEnquiryCode(null)}
-            className="mt-5 w-full rounded-xl bg-lcw-navy px-4 py-3 text-sm font-bold text-lcw-white transition-colors hover:bg-lcw-navy-light"
+            className="mt-5 min-h-[44px] w-full rounded-xl bg-lcw-navy px-4 py-3 text-sm font-bold text-lcw-white transition-colors hover:bg-lcw-navy-light"
           >
             Send Another Enquiry
           </button>
@@ -175,12 +178,14 @@ export function HeroEnquiryCard() {
             </label>
             <input
               id="hero-fullName"
+              name="customerName"
               type="text"
               required
+              autoComplete="name"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="Enter full name or company"
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
+              className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
             />
           </div>
 
@@ -194,12 +199,15 @@ export function HeroEnquiryCard() {
               </label>
               <input
                 id="hero-mobile"
+                name="mobile"
                 type="tel"
+                inputMode="tel"
                 required
+                autoComplete="tel"
                 value={mobile}
                 onChange={(e) => setMobile(e.target.value)}
                 placeholder="+91 98765 43210"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
               />
             </div>
 
@@ -212,11 +220,13 @@ export function HeroEnquiryCard() {
               </label>
               <input
                 id="hero-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@company.com"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
               />
             </div>
           </div>
@@ -231,12 +241,15 @@ export function HeroEnquiryCard() {
               </label>
               <select
                 id="hero-service"
-                value={selectedService}
-                onChange={(e) => setSelectedService(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-lcw-bg px-3 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
+                name="serviceCategory"
+                value={selectedCategory}
+                onChange={(e) =>
+                  setSelectedCategory(e.target.value as ServiceCategory)
+                }
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-lcw-bg px-3 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
               >
                 {HERO_SERVICE_OPTIONS.map((opt) => (
-                  <option key={opt.label} value={opt.label}>
+                  <option key={opt.category} value={opt.category}>
                     {opt.label}
                   </option>
                 ))}
@@ -252,12 +265,13 @@ export function HeroEnquiryCard() {
               </label>
               <input
                 id="hero-location"
+                name="location"
                 type="text"
                 required
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="City / Area / Site"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
               />
             </div>
           </div>
@@ -271,21 +285,22 @@ export function HeroEnquiryCard() {
             </label>
             <textarea
               id="hero-message"
+              name="projectDescription"
               rows={2}
               required
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="Floors, lift capacity, cameras, or electrical requirement..."
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="mt-1 w-full rounded-xl bg-lcw-blue px-5 py-3 text-sm font-bold text-lcw-white shadow-sm transition-all hover:bg-blue-700 disabled:opacity-60"
+            className="mt-1 min-h-[46px] w-full rounded-xl bg-lcw-blue px-5 py-3 text-sm font-bold text-lcw-white shadow-sm transition-all hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {submitting ? 'Submitting Enquiry...' : 'Submit Enquiry →'}
+            {submitting ? 'Submitting Enquiry...' : 'Submit Enquiry \u2192'}
           </button>
           {submitting && (
             <div className="flex justify-center pt-1">

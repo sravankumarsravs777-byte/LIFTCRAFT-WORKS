@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   isValidIndianMobile,
   isValidOptionalEmail,
@@ -44,6 +44,7 @@ export function QuoteEnquiryForm({
   >([]);
   const [uploadingImages, setUploadingImages] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
 
@@ -89,6 +90,7 @@ export function QuoteEnquiryForm({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError(null);
 
     if (customerName.trim().length < 2) {
@@ -114,6 +116,7 @@ export function QuoteEnquiryForm({
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const attr = captureWebsiteAttribution('QuoteEnquiryForm');
@@ -144,6 +147,7 @@ export function QuoteEnquiryForm({
           : 'Could not submit enquiry. Please try again.',
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -226,12 +230,14 @@ export function QuoteEnquiryForm({
           </label>
           <input
             id="customerName"
+            name="customerName"
             type="text"
             required
+            autoComplete="name"
             value={customerName}
             onChange={(e) => setCustomerName(e.target.value)}
             placeholder="Your full name or company"
-            className="mt-1.5 w-full rounded-lg border border-slate-300 bg-lcw-white px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
+            className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-lcw-white px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
           />
         </div>
 
@@ -244,12 +250,15 @@ export function QuoteEnquiryForm({
           </label>
           <input
             id="mobile"
+            name="mobile"
             type="tel"
+            inputMode="tel"
             required
+            autoComplete="tel"
             value={mobile}
             onChange={(e) => setMobile(e.target.value)}
             placeholder="+91 98765 43210"
-            className="mt-1.5 w-full rounded-lg border border-slate-300 bg-lcw-white px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
+            className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-lcw-white px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
           />
         </div>
 
@@ -262,11 +271,13 @@ export function QuoteEnquiryForm({
           </label>
           <input
             id="email"
+            name="email"
             type="email"
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@company.com"
-            className="mt-1.5 w-full rounded-lg border border-slate-300 bg-lcw-white px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
+            className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-lcw-white px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
           />
         </div>
 
@@ -279,11 +290,12 @@ export function QuoteEnquiryForm({
           </label>
           <select
             id="serviceCategory"
+            name="serviceCategory"
             value={serviceCategory}
             onChange={(e) =>
               setServiceCategory(e.target.value as ServiceCategory)
             }
-            className="mt-1.5 w-full rounded-lg border border-slate-300 bg-lcw-white px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
+            className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-lcw-white px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
           >
             {SERVICE_CATEGORY_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>

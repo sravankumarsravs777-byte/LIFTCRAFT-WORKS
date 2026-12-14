@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { BusinessDivision } from '@lcw/shared';
+import Link from 'next/link';
+import React, { useEffect, useMemo, useState } from 'react';
+import { BusinessDivision, LCW_BRAND } from '@lcw/shared';
 import {
+  getPublishedPortfolio,
   PublicPortfolioProject,
   resolveCmsMediaUrl,
 } from '../lib/cms-api';
@@ -46,12 +48,39 @@ export function ProjectsGalleryClient({
   cmsProjects: PublicPortfolioProject[];
 }) {
   const [selectedDivision, setSelectedDivision] = useState('All');
+  const [liveProjects, setLiveProjects] =
+    useState<PublicPortfolioProject[]>(cmsProjects);
   const [activeProject, setActiveProject] = useState<CombinedProjectCard | null>(
     null,
   );
 
+  useEffect(() => {
+    setLiveProjects(cmsProjects);
+  }, [cmsProjects]);
+
+  useEffect(() => {
+    getPublishedPortfolio()
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          setLiveProjects(rows);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!activeProject) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setActiveProject(null);
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [activeProject]);
+
   const combinedItems = useMemo<CombinedProjectCard[]>(() => {
-    return cmsProjects.map((p) => ({
+    return liveProjects.map((p) => ({
       id: p.projectCode,
       title: p.title,
       division: mapDivisionLabel(p.category),
@@ -82,7 +111,7 @@ export function ProjectsGalleryClient({
       })),
       isLiveCms: true,
     }));
-  }, [cmsProjects]);
+  }, [liveProjects]);
 
   const filtered =
     selectedDivision === 'All'
@@ -99,10 +128,10 @@ export function ProjectsGalleryClient({
             key={div}
             type="button"
             onClick={() => setSelectedDivision(div)}
-            className={`rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
+            className={`min-h-[42px] rounded-full px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
               selectedDivision === div
-                ? 'bg-lcw-blue text-lcw-white'
-                : 'border border-slate-200 bg-lcw-white text-lcw-navy hover:border-lcw-blue'
+                ? 'bg-lcw-blue text-lcw-white shadow-sm'
+                : 'border border-slate-200 bg-lcw-white text-lcw-navy hover:border-lcw-blue hover:text-lcw-blue'
             }`}
           >
             {div}
@@ -111,13 +140,36 @@ export function ProjectsGalleryClient({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-10 text-center">
-          <p className="text-base font-bold text-lcw-navy">
+        <div className="mt-8 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-lcw-white px-6 py-12 text-center shadow-sm">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-lcw-bg p-2">
+            <img
+              src={LCW_BRAND.ASSETS.SYMBOL_LOGO}
+              alt={LCW_BRAND.COMPANY_NAME}
+              className="h-9 w-9 object-contain"
+            />
+          </div>
+          <h2 className="mt-4 text-lg font-extrabold text-lcw-navy">
             No Published Projects in This Category Yet
+          </h2>
+          <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-600">
+            Completed site installations, photographs, and engineering case studies
+            published in our CRM appear here dynamically. Contact our team to
+            request reference installations or schedule a technical site inspection.
           </p>
-          <p className="mt-1.5 text-sm text-slate-600">
-            Completed project photos, site videos, and descriptions published from the LCW CRM Portfolio Manager appear here automatically.
-          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link
+              href="/quote"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-lcw-blue px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-lcw-white transition-colors hover:bg-blue-700"
+            >
+              Request a Quote
+            </Link>
+            <Link
+              href="/services"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-slate-300 bg-lcw-white px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-lcw-navy transition-colors hover:border-lcw-blue hover:text-lcw-blue"
+            >
+              Explore Services
+            </Link>
+          </div>
         </div>
       ) : (
         <div className="mt-8 grid gap-6 md:grid-cols-2">

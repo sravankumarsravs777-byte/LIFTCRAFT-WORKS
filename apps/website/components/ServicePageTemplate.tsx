@@ -2,9 +2,9 @@ import Link from 'next/link';
 import React from 'react';
 import { LCW_CONTACT } from '../lib/contact-config';
 import { getServiceBySlug, ServiceDetail } from '../lib/services-data';
+import { getServiceAnchorForDivision } from '../lib/services-navigation';
 import { Breadcrumbs } from './Breadcrumbs';
 import { FaqAccordion } from './FaqAccordion';
-import { ImageGallerySection } from './ImageGallerySection';
 import {
   getBreadcrumbSchema,
   getFaqSchema,
@@ -20,6 +20,7 @@ interface ServicePageTemplateProps {
 
 export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
   const pageUrl = `${LCW_CONTACT.website}/services/${service.slug}`;
+  const divisionAnchor = getServiceAnchorForDivision(service.divisionGroup);
   const relatedServices = service.relatedSlugs
     .map((slug) => getServiceBySlug(slug))
     .filter((item): item is ServiceDetail => Boolean(item));
@@ -48,7 +49,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
       />
       {service.faqs.length > 0 && <JsonLd data={getFaqSchema(service.faqs)} />}
 
-      {/* 1 & 2. Premium Hero Section + Relevant Service Image */}
+      {/* 1. Hero Section with Large Professional Service Image */}
       <section className="bg-lcw-navy py-12 text-lcw-white sm:py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <Breadcrumbs
@@ -58,7 +59,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
               { label: 'Services', href: '/services' },
               {
                 label: service.divisionLabel,
-                href: `/services#${service.divisionGroup === 'lifts' ? 'elevators' : service.divisionGroup}`,
+                href: `/services#${divisionAnchor}`,
               },
               { label: service.title },
             ]}
@@ -78,23 +79,23 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
               <div className="mt-7 flex flex-wrap gap-3">
                 <a
                   href="#service-quote"
-                  className="rounded-full bg-lcw-blue px-6 py-3 text-sm font-semibold text-lcw-white shadow-sm transition-colors hover:bg-blue-500"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-lcw-blue px-6 py-2.5 text-sm font-semibold text-lcw-white shadow-sm transition-colors hover:bg-blue-500"
                 >
-                  Get a Quote for {service.shortTitle}
+                  Request a Quote
                 </a>
                 <a
                   href={whatsappServiceHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-full border border-emerald-400/50 bg-emerald-500/15 px-6 py-3 text-sm font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-white/25 bg-white/10 px-6 py-2.5 text-sm font-semibold text-lcw-white transition-colors hover:bg-white/20"
                 >
                   WhatsApp Enquiry
                 </a>
                 <Link
-                  href="/projects"
-                  className="rounded-full border border-white/25 bg-white/10 px-5 py-3 text-sm font-semibold text-lcw-white transition-colors hover:bg-white/20"
+                  href={`/services#${divisionAnchor}`}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:border-white hover:text-white"
                 >
-                  View Projects
+                  All {service.divisionLabel}
                 </Link>
               </div>
             </div>
@@ -114,144 +115,102 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
         </div>
       </section>
 
-      {/* Main Content */}
-      <div className="mx-auto max-w-7xl space-y-14 px-4 py-12 sm:px-6 lg:px-8">
-        {/* 3, 4, 5, 6 & 8. Overview + Problems/Solutions + Key Features + Technical Info */}
-        <section className="grid gap-8 lg:grid-cols-3">
-          <div className="space-y-8 lg:col-span-2">
-            {/* Overview */}
-            <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-sm sm:p-8">
-              <h2 className="text-xl font-bold text-lcw-navy">
-                Service Overview
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
-                {service.overview}
-              </p>
-            </div>
+      {/* Main Content — Focused 8-Section Architecture */}
+      <div className="mx-auto max-w-7xl space-y-12 px-4 py-12 sm:px-6 lg:px-8">
+        {/* 2. Service Introduction & Technical Scope */}
+        <section className="grid gap-8 lg:grid-cols-12">
+          <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-sm sm:p-8 lg:col-span-7">
+            <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
+              Service Overview
+            </p>
+            <h2 className="mt-1.5 text-2xl font-extrabold text-lcw-navy">
+              Engineered for Long-Term Safety &amp; Performance
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
+              {service.overview}
+            </p>
 
-            {/* Customer Problems & Solutions */}
-            <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-sm sm:p-8">
-              <h2 className="text-xl font-bold text-lcw-navy">
-                Common Site Challenges &amp; Our Engineering Solutions
-              </h2>
-              <div className="mt-5 space-y-4">
-                {service.problemsAndSolutions.map((pair, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-xl border border-slate-200/80 bg-lcw-bg/60 p-4"
-                  >
-                    <p className="text-xs font-bold uppercase tracking-wider text-rose-700">
-                      Challenge: {pair.problem}
-                    </p>
-                    <p className="mt-1.5 text-sm font-medium text-lcw-navy">
-                      <span className="font-bold text-lcw-blue">LCW Solution: </span>
-                      {pair.solution}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Key Features & Benefits */}
-            <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-sm sm:p-8">
-              <h2 className="text-xl font-bold text-lcw-navy">
+            {/* 3. Key Features & Engineering Benefits */}
+            <div className="mt-6 border-t border-slate-100 pt-6">
+              <h3 className="text-base font-bold text-lcw-navy">
                 Key Features &amp; Engineering Benefits
-              </h2>
-              <ul className="mt-4 space-y-3">
+              </h3>
+              <ul className="mt-3 grid gap-2.5 sm:grid-cols-2">
                 {service.highlights.map((item) => (
                   <li
                     key={item}
-                    className="flex items-start gap-3 text-sm text-slate-700"
+                    className="flex items-start gap-2.5 text-sm text-slate-700"
                   >
-                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-lcw-blue" />
+                    <svg
+                      className="mt-0.5 h-4 w-4 shrink-0 text-lcw-blue"
+                      viewBox="0 0 20 20"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fillRule="evenodd"
+                        d="M16.704 5.29a1 1 0 010 1.42l-7.25 7.25a1 1 0 01-1.415 0L4.296 10.22a1 1 0 011.414-1.415l3.036 3.035 6.543-6.55a1 1 0 011.415 0z"
+                        clipRule="evenodd"
+                      />
+                    </svg>
                     <span>{item}</span>
                   </li>
                 ))}
               </ul>
             </div>
+          </div>
 
-            {/* Technical Scope */}
-            <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-sm sm:p-8">
-              <h2 className="text-xl font-bold text-lcw-navy">
-                Technical Information &amp; Scope
+          <aside className="space-y-6 lg:col-span-5">
+            {/* Technical Parameters */}
+            <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-sm">
+              <h2 className="text-base font-bold text-lcw-navy">
+                Technical Specifications &amp; Scope
               </h2>
-              <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+              <dl className="mt-4 grid gap-3 sm:grid-cols-2">
                 {service.technicalScope.map((spec) => (
                   <div
                     key={spec.label}
-                    className="rounded-xl border border-slate-100 bg-lcw-bg p-4"
+                    className="rounded-xl border border-slate-100 bg-lcw-bg p-3.5"
                   >
-                    <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                       {spec.label}
                     </dt>
-                    <dd className="mt-1 text-sm font-semibold text-lcw-navy">
+                    <dd className="mt-1 text-xs font-semibold text-lcw-navy sm:text-sm">
                       {spec.value}
                     </dd>
                   </div>
                 ))}
               </dl>
             </div>
-          </div>
 
-          <aside className="space-y-6">
-            {/* Applications & Use Cases */}
+            {/* 4. Applications */}
             <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-sm">
               <h2 className="text-base font-bold text-lcw-navy">
-                Applications &amp; Use Cases
+                Key Building Applications
               </h2>
-              <ul className="mt-3 space-y-2.5 text-sm text-slate-700">
+              <ul className="mt-3 grid gap-2 sm:grid-cols-2 text-sm text-slate-700">
                 {service.applications.map((app) => (
                   <li
                     key={app}
-                    className="border-b border-slate-100 pb-2 last:border-0"
+                    className="flex items-center gap-2 rounded-lg bg-lcw-bg px-3 py-2 text-xs font-semibold text-lcw-navy"
                   >
-                    {app}
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-lcw-blue" />
+                    <span>{app}</span>
                   </li>
                 ))}
               </ul>
             </div>
-
-            {/* Site Survey & WhatsApp CTA Card */}
-            <div className="rounded-2xl bg-lcw-navy p-6 text-lcw-white shadow-card">
-              <h2 className="text-base font-bold">Need a Site Inspection?</h2>
-              <p className="mt-2 text-sm text-slate-300">
-                Speak with our {service.divisionLabel} engineering team in{' '}
-                {LCW_CONTACT.address} for a tailored technical survey and transparent quotation.
-              </p>
-              <div className="mt-4 flex flex-col gap-2.5">
-                <a
-                  href="#service-quote"
-                  className="rounded-full bg-lcw-blue px-4 py-2.5 text-center text-xs font-bold uppercase tracking-wider text-white hover:bg-blue-500"
-                >
-                  Request Site Survey
-                </a>
-                <a
-                  href={whatsappServiceHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-4 py-2.5 text-center text-xs font-bold uppercase tracking-wider text-emerald-200 hover:bg-emerald-500/25"
-                >
-                  WhatsApp {LCW_CONTACT.whatsappDisplay}
-                </a>
-                <a
-                  href={LCW_CONTACT.phoneHref}
-                  className="text-center text-xs font-semibold text-slate-300 hover:text-white"
-                >
-                  Call {LCW_CONTACT.phone}
-                </a>
-              </div>
-            </div>
           </aside>
         </section>
 
-        {/* 7. Installation / Work Process */}
+        {/* 5. Installation & Execution Process */}
         <section className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-sm sm:p-8">
           <div className="max-w-2xl">
             <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
               Execution Workflow
             </p>
             <h2 className="mt-1 text-2xl font-extrabold text-lcw-navy">
-              Our {service.shortTitle} Process
+              Installation &amp; Delivery Process
             </h2>
           </div>
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -274,27 +233,47 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
           </div>
         </section>
 
-        {/* 9. Division Project & Engineering Image Gallery */}
-        <section>
-          <ImageGallerySection
-            initialDivision={service.divisionGroup}
-            heading={`${service.divisionLabel} Visual Gallery`}
-            showFilters={false}
-            maxItems={3}
-          />
+        {/* 6. Maintenance & AMC Support */}
+        <section className="grid items-center gap-6 rounded-2xl bg-lcw-navy p-6 text-lcw-white shadow-card sm:p-8 lg:grid-cols-12">
+          <div className="lg:col-span-8">
+            <p className="text-xs font-bold uppercase tracking-widest text-blue-300">
+              Lifecycle Maintenance Support
+            </p>
+            <h2 className="mt-1.5 text-2xl font-extrabold">
+              Preventive AMC &amp; Priority Breakdown Support
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              Every {service.shortTitle.toLowerCase()} deployment is supported by scheduled preventive
+              inspections, genuine spares availability, and GPS-verified technician visits across{' '}
+              {LCW_CONTACT.address}.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3 lg:col-span-4 lg:justify-end">
+            <Link
+              href="/amc-services"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-white/25 bg-white/10 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-white/20"
+            >
+              Explore AMC Plans
+            </Link>
+            <a
+              href="#service-quote"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-lcw-blue px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-blue-500"
+            >
+              Request Site Survey
+            </a>
+          </div>
         </section>
 
-        {/* 10. Customer Video Testimonials Preview */}
-        <section>
-          <VideoTestimonialsSection
-            initialDivision={service.divisionGroup}
-            heading={`${service.divisionLabel} Video Testimonials`}
-            showFilters={false}
-            maxItems={2}
-          />
-        </section>
+        {/* Verified Division Testimonials — renders only when published in CRM */}
+        <VideoTestimonialsSection
+          initialDivision={service.divisionGroup}
+          heading={`${service.divisionLabel} Client Stories`}
+          showFilters={false}
+          maxItems={2}
+          hideWhenEmpty
+        />
 
-        {/* 11. Frequently Asked Questions */}
+        {/* 7. Frequently Asked Questions */}
         {service.faqs.length > 0 && (
           <section className="mx-auto max-w-4xl">
             <h2 className="text-2xl font-extrabold text-lcw-navy">
@@ -306,13 +285,13 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
           </section>
         )}
 
-        {/* 12. Related Services */}
+        {/* Related Services */}
         {relatedServices.length > 0 && (
           <section>
-            <h2 className="text-2xl font-extrabold text-lcw-navy">
+            <h2 className="text-xl font-extrabold text-lcw-navy">
               Related Engineering Services
             </h2>
-            <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {relatedServices.map((rel) => (
                 <Link
                   key={rel.slug}
@@ -329,7 +308,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
                     {rel.summary}
                   </p>
                   <span className="mt-3 inline-block text-xs font-bold text-lcw-blue">
-                    Learn more &rarr;
+                    View Service &rarr;
                   </span>
                 </Link>
               ))}
@@ -337,7 +316,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
           </section>
         )}
 
-        {/* 13 & 14. Quote Form CTA + WhatsApp */}
+        {/* 8. Request a Quote Form */}
         <section id="service-quote">
           <QuoteEnquiryForm
             defaultCategory={service.category}

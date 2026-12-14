@@ -37,6 +37,22 @@ export interface SubmitEnquiryResponse {
   createdAt: string;
 }
 
+async function safeParseJson(res: Response): Promise<{
+  success?: boolean;
+  message?: string | string[];
+  data?: unknown;
+} | null> {
+  try {
+    return (await res.json()) as {
+      success?: boolean;
+      message?: string | string[];
+      data?: unknown;
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function uploadEnquiryImage(file: File): Promise<UploadedImageRef> {
   const formData = new FormData();
   formData.append('file', file);
@@ -45,11 +61,11 @@ export async function uploadEnquiryImage(file: File): Promise<UploadedImageRef> 
     method: 'POST',
     body: formData,
   });
-  const json = await res.json();
-  if (!res.ok || !json.success) {
-    const msg = Array.isArray(json.message)
+  const json = await safeParseJson(res);
+  if (!res.ok || !json?.success) {
+    const msg = Array.isArray(json?.message)
       ? json.message.join(', ')
-      : json.message || 'Image upload failed';
+      : json?.message || `Image upload failed (HTTP ${res.status})`;
     throw new Error(msg);
   }
   return json.data as UploadedImageRef;
@@ -63,11 +79,12 @@ export async function submitPublicEnquiry(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const json = await res.json();
-  if (!res.ok || !json.success) {
-    const msg = Array.isArray(json.message)
+  const json = await safeParseJson(res);
+  if (!res.ok || !json?.success) {
+    const msg = Array.isArray(json?.message)
       ? json.message.join(', ')
-      : json.message || 'Unable to submit enquiry. Please check your details.';
+      : json?.message ||
+        `Unable to submit enquiry (HTTP ${res.status}). Please check your details.`;
     throw new Error(msg);
   }
   return json.data as SubmitEnquiryResponse;
