@@ -321,6 +321,29 @@ parityRoutes.get('/dashboard/summary', requireAuth, requirePermissions('dashboar
   const db = new WorkerDb(c.env);
   const cutoff = new Date(Date.now() + 30 * 86400 * 1000);
   const now = new Date();
+  const isStaging = c.env.NODE_ENV === 'staging';
+  const routeStartedAt = isStaging ? performance.now() : 0;
+  const operationTimings: Record<string, number> | undefined = isStaging ? {} : undefined;
+
+  const timed = async <T>(
+    label: string,
+    operation: () => Promise<T>,
+  ): Promise<T> => {
+    if (!isStaging) {
+      return operation();
+    }
+
+    const startedAt = performance.now();
+
+    try {
+      return await operation();
+    } finally {
+      operationTimings![label] = Number(
+        (performance.now() - startedAt).toFixed(1),
+      );
+    }
+  };
+  const parallelDbStartedAt = isStaging ? performance.now() : 0;
   const [
     totalCustomers,
     totalEnquiries,
@@ -341,36 +364,36 @@ parityRoutes.get('/dashboard/summary', requireAuth, requirePermissions('dashboar
     paymentAgg,
     expenseAgg,
   ] = await Promise.all([
-    db.count(COLLECTIONS.CUSTOMERS),
-    db.count(COLLECTIONS.ENQUIRIES),
-    db.count(COLLECTIONS.ENQUIRIES, { leadStatus: 'NEW' }),
-    db.count(COLLECTIONS.PROJECTS),
-    db.count(COLLECTIONS.PROJECTS, { status: { $in: ['PLANNED', 'IN_PROGRESS'] } }),
-    db.count(COLLECTIONS.SITES),
-    db.count(COLLECTIONS.TECHNICIANS, { isActive: true }),
-    db.count(COLLECTIONS.JOBS, { status: { $in: ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS'] } }),
-    db.count(COLLECTIONS.JOBS, { status: 'COMPLETED' }),
-    db.count(COLLECTIONS.MATERIAL_REQUESTS, { status: 'PENDING' }),
-    db.count(COLLECTIONS.QUOTATIONS, { status: { $in: ['DRAFT', 'SENT', 'VIEWED'] } }),
-    db.count(COLLECTIONS.AMC_CONTRACTS, {
+    timed('customers.count', () => db.count(COLLECTIONS.CUSTOMERS)),
+    timed('enquiries.count', () => db.count(COLLECTIONS.ENQUIRIES)),
+    timed('enquiries.new', () => db.count(COLLECTIONS.ENQUIRIES, { leadStatus: 'NEW' })),
+    timed('projects.count', () => db.count(COLLECTIONS.PROJECTS)),
+    timed('projects.active', () => db.count(COLLECTIONS.PROJECTS, { status: { $in: ['PLANNED', 'IN_PROGRESS'] } })),
+    timed('sites.count', () => db.count(COLLECTIONS.SITES)),
+    timed('technicians.active', () => db.count(COLLECTIONS.TECHNICIANS, { isActive: true })),
+    timed('jobs.assigned', () => db.count(COLLECTIONS.JOBS, { status: { $in: ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS'] } })),
+    timed('jobs.completed', () => db.count(COLLECTIONS.JOBS, { status: 'COMPLETED' })),
+    timed('material_requests.pending', () => db.count(COLLECTIONS.MATERIAL_REQUESTS, { status: 'PENDING' })),
+    timed('quotations.pending', () => db.count(COLLECTIONS.QUOTATIONS, { status: { $in: ['DRAFT', 'SENT', 'VIEWED'] } })),
+    timed('amc.renewals', () => db.count(COLLECTIONS.AMC_CONTRACTS, {
       $or: [{ endDate: { $lte: cutoff } }, { nextServiceDate: { $lte: cutoff } }],
-    }),
-    db.find<Record<string, unknown>>(
+    })),
+    timed('projects.list', () => db.find<Record<string, unknown>>(
       COLLECTIONS.PROJECTS,
       { status: { $in: ['PLANNED', 'IN_PROGRESS'] } },
       { sort: { updatedAt: -1 }, limit: 6 },
-    ),
-    db.find<Record<string, unknown>>(
+    )),
+    timed('jobs.list', () => db.find<Record<string, unknown>>(
       COLLECTIONS.JOBS,
       { status: { $in: ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS'] } },
       { sort: { scheduledDate: 1 }, limit: 6 },
-    ),
-    db.find<Record<string, unknown>>(
+    )),
+    timed('audit_logs.recent', () => db.find<Record<string, unknown>>(
       COLLECTIONS.AUDIT_LOGS,
       {},
       { sort: { createdAt: -1 }, limit: 8 },
-    ),
-    db.aggregate<Record<string, unknown>>(COLLECTIONS.INVOICES, [
+    )),
+    timed('invoices.aggregate', () => db.aggregate<Record<string, unknown>>(COLLECTIONS.INVOICES, [
       {
         $group: {
           _id: null,
@@ -392,20 +415,23 @@ parityRoutes.get('/dashboard/summary', requireAuth, requirePermissions('dashboar
           },
         },
       },
-    ]),
-    db.aggregate<{ totalCollected?: number }>(COLLECTIONS.PAYMENTS, [
+    ])),
+    timed('payments.aggregate', () => db.aggregate<{ totalCollected?: number }>(COLLECTIONS.PAYMENTS, [
       { $group: { _id: null, totalCollected: { $sum: { $ifNull: ['$amount', 0] } } } },
-    ]),
-    db.aggregate<{ totalExpenses?: number }>(COLLECTIONS.EXPENSES, [
+    ])),
+    timed('expenses.aggregate', () => db.aggregate<{ totalExpenses?: number }>(COLLECTIONS.EXPENSES, [
       { $group: { _id: null, totalExpenses: { $sum: { $ifNull: ['$amount', 0] } } } },
-    ]),
+    ])),
   ]);
+  const parallelDbWallMs = isStaging
+    ? Number((performance.now() - parallelDbStartedAt).toFixed(1))
+    : undefined;
 
   const invTotals = parseSummaryTotals(invoiceAgg[0]);
   const totalCollected = Number(paymentAgg[0]?.totalCollected || 0);
   const totalExpenses = Number(expenseAgg[0]?.totalExpenses || 0);
 
-  return ok(c, {
+  const response = ok(c, {
     totalCustomers,
     totalEnquiries,
     newEnquiries,
@@ -428,6 +454,19 @@ parityRoutes.get('/dashboard/summary', requireAuth, requirePermissions('dashboar
     monthlyAnalytics: [],
     recentActivities: recentActivities.map((a) => serializeDoc(a)),
   });
+
+  if (isStaging) {
+    console.info('dashboard.summary.timing', {
+      route: 'GET /api/v1/dashboard/summary',
+      parallelDbWallMs,
+      totalRouteMs: Number(
+        (performance.now() - routeStartedAt).toFixed(1),
+      ),
+      operationTimings,
+    });
+  }
+
+  return response;
 });
 
 parityRoutes.get('/finance/summary', requireAuth, requirePermissions('finance.read'), async (c) => {
