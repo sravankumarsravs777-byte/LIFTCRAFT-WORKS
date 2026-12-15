@@ -10,7 +10,7 @@
 - **Security Audit (`pnpm audit`):** Reduced from **40 advisories (17 high, 18 moderate, 5 low)** to **4 moderate advisories (0 critical, 0 high, 0 low)** via compatible version updates and targeted `pnpm.overrides` in `pnpm-workspace.yaml` with regenerated `pnpm-lock.yaml`. The remaining 4 moderate advisories require breaking major upgrades (`@nestjs/core` 10 → 11 and `@nestjs/cli` `glob` 10 → 13 / `minimatch` 9 → 11) and are deferred pending owner decision.
 - **Android Signing Security:** Removed `signingConfig signingConfigs.debug` from the `release` build type in `apps/technician-android/android/app/build.gradle`. Release signing now reads `LCW_UPLOAD_STORE_FILE`, `LCW_UPLOAD_STORE_PASSWORD`, `LCW_UPLOAD_KEY_ALIAS`, and `LCW_UPLOAD_KEY_PASSWORD` from environment variables, untracked `apps/technician-android/android/keystore.properties`, or external Gradle properties, and fails explicitly if release credentials are absent. Debug builds continue using the local untracked `debug.keystore`.
 - **Node.js 24 LTS Alignment:** Aligned root `package.json` `engines.node` to `>=22.11.0` (matching `@lcw/technician-android`), added `.nvmrc` (`24`) setting **Node.js 24 LTS** as the project standard, and updated `docs/05-requirements-risks-and-roadmap.md`.
-- **Environment & S3 Clarification:** Documented `INITIAL_SUPER_ADMIN_MOBILE`, `INITIAL_SUPER_ADMIN_PASSWORD`, `INITIAL_SUPER_ADMIN_NAME`, and `INITIAL_SUPER_ADMIN_EMAIL` in `.env.example`, and confirmed `STORAGE_DRIVER=s3` (`S3_*`) is **planned placeholder configuration** while `UploadsService` currently implements local filesystem storage (`STORAGE_DRIVER=local`) only.
+- **Environment & Storage Clarification:** Documented `INITIAL_SUPER_ADMIN_*` variables and standardized approved storage on Supabase Storage.
 - **Gradle Deprecation Review:** Documented upstream AGP 9 / React Native 0.88 deprecation warnings (`android.builtInKotlin=false`, `android.newDsl=false`, obsolete variant APIs) without forcing an unnecessary major Gradle or AGP upgrade.
 - **All Validation Checks Passed** (except `pnpm audit` returning exit code `1` solely due to the 4 deferred moderate advisories).
 
@@ -18,7 +18,7 @@
 
 ## 2. Changed Files
 
-- `.env.example` — Documented `INITIAL_SUPER_ADMIN_*` variables and clarified `STORAGE_DRIVER=local` (implemented) vs `S3_*` (planned placeholder).
+- `.env.example` — Documented `INITIAL_SUPER_ADMIN_*` variables and server-only Supabase Storage settings.
 - `.gitignore` — Added `keystore.properties` / `apps/technician-android/android/keystore.properties` and broadened `*.keystore` / `*.jks` ignore rules.
 - `.nvmrc` — Added (`24`) to standardize on Node.js 24 LTS.
 - `package.json` — Aligned `engines.node` from `>=20.0.0` to `>=22.11.0` (matching `@lcw/technician-android`, supporting Node.js 24 LTS).
@@ -109,11 +109,11 @@ Verified separately via `:app:signingReport --offline`, `:app:assembleRelease --
 
 ---
 
-## 6. Node.js, Environment & S3 Review
+## 6. Node.js, Environment & Storage Review
 
 - **Node.js Standard:** Root `package.json` `engines.node` updated to `>=22.11.0` matching `apps/technician-android/package.json`. `.nvmrc` created with `24` (Node.js 24 LTS standard). All workspace packages built, typechecked, and passed tests cleanly under installed Node `v26.14.0` (which satisfies `>=22.11.0`), with compatibility verified across Next.js `15.5.29`, NestJS `10.4.22`, and React Native `0.88.1`.
 - **Bootstrap Admin Env Vars:** `INITIAL_SUPER_ADMIN_MOBILE`, `INITIAL_SUPER_ADMIN_PASSWORD`, `INITIAL_SUPER_ADMIN_NAME`, and `INITIAL_SUPER_ADMIN_EMAIL` (consumed in `backend/api/src/users/users.service.ts`) are documented as optional one-time bootstrap settings in `.env.example`.
-- **S3 Configuration Status (`PLANNED`):** Code review of `backend/api/src/config/env.config.ts` and `backend/api/src/uploads/uploads.service.ts` confirms `UploadsService` currently implements **local filesystem storage (`STORAGE_DRIVER=local`) only** and has no AWS S3 / R2 client dependency (`@aws-sdk/client-s3`) or S3 upload path. All `S3_*` entries in `.env.example` are **planned staging/production configuration placeholders**, now explicitly marked as such in `.env.example`.
+- **Supabase Configuration Status:** The approved Worker implementation uses server-only Supabase Storage credentials, private/public bucket names, backend validation, MongoDB metadata, and short-lived signed URLs.
 
 ---
 
@@ -136,4 +136,4 @@ Verified separately via `:app:signingReport --offline`, `:app:assembleRelease --
 ## 8. Owner Decisions Recommended Next
 
 1. Approve whether to schedule a dedicated major upgrade milestone for **NestJS `10.x` → `11.x`** (`@nestjs/core`, `@nestjs/cli` / `glob` / `minimatch`) to clear the final 4 moderate audit advisories.
-2. When ready to switch `STORAGE_DRIVER=s3` in staging/production, implement the S3/R2 driver in `UploadsService` (using `@aws-sdk/client-s3`) before setting `STORAGE_DRIVER=s3`.
+2. Use server-only Supabase Storage credentials and keep private buckets inaccessible to anonymous users.

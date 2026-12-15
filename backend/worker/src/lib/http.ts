@@ -30,6 +30,8 @@ function defaultErrorName(status: number): string {
       return 'ThrottlerException';
     case 503:
       return 'ServiceUnavailableException';
+    case 502:
+      return 'BadGatewayException';
     default:
       return 'InternalServerErrorException';
   }
@@ -67,7 +69,7 @@ export function fail(
       path: new URL(c.req.url).pathname,
       timestamp: new Date().toISOString(),
     },
-    statusCode as 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503,
+    statusCode as 400 | 401 | 403 | 404 | 409 | 429 | 500 | 502 | 503,
   );
 }
 

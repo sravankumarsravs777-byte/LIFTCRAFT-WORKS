@@ -10,6 +10,11 @@ import {
   parseWorkerPagination,
 } from '../lib/pagination';
 import { requireAuth, requirePermissions, requireVerifiedTechnician } from '../middleware/auth';
+import {
+  createSignedStorageUrl,
+  deleteStoredFile,
+  storeFileInSupabase,
+} from '../lib/supabase-storage';
 import type { AppVariables, WorkerEnv } from '../types';
 
 type RouteMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -100,10 +105,8 @@ const routes: RouteSpec[] = [
   { method:'GET', path:'/technicians/:id', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.read', action:'get' },
 
   { method:'POST', path:'/verification/profile-photo', collection:COLLECTIONS.TECHNICIANS, technician:true, action:'action' },
-  { method:'POST', path:'/verification/documents', collection:COLLECTIONS.VERIFICATION_DOCUMENTS, technician:true, action:'create' },
   { method:'GET', path:'/verification/my-status', collection:COLLECTIONS.TECHNICIANS, technician:true, action:'get' },
   { method:'GET', path:'/verification/pending', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.verify', action:'list' },
-  { method:'GET', path:'/verification/documents/:docId/signed-url', collection:COLLECTIONS.VERIFICATION_DOCUMENTS, technician:true, action:'get' },
   { method:'POST', path:'/verification/:technicianId/decision', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.verify', action:'action' },
 
   { method:'GET', path:'/amc', collection:COLLECTIONS.AMC_CONTRACTS, permission:'projects.read', action:'list' },
@@ -193,8 +196,6 @@ const routes: RouteSpec[] = [
   { method:'POST', path:'/agreements/:id/upload-pdf', collection:COLLECTIONS.AGREEMENTS, permission:'projects.write', action:'action' },
   { method:'GET', path:'/documents', collection:COLLECTIONS.DOCUMENTS, permission:'projects.read', action:'list' },
   { method:'POST', path:'/documents', collection:COLLECTIONS.DOCUMENTS, permission:'projects.write', action:'create' },
-  { method:'POST', path:'/documents/:id/versions', collection:COLLECTIONS.DOCUMENTS, permission:'projects.write', action:'action' },
-  { method:'GET', path:'/documents/:id/signed-url', collection:COLLECTIONS.DOCUMENTS, permission:'projects.read', action:'get' },
   { method:'POST', path:'/documents/preview-pdf', collection:COLLECTIONS.DOCUMENTS, permission:'projects.read', action:'pdf' },
 
   { method:'POST', path:'/sync/push', technician:true, action:'create', collection:COLLECTIONS.SYNC_OPERATIONS },
@@ -315,7 +316,373 @@ function pdfResponse(c: any, title: string) {
   });
 }
 
+function maskDocumentNumber(value: string): string {
+  const clean = value.replace(/\s+/g, '').toUpperCase();
+  if (!clean) return '';
+  return `${'*'.repeat(Math.max(0, clean.length - 4))}${clean.slice(-4)}`;
+}
+
 export const parityRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
+
+parityRoutes.post(
+  '/mobile/uploads/media',
+  requireAuth,
+  requireVerifiedTechnician(),
+  async (c) => {
+    const form = await c.req.parseBody();
+    const file = form.file;
+    if (!(file instanceof File)) {
+      return fail(c, 400, 'File upload is required', 'BadRequestException');
+    }
+
+    const actor = c.get('user')!;
+    const documentNumber = String(form.documentNumber || '').trim();
+    const stored = await storeFileInSupabase(c.env, file, {
+      bucket: 'lcw-private-documents',
+      folder: `field/${actor.technicianCode || actor.userId}`,
+      allowedMimes: ['image/jpeg', 'image/png', 'image/webp'],
+    });
+    const db = new WorkerDb(c.env);
+    const now = new Date();
+    try {
+      await db.insertOne(COLLECTIONS.MEDIA_ASSETS, {
+        folder: 'FIELD_OPERATIONS',
+        title: file.name || 'Field media',
+        bucket: stored.bucket,
+        storageKey: stored.storageKey,
+        mimeType: stored.mimeType,
+        sizeBytes: stored.sizeBytes,
+        sha256Checksum: stored.sha256Checksum,
+        uploadedBy: toObjectId(actor.userId),
+        technicianId: actor.technicianId ? toObjectId(actor.technicianId) : undefined,
+        createdAt: now,
+        updatedAt: now,
+      });
+    } catch (err) {
+      await deleteStoredFile(c.env, stored.bucket, stored.storageKey);
+      throw err;
+    }
+
+    return ok(c, {
+      storageKey: stored.storageKey,
+      mimeType: stored.mimeType,
+      sizeBytes: stored.sizeBytes,
+    }, 201);
+  },
+);
+
+parityRoutes.post(
+  '/verification/documents',
+  requireAuth,
+  requireVerifiedTechnician(),
+  async (c) => {
+    const form = await c.req.parseBody();
+    const file = form.file;
+    const documentCategory = String(form.documentCategory || '');
+    const documentType = String(form.documentType || '').trim();
+    if (
+      !(file instanceof File) ||
+      !['IDENTITY_PROOF', 'ADDRESS_PROOF'].includes(documentCategory) ||
+      !documentType
+    ) {
+      return fail(c, 400, 'Document category, type, and file are required', 'BadRequestException');
+    }
+
+    const actor = c.get('user')!;
+    const documentNumber = String(form.documentNumber || '').trim();
+    const stored = await storeFileInSupabase(c.env, file, {
+      bucket: 'lcw-private-documents',
+      folder: `kyc/${actor.technicianCode || actor.userId}`,
+      allowedMimes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    });
+    const db = new WorkerDb(c.env);
+    const now = new Date();
+    const document = {
+      technicianId: toObjectId(actor.technicianId || ''),
+      userId: toObjectId(actor.userId),
+      documentCategory,
+      documentType,
+      documentContainsAddress: form.documentContainsAddress === 'true',
+      documentNumberMasked: documentNumber
+        ? maskDocumentNumber(documentNumber)
+        : undefined,
+      bucket: stored.bucket,
+      storageKey: stored.storageKey,
+      mimeType: stored.mimeType,
+      sizeBytes: stored.sizeBytes,
+      sha256Checksum: stored.sha256Checksum,
+      verificationStatus: 'PENDING',
+      createdAt: now,
+      updatedAt: now,
+    };
+    let inserted: Awaited<ReturnType<WorkerDb['insertOne']>>;
+    try {
+      inserted = await db.insertOne(COLLECTIONS.VERIFICATION_DOCUMENTS, document);
+    } catch (err) {
+      await deleteStoredFile(c.env, stored.bucket, stored.storageKey);
+      throw err;
+    }
+    await recordAuditLog(db, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'VERIFICATION_DOCUMENT_UPLOADED',
+      entityType: 'VerificationDocument',
+      entityId: String(inserted.insertedId),
+      afterState: {
+        documentCategory,
+        documentType,
+        mimeType: stored.mimeType,
+        sizeBytes: stored.sizeBytes,
+      },
+    });
+
+    return ok(c, {
+      document: serializeDoc({ _id: inserted.insertedId, ...document }),
+    }, 201);
+  },
+);
+
+parityRoutes.get(
+  '/verification/documents/:docId/signed-url',
+  requireAuth,
+  async (c) => {
+    const id = toObjectId(c.req.param('docId'));
+    if (!id) return fail(c, 400, 'Invalid document ID', 'BadRequestException');
+    const actor = c.get('user')!;
+    const db = new WorkerDb(c.env);
+    const document = await db.findOne<{
+      technicianId?: unknown;
+      bucket: 'lcw-private-documents';
+      storageKey: string;
+      mimeType: string;
+    }>(COLLECTIONS.VERIFICATION_DOCUMENTS, { _id: id });
+    if (!document) return fail(c, 404, 'Document not found', 'NotFoundException');
+    const canVerify =
+      actor.role === 'SUPER_ADMIN' ||
+      actor.permissions.includes('*') ||
+      actor.permissions.includes('technicians.verify');
+    const ownsDocument =
+      actor.technicianId &&
+      document.technicianId &&
+      String(document.technicianId) === actor.technicianId;
+    if (!canVerify && !ownsDocument) {
+      return fail(c, 403, 'Document access is forbidden', 'ForbiddenException');
+    }
+    const signedUrl = await createSignedStorageUrl(
+      c.env,
+      document.bucket,
+      document.storageKey,
+      300,
+    );
+    await recordAuditLog(db, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'VERIFICATION_DOCUMENT_ACCESS_GRANTED',
+      entityType: 'VerificationDocument',
+      entityId: String(id),
+    });
+    return ok(c, {
+      signedUrl,
+      signedPath: new URL(signedUrl).pathname,
+      expiresInSeconds: 300,
+      mimeType: document.mimeType,
+    });
+  },
+);
+
+parityRoutes.post(
+  '/documents',
+  requireAuth,
+  requirePermissions('projects.write'),
+  async (c) => {
+    const form = await c.req.parseBody();
+    const file = form.file;
+    const title = String(form.title || '').trim();
+    const category = String(form.category || '').trim();
+    if (!(file instanceof File) || !title || !category) {
+      return fail(c, 400, 'File, title, and category are required', 'BadRequestException');
+    }
+
+    const stored = await storeFileInSupabase(c.env, file, {
+      bucket: 'lcw-private-documents',
+      folder: `documents/${category.toLowerCase()}`,
+      allowedMimes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    });
+    const db = new WorkerDb(c.env);
+    const actor = c.get('user')!;
+    const now = new Date();
+    const documentCode = await db.nextCode('DOCUMENT', LCW_ID_PREFIXES.DOCUMENT);
+    const customerId = typeof form.customerId === 'string'
+      ? toObjectId(form.customerId)
+      : null;
+    const projectId = typeof form.projectId === 'string'
+      ? toObjectId(form.projectId)
+      : null;
+    const document = {
+      documentCode,
+      category,
+      title,
+      referenceCode: String(form.referenceCode || '').trim() || undefined,
+      customerId,
+      projectId,
+      note: String(form.note || '').trim() || undefined,
+      currentVersion: 1,
+      versions: [{
+        version: 1,
+        fileName: file.name,
+        bucket: stored.bucket,
+        storageKey: stored.storageKey,
+        mimeType: stored.mimeType,
+        sizeBytes: stored.sizeBytes,
+        sha256Checksum: stored.sha256Checksum,
+        uploadedAt: now,
+        note: String(form.note || '').trim() || undefined,
+      }],
+      createdBy: toObjectId(actor.userId),
+      createdAt: now,
+      updatedAt: now,
+    };
+    let inserted: Awaited<ReturnType<WorkerDb['insertOne']>>;
+    try {
+      inserted = await db.insertOne(COLLECTIONS.DOCUMENTS, document);
+    } catch (err) {
+      await deleteStoredFile(c.env, stored.bucket, stored.storageKey);
+      throw err;
+    }
+    await recordAuditLog(db, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'DOCUMENT_UPLOADED',
+      entityType: 'Document',
+      entityId: String(inserted.insertedId),
+      afterState: { documentCode, category, title },
+    });
+    return ok(c, serializeDoc({ _id: inserted.insertedId, ...document }), 201);
+  },
+);
+
+parityRoutes.post(
+  '/documents/:id/versions',
+  requireAuth,
+  requirePermissions('projects.write'),
+  async (c) => {
+    const id = toObjectId(c.req.param('id'));
+    if (!id) return fail(c, 400, 'Invalid document ID', 'BadRequestException');
+    const form = await c.req.parseBody();
+    const file = form.file;
+    if (!(file instanceof File)) {
+      return fail(c, 400, 'File upload is required', 'BadRequestException');
+    }
+    const db = new WorkerDb(c.env);
+    const before = await db.findOne<{
+      category: string;
+      currentVersion: number;
+      versions?: unknown[];
+    }>(COLLECTIONS.DOCUMENTS, { _id: id });
+    if (!before) return fail(c, 404, 'Document not found', 'NotFoundException');
+    const stored = await storeFileInSupabase(c.env, file, {
+      bucket: 'lcw-private-documents',
+      folder: `documents/${before.category.toLowerCase()}`,
+      allowedMimes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    });
+    const now = new Date();
+    const nextVersion = Number(before.currentVersion || 0) + 1;
+    const version = {
+      version: nextVersion,
+      fileName: file.name,
+      bucket: stored.bucket,
+      storageKey: stored.storageKey,
+      mimeType: stored.mimeType,
+      sizeBytes: stored.sizeBytes,
+      sha256Checksum: stored.sha256Checksum,
+      uploadedAt: now,
+      note: String(form.note || '').trim() || undefined,
+    };
+    const updated = await db.findOneAndUpdate(COLLECTIONS.DOCUMENTS, { _id: id }, {
+      $set: {
+        currentVersion: nextVersion,
+        updatedAt: now,
+      },
+      $push: { versions: version },
+    });
+    if (!updated) {
+      await deleteStoredFile(c.env, stored.bucket, stored.storageKey);
+      return fail(c, 404, 'Document not found', 'NotFoundException');
+    }
+    return ok(c, serializeDoc(updated));
+  },
+);
+
+parityRoutes.get(
+  '/documents/:id/signed-url',
+  requireAuth,
+  requirePermissions('projects.read'),
+  async (c) => {
+    const id = toObjectId(c.req.param('id'));
+    if (!id) return fail(c, 400, 'Invalid document ID', 'BadRequestException');
+    const versionNumber = Number(c.req.query('version') || 0);
+    const document = await new WorkerDb(c.env).findOne<{
+      versions?: Array<{
+        version: number;
+        fileName: string;
+        bucket: 'lcw-private-documents';
+        storageKey: string;
+      }>;
+    }>(COLLECTIONS.DOCUMENTS, { _id: id });
+    const version =
+      document?.versions?.find((item) =>
+        versionNumber > 0 ? item.version === versionNumber : true,
+      ) ||
+      document?.versions?.[document.versions.length - 1];
+    if (!version) return fail(c, 404, 'Document version not found', 'NotFoundException');
+    const signedUrl = await createSignedStorageUrl(
+      c.env,
+      version.bucket,
+      version.storageKey,
+      300,
+    );
+    return ok(c, {
+      signedUrl,
+      signedPath: new URL(signedUrl).pathname,
+      fileName: version.fileName,
+      expiresInSeconds: 300,
+    });
+  },
+);
+
+parityRoutes.delete(
+  '/documents/:id',
+  requireAuth,
+  requirePermissions('projects.write'),
+  async (c) => {
+    const id = toObjectId(c.req.param('id'));
+    if (!id) return fail(c, 400, 'Invalid document ID', 'BadRequestException');
+    const db = new WorkerDb(c.env);
+    const document = await db.findOne<{
+      versions?: Array<{
+        bucket: 'lcw-private-documents';
+        storageKey: string;
+      }>;
+    }>(COLLECTIONS.DOCUMENTS, { _id: id });
+    if (!document) return fail(c, 404, 'Document not found', 'NotFoundException');
+    for (const version of document.versions || []) {
+      await deleteStoredFile(c.env, version.bucket, version.storageKey);
+    }
+    const deleted = await db.deleteOne(COLLECTIONS.DOCUMENTS, { _id: id });
+    if (!deleted.deletedCount) {
+      return fail(c, 404, 'Document not found', 'NotFoundException');
+    }
+    const actor = c.get('user')!;
+    await recordAuditLog(db, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'DOCUMENT_DELETED',
+      entityType: 'Document',
+      entityId: String(id),
+    });
+    return ok(c, { deleted: true, id: String(id) });
+  },
+);
 
 parityRoutes.get('/dashboard/summary', requireAuth, requirePermissions('dashboard.read'), async (c) => {
   const db = new WorkerDb(c.env);

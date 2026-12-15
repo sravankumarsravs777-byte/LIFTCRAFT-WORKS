@@ -8,7 +8,11 @@ import {
   paginatedOk,
   parseWorkerPagination,
 } from '../lib/pagination';
-import { resolveR2Bucket, storeFileInR2 } from '../lib/r2-storage';
+import {
+  deleteStoredFile,
+  publicStorageUrl,
+  storeFileInSupabase,
+} from '../lib/supabase-storage';
 import { rateLimit, requireAuth, requirePermissions } from '../middleware/auth';
 import type { AppVariables, WorkerEnv } from '../types';
 
@@ -27,11 +31,28 @@ mediaRoutes.post(
       return fail(c, 400, 'Image file is required', 'BadRequestException');
     }
 
-    const stored = await storeFileInR2(c.env, file, {
-      bucket: 'lcw-public-website',
+    const stored = await storeFileInSupabase(c.env, file, {
+      bucket: 'lcw-public-media',
       folder: 'enquiries',
       allowedMimes: UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES,
     });
+    const now = new Date();
+    try {
+      await new WorkerDb(c.env).insertOne(COLLECTIONS.MEDIA_ASSETS, {
+        folder: 'ENQUIRIES',
+        title: file.name || 'Enquiry attachment',
+        bucket: stored.bucket,
+        storageKey: stored.storageKey,
+        mimeType: stored.mimeType,
+        sizeBytes: stored.sizeBytes,
+        sha256Checksum: stored.sha256Checksum,
+        createdAt: now,
+        updatedAt: now,
+      });
+    } catch (err) {
+      await deleteStoredFile(c.env, stored.bucket, stored.storageKey);
+      throw err;
+    }
 
     return ok(c, stored, 201);
   },
@@ -50,21 +71,12 @@ mediaRoutes.get('/public/media/:id/file', async (c) => {
   }>(COLLECTIONS.MEDIA_ASSETS, { _id: oid });
   if (!asset) return fail(c, 404, 'Media asset not found', 'NotFoundException');
 
-  const bucketName = asset.bucket || 'lcw-public-website';
-  if (bucketName !== 'lcw-public-website') {
+  const bucketName = asset.bucket || 'lcw-public-media';
+  if (bucketName !== 'lcw-public-media') {
     return fail(c, 404, 'Media asset not public', 'NotFoundException');
   }
 
-  const bucket = resolveR2Bucket(c.env, bucketName);
-  const object = await bucket.get(asset.storageKey);
-  if (!object) {
-    return fail(c, 404, 'Stored file not found in R2', 'NotFoundException');
-  }
-
-  const headers = new Headers();
-  headers.set('Content-Type', asset.mimeType || 'application/octet-stream');
-  headers.set('Cache-Control', 'public, max-age=3600');
-  return new Response(object.body, { status: 200, headers });
+  return c.redirect(publicStorageUrl(c.env, asset.storageKey), 302);
 });
 
 mediaRoutes.get(
@@ -125,8 +137,8 @@ mediaRoutes.post(
     const rejectDuplicate = form.rejectDuplicate === 'true';
 
     const folderSlug = folder.toLowerCase().replace(/_/g, '-');
-    const stored = await storeFileInR2(c.env, file, {
-      bucket: 'lcw-public-website',
+    const stored = await storeFileInSupabase(c.env, file, {
+      bucket: 'lcw-public-media',
       folder: `cms/${folderSlug}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_CMS_MEDIA_MIME_TYPES,
     });
@@ -138,8 +150,7 @@ mediaRoutes.post(
     }>(COLLECTIONS.MEDIA_ASSETS, { sha256Checksum: stored.sha256Checksum });
 
     if (existingDuplicate && rejectDuplicate) {
-      const bucket = resolveR2Bucket(c.env, stored.bucket);
-      await bucket.delete(stored.storageKey);
+      await deleteStoredFile(c.env, stored.bucket, stored.storageKey);
       return fail(
         c,
         409,
@@ -285,12 +296,11 @@ mediaRoutes.delete(
     }>(COLLECTIONS.MEDIA_ASSETS, { _id: oid });
     if (!asset) return fail(c, 404, 'Media asset not found');
 
-    const bucketName = asset.bucket || 'lcw-public-website';
-    if (bucketName === 'lcw-private-kyc') {
+    const bucketName = asset.bucket || 'lcw-public-media';
+    if (bucketName === 'lcw-private-documents') {
       return fail(c, 404, 'Media asset not found', 'NotFoundException');
     }
-    const bucket = resolveR2Bucket(c.env, bucketName);
-    await bucket.delete(asset.storageKey);
+    await deleteStoredFile(c.env, 'lcw-public-media', asset.storageKey);
 
     await db.deleteOne(COLLECTIONS.MEDIA_ASSETS, { _id: oid });
     const actor = c.get('user')!;

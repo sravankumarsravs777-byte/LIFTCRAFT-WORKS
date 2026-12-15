@@ -7,7 +7,11 @@ See [docs/deployment.md](../../docs/deployment.md) for the complete production e
   ```powershell
   powershell -File infrastructure/scripts/verify-all.ps1
   ```
-- **API Readiness Probe:**
+- **Worker staging dry-run:**
   ```powershell
-  curl.exe -fsS http://localhost:4000/api/v1/health/ready
+  pnpm --filter @lcw/worker exec wrangler deploy --env staging --dry-run
+  ```
+- **Staging API readiness probe:**
+  ```powershell
+  curl.exe -fsS https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/health/ready
   ```

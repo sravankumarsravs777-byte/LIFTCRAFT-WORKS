@@ -9,7 +9,7 @@
    - Do **not** store full Aadhaar numbers in plaintext fields or logs. Store only masked digits (`XXXX-XXXX-1234`) when needed for display, or envelope-encrypted (`AES-256-GCM`) references.
    - Encourage/support masked Aadhaar uploads (VID / last-4-digits visible).
 4. **Private Storage, Encryption at Rest & Zero Public URLs:**
-   - Identity proofs and address proofs are encrypted at rest (`AES-256-GCM` application-level envelope encryption plus private storage SSE-S3/KMS) inside a **private bucket** (`lcw-private-kyc`) with public access blocked at policy level.
+   - Identity proofs and address proofs are encrypted at rest and stored in the private Supabase bucket `lcw-private-documents`; public access is blocked.
    - Authorized Admins view KYC documents strictly through authenticated, short-lived (60–120 sec) signed/streamed responses via `/api/v1/verification/documents/:docId/signed-url` (never exposed via public URLs).
 5. **Mandatory Document Access Audit Logs:**
    - Every KYC document view, download link generation, approval, or rejection writes an immutable record to `auditLogs` (`actorUserId`, `documentId`, `ipAddress`, `timestamp`).
@@ -22,9 +22,8 @@
 ## 2. File & Media Storage Security
 
 - **Buckets:**
-  - `lcw-private-kyc`: Technician identity/address proofs (strictly private, server-encrypted SSE-S3/KMS).
-  - `lcw-operations-media`: Site photos, work reports, material photos, project docs (private by default, served via signed URLs to authenticated CRM/assigned technicians).
-  - `lcw-public-website`: Approved portfolio images only.
+  - `lcw-private-documents`: Technician identity/address proofs and project documents (strictly private, served via short-lived signed URLs).
+  - `lcw-public-media`: Approved public website and portfolio assets only.
 - **Upload Validation Rules (NestJS):**
   - Validate **magic bytes** (`file-type`), not just file extension or `Content-Type` header.
   - Allowed MIME types: `image/jpeg`, `image/png`, `image/webp` (photos); `application/pdf` (project/KYC docs).

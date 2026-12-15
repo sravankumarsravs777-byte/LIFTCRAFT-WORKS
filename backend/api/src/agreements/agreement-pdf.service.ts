@@ -274,7 +274,7 @@ export class AgreementPdfService {
     if (!storageKey) return undefined;
     try {
       const buf = await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
+        'lcw-private-documents',
         storageKey,
         false,
       );

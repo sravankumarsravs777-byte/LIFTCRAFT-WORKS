@@ -280,7 +280,7 @@ export class ProjectsService {
     if (!project) throw new NotFoundException('Project not found');
 
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `projects/${project.projectCode}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_KYC_MIME_TYPES,
       encrypt: false,
@@ -345,7 +345,7 @@ export class ProjectsService {
     );
     const stored = await this.uploadsService.storeBuffer({
       buffer: pdfBuffer,
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `certificates/${project.projectCode}`,
       fileName: `${allocated.documentNumber}.pdf`,
       mimeType: 'application/pdf',
@@ -465,7 +465,7 @@ export class ProjectsService {
 
     if (project.completionCertPdfKey && project.completionCertCode) {
       const buffer = await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
+        'lcw-private-documents',
         project.completionCertPdfKey,
         false,
       );

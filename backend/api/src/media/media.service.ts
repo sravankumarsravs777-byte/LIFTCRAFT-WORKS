@@ -70,7 +70,7 @@ export class MediaService {
 
     const folderSlug = folder.toLowerCase().replace(/_/g, '-');
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-public-website',
+      bucket: 'lcw-public-media',
       folder: `cms/${folderSlug}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_CMS_MEDIA_MIME_TYPES,
       encrypt: false,

@@ -291,7 +291,7 @@ export class AgreementsService implements OnModuleInit {
     }
 
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `agreements/templates/${template.templateKey}`,
       allowedMimes: ['image/png', 'image/jpeg'],
       encrypt: false,
@@ -330,7 +330,7 @@ export class AgreementsService implements OnModuleInit {
       throw new NotFoundException('No custom logo uploaded for this template');
     }
     const buffer = await this.uploadsService.readFileBuffer(
-      'lcw-operations-media',
+      'lcw-private-documents',
       template.companyLogoStorageKey,
       false,
     );
@@ -1411,7 +1411,7 @@ export class AgreementsService implements OnModuleInit {
     }
 
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `agreements/${id}/signatures`,
       allowedMimes: ['image/png', 'image/jpeg'],
       encrypt: false,
@@ -1460,7 +1460,7 @@ export class AgreementsService implements OnModuleInit {
       throw new NotFoundException('No customer signature image uploaded');
     }
     const buffer = await this.uploadsService.readFileBuffer(
-      'lcw-operations-media',
+      'lcw-private-documents',
       agreement.customerSignatureStorageKey,
       false,
     );
@@ -1487,7 +1487,7 @@ export class AgreementsService implements OnModuleInit {
     if (!file) throw new BadRequestException('PDF file required');
 
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `agreements/${id}/versions`,
       allowedMimes: ['application/pdf'],
       encrypt: false,
@@ -1534,7 +1534,7 @@ export class AgreementsService implements OnModuleInit {
         size: buffer.length,
       } as Express.Multer.File,
       {
-        bucket: 'lcw-operations-media',
+        bucket: 'lcw-private-documents',
         folder: `agreements/${agreement._id.toString()}/snapshots`,
         allowedMimes: ['application/pdf'],
         encrypt: false,
@@ -1801,7 +1801,7 @@ export class AgreementsService implements OnModuleInit {
     actorRole: string,
   ) {
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `documents/${dto.projectId || dto.customerId || 'general'}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_KYC_MIME_TYPES,
       encrypt: false,
@@ -1865,7 +1865,7 @@ export class AgreementsService implements OnModuleInit {
     if (!doc) throw new NotFoundException('Document not found');
 
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `documents/${doc.projectId?.toString() || doc.customerId?.toString() || 'general'}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_KYC_MIME_TYPES,
       encrypt: false,
@@ -1908,7 +1908,7 @@ export class AgreementsService implements OnModuleInit {
           : doc.versions[doc.versions.length - 1];
         if (!v) throw new NotFoundException('Document version not found');
         const token = this.uploadsService.createSignedDownloadToken({
-          bucket: 'lcw-operations-media',
+          bucket: 'lcw-private-documents',
           storageKey: v.storageKey,
           mimeType: v.mimeType,
           encrypted: false,

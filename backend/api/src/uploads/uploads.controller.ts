@@ -36,7 +36,7 @@ export class UploadsController {
   )
   async uploadEnquiryImage(@UploadedFile() file: Express.Multer.File) {
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-public-website',
+      bucket: 'lcw-public-media',
       folder: 'enquiries',
       allowedMimes: UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES,
       encrypt: false,
@@ -63,7 +63,7 @@ export class UploadsController {
     @UploadedFile() file: Express.Multer.File,
   ) {
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `field/${user.technicianCode || 'unknown'}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES,
       encrypt: false,

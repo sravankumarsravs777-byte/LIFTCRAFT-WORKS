@@ -276,7 +276,7 @@ export class SettingsService {
     }
 
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `settings/${kind}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES,
       encrypt: false,
@@ -305,7 +305,7 @@ export class SettingsService {
 
     // Delete old asset only AFTER DB replacement succeeds
     if (previousKey && previousKey !== stored.storageKey) {
-      await this.uploadsService.deleteFile('lcw-operations-media', previousKey);
+      await this.uploadsService.deleteFile('lcw-private-documents', previousKey);
     }
 
     await this.auditLogsService.log({
@@ -347,7 +347,7 @@ export class SettingsService {
     await doc.save();
 
     if (oldKey) {
-      await this.uploadsService.deleteFile('lcw-operations-media', oldKey);
+      await this.uploadsService.deleteFile('lcw-private-documents', oldKey);
     }
 
     await this.auditLogsService.log({
@@ -382,7 +382,7 @@ export class SettingsService {
       throw new NotFoundException(`No ${kind} image configured`);
     }
     const buffer = await this.uploadsService.readFileBuffer(
-      'lcw-operations-media',
+      'lcw-private-documents',
       key,
       false,
     );

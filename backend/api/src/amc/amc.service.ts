@@ -387,7 +387,7 @@ export class AmcService {
 
     if (contract.pdfSnapshotStorageKey) {
       const buffer = await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
+        'lcw-private-documents',
         contract.pdfSnapshotStorageKey,
         false,
       );
@@ -408,7 +408,7 @@ export class AmcService {
     const buffer = await this.renderAmcBuffer(contract, 'agreement', snapshot);
     const stored = await this.uploadsService.storeBuffer({
       buffer,
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `amc/${contract.contractCode}`,
       fileName: `${contract.contractCode}.pdf`,
       mimeType: 'application/pdf',
@@ -470,7 +470,7 @@ export class AmcService {
     const pdfBuffer = await this.renderAmcBuffer(contract, 'renewal', snapshot);
     const stored = await this.uploadsService.storeBuffer({
       buffer: pdfBuffer,
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `amc/${contract.contractCode}`,
       fileName: `${allocated.documentNumber}.pdf`,
       mimeType: 'application/pdf',
@@ -506,7 +506,7 @@ export class AmcService {
 
     if (contract.renewalPdfKey && contract.renewalCode) {
       const buffer = await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
+        'lcw-private-documents',
         contract.renewalPdfKey,
         false,
       );

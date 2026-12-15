@@ -450,7 +450,7 @@ export class JobsService {
     );
     const stored = await this.uploadsService.storeBuffer({
       buffer: pdfBuffer,
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `service-reports/${job.jobCode}`,
       fileName: `${job.serviceReportCode}.pdf`,
       mimeType: 'application/pdf',
@@ -562,7 +562,7 @@ export class JobsService {
 
     if (job.serviceReportPdfKey && job.serviceReportCode) {
       const buffer = await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
+        'lcw-private-documents',
         job.serviceReportPdfKey,
         false,
       );

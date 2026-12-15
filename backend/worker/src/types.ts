@@ -14,15 +14,12 @@ export interface WorkerEnv {
   CORS_ORIGINS?: string;
   WEBSITE_URL?: string;
   CRM_URL?: string;
-  STORAGE_DRIVER?: string;
-  R2_ACCOUNT_ID?: string;
-  R2_ACCESS_KEY_ID?: string;
-  R2_SECRET_ACCESS_KEY?: string;
-  R2_BUCKET_NAME?: string;
+  STORAGE_DRIVER?: 'supabase';
+  SUPABASE_URL?: string;
+  SUPABASE_SECRET_KEY?: string;
+  SUPABASE_PUBLIC_BUCKET?: string;
+  SUPABASE_PRIVATE_BUCKET?: string;
   MONGO_POOL: DurableObjectNamespace<MongoPoolDO>;
-  R2_PUBLIC?: R2Bucket;
-  R2_MEDIA?: R2Bucket;
-  R2_KYC?: R2Bucket;
 }
 
 export interface AuthenticatedWorkerUser {

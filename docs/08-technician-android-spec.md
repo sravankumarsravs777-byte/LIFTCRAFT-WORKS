@@ -34,7 +34,7 @@ Replace the example JDK path with the actual installation path. Persist these va
    - Aadhaar, PAN Card, Voter ID, Driving Licence, or Passport.
    - If the selected identity document does not contain a valid residential address (e.g., PAN Card), the app enforces a separate acceptable Address Proof upload.
 3. **Informed Consent & Security:**
-   - Explicit consent screen prior to document upload; documents uploaded directly to private storage (`lcw-private-kyc`), never exposed via public URLs, with masked/encrypted identifiers and audit-logged admin review.
+   - Explicit consent screen prior to document upload; documents uploaded directly to private Supabase storage (`lcw-private-documents`), never exposed via public URLs, with masked/encrypted identifiers and audit-logged admin review.
 4. **Verification Lifecycle:**
    - `PENDING` -> `UNDER_REVIEW` -> `VERIFIED` / `REJECTED` / `RESUBMIT_REQUIRED`
    - Unique **Technician ID** (`LCW-TECH-0001`) assigned on registration.

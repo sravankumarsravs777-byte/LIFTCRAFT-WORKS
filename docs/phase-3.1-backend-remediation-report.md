@@ -82,7 +82,7 @@ All required commands were executed cleanly after final code edits:
 2. **KYC Retention Gaps Outside `REJECTED` (Intentional Stop — No Policy Invented):**
    - `UPLOAD_LIMITS.KYC_RETENTION_DAYS_REJECTED = 90` is enforced for `REJECTED` documents (with `legalHold` and `APPROVED`/`VERIFIED` protections).
    - Automatic deletion was **not** implemented for offboarded `APPROVED` technician KYC records (docs reference a `"statutory audit period"` without a concrete day count) or abandoned `PENDING` onboarding uploads (no numeric timeout documented).
-3. **`STORAGE_DRIVER=s3` Not Implemented:** `UploadsService` supports `STORAGE_DRIVER=local` only; `S3_*` settings remain planned placeholders for future S3/R2 integration.
+3. **Storage Architecture:** Production storage uses Supabase through the Cloudflare Worker; legacy local storage is not the approved runtime path.
 4. **Remaining `pnpm audit` Moderate Advisories:** Per Phase 2.1 and Phase 3.1 constraints (do not upgrade NestJS 10 to 11), the 4 moderate advisories on `@nestjs/core` `10.4.22` and `@nestjs/cli` (`glob`/`minimatch`) remain deferred.
 
 ---

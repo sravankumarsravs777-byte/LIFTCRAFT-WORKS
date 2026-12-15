@@ -177,7 +177,7 @@ export class FinanceService {
     const buffer = await this.renderLiveInvoicePdf(invoice);
     const stored = await this.uploadsService.storeBuffer({
       buffer,
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `invoices/${invoice.invoiceCode}`,
       fileName: `${invoice.invoiceCode}.pdf`,
       mimeType: 'application/pdf',
@@ -199,7 +199,7 @@ export class FinanceService {
     const buffer = await this.renderLiveAdvancePdf(advance);
     const stored = await this.uploadsService.storeBuffer({
       buffer,
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `advances/${advance.advanceCode}`,
       fileName: `${advance.advanceCode}.pdf`,
       mimeType: 'application/pdf',
@@ -222,7 +222,7 @@ export class FinanceService {
     const code = payment.receiptCode || payment.paymentCode;
     const stored = await this.uploadsService.storeBuffer({
       buffer,
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `receipts/${code}`,
       fileName: `${code}.pdf`,
       mimeType: 'application/pdf',
@@ -887,7 +887,7 @@ export class FinanceService {
 
     if (!adv.isDraft && adv.pdfSnapshotStorageKey) {
       const buffer = await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
+        'lcw-private-documents',
         adv.pdfSnapshotStorageKey,
         false,
       );
@@ -2329,7 +2329,7 @@ export class FinanceService {
     const code = payment.receiptCode || payment.paymentCode;
     if (payment.pdfSnapshotStorageKey) {
       const buffer = await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
+        'lcw-private-documents',
         payment.pdfSnapshotStorageKey,
         false,
       );
@@ -2730,7 +2730,7 @@ export class FinanceService {
 
     if (!inv.isDraft && inv.pdfSnapshotStorageKey) {
       const buffer = await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
+        'lcw-private-documents',
         inv.pdfSnapshotStorageKey,
         false,
       );

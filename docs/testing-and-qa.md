@@ -9,7 +9,7 @@
 | **TypeScript Check** | `pnpm run typecheck` | Runs `tsc --noEmit` across all workspaces |
 | **Shared Unit Tests** | `pnpm --filter @lcw/shared run test` | `1` suite (`4` tests): brand tokens, `LCW-*` codes, Indian mobile/email validation, KYC masking |
 | **Backend Unit Tests** | `pnpm --filter @lcw/api run test` | NestJS unit tests |
-| **Worker Unit Tests** | `pnpm --filter @lcw/worker run test` | Worker auth, CORS, R2, pagination, and technician onboarding tests |
+| **Worker Unit Tests** | `pnpm --filter @lcw/worker run test` | Worker auth, CORS, Supabase Storage, pagination, and technician onboarding tests |
 | **Backend E2E Suites** | `pnpm --filter @lcw/api run test:e2e` | `7` suites (`15` tests) against isolated `mongodb-memory-server`: `platform`, `security`, `remediation`, `phase2-rbac-mfa`, `phase3-quotations-finance`, `phase4-amc-hr-projects`, `phase6-mobile-parity` |
 | **Android Unit & Lint** | `pnpm --filter @lcw/technician-android run test` & `lint` | Jest suites plus ESLint (`0` errors) |
 | **Full Verification** | `powershell -File infrastructure/scripts/verify-all.ps1` | Runs lint, build, typecheck, unit tests, and E2E suites sequentially |

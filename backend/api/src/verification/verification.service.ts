@@ -121,7 +121,7 @@ export class VerificationService implements OnModuleInit, OnModuleDestroy {
     if (!tech) throw new NotFoundException('Technician not found');
 
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `technicians/${tech.technicianCode}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES,
       encrypt: false,
@@ -150,7 +150,7 @@ export class VerificationService implements OnModuleInit, OnModuleDestroy {
     if (!tech) throw new NotFoundException('Technician not found');
 
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-private-kyc',
+      bucket: 'lcw-private-documents',
       folder: `kyc/${tech.technicianCode}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_KYC_MIME_TYPES,
       encrypt: true,

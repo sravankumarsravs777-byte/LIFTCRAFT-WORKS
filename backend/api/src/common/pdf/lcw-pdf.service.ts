@@ -184,7 +184,7 @@ export class LcwPdfService {
     if (!storageKey) return undefined;
     try {
       return await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
+        'lcw-private-documents',
         storageKey,
         false,
       );

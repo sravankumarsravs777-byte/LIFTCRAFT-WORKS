@@ -16,7 +16,10 @@ import { recordAuditLog } from '../lib/audit';
 import { hashPasswordPbkdf2, sha256Hex } from '../lib/crypto';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
 import { fail, ok } from '../lib/http';
-import { resolveR2Bucket, storeFileInR2 } from '../lib/r2-storage';
+import {
+  createSignedStorageUrl,
+  storeFileInSupabase,
+} from '../lib/supabase-storage';
 import {
   rateLimit,
   requireAuth,
@@ -86,7 +89,7 @@ interface RegistrationRequestRecord {
   documents?: Array<{
     category: 'IDENTITY_PROOF';
     documentType: string;
-    bucket: 'lcw-private-kyc';
+    bucket: 'lcw-private-documents';
     storageKey: string;
     mimeType: string;
     sizeBytes: number;
@@ -546,8 +549,8 @@ technicianOnboardingRoutes.post(
       return fail(c, 409, 'Registration request is no longer editable', 'ConflictException');
     }
 
-    const stored = await storeFileInR2(c.env, file, {
-      bucket: 'lcw-private-kyc',
+    const stored = await storeFileInSupabase(c.env, file, {
+      bucket: 'lcw-private-documents',
       folder: `technician-registration/${request.requestCode}`,
       allowedMimes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
     });
@@ -997,9 +1000,12 @@ technicianOnboardingRoutes.get(
     );
     const document = request?.documents?.[0];
     if (!document) return fail(c, 404, 'Document not found', 'NotFoundException');
-    const bucket = resolveR2Bucket(c.env, document.bucket);
-    const object = await bucket.get(document.storageKey);
-    if (!object) return fail(c, 404, 'Document file not found', 'NotFoundException');
+    const signedUrl = await createSignedStorageUrl(
+      c.env,
+      document.bucket,
+      document.storageKey,
+      300,
+    );
     const actor = c.get('user')!;
     await recordAuditLog(db, {
       actorUserId: actor.userId,
@@ -1009,13 +1015,10 @@ technicianOnboardingRoutes.get(
       entityId: String(id),
       afterState: { documentType: document.documentType },
     });
-    return new Response(object.body, {
-      headers: {
-        'Content-Type': document.mimeType,
-        'Cache-Control': 'private, no-store',
-        'Content-Disposition': 'inline',
-        'X-Content-Type-Options': 'nosniff',
-      },
+    return ok(c, {
+      signedUrl,
+      expiresInSeconds: 300,
+      mimeType: document.mimeType,
     });
   },
 );

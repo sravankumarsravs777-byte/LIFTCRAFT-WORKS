@@ -12,13 +12,15 @@ describe('env.config validateEnv & getAppConfig', () => {
     JWT_ACCESS_SECRET: 'a'.repeat(48),
     JWT_REFRESH_SECRET: 'b'.repeat(48),
     KYC_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
+    SUPABASE_URL: 'https://project.supabase.co',
+    SUPABASE_SECRET_KEY: 'server-only-secret',
   };
 
   it('accepts valid production configuration and preserves variable names', () => {
     const cfg = getAppConfig(validProd);
     expect(cfg.nodeEnv).toBe('production');
     expect(cfg.port).toBe(4000);
-    expect(cfg.storageDriver).toBe('local');
+    expect(cfg.storageDriver).toBe('supabase');
     expect(cfg.corsOrigins).toContain(
       'https://crm.liftcraftworks.in',
     );
@@ -160,30 +162,21 @@ describe('env.config validateEnv & getAppConfig', () => {
     ).toThrow('Missing: INITIAL_SUPER_ADMIN_PASSWORD');
   });
 
-  it('validates S3/R2 storage configuration when STORAGE_DRIVER=s3', () => {
-    expect(() =>
-      validateEnv({
-        NODE_ENV: 'development',
-        MONGODB_URI: 'mongodb://localhost:27017/lcw-test',
-        STORAGE_DRIVER: 's3',
-      }),
-    ).toThrow('Missing required S3 storage environment variable: S3_ENDPOINT');
-
+  it('loads Supabase Storage configuration', () => {
     const cfg = getAppConfig({
       NODE_ENV: 'development',
       MONGODB_URI: 'mongodb://localhost:27017/lcw-test',
-      STORAGE_DRIVER: 's3',
-      S3_ENDPOINT: 'https://r2.example.invalid/',
-      S3_REGION: 'auto',
-      S3_ACCESS_KEY_ID: 'key-id',
-      S3_SECRET_ACCESS_KEY: 'secret-key',
+      SUPABASE_URL: 'https://project.supabase.co/',
+      SUPABASE_SECRET_KEY: 'server-only-secret',
+      SUPABASE_PUBLIC_BUCKET: 'lcw-public-media',
+      SUPABASE_PRIVATE_BUCKET: 'lcw-private-documents',
     });
-    expect(cfg.storageDriver).toBe('s3');
-    expect(cfg.s3).toEqual({
-      endpoint: 'https://r2.example.invalid',
-      region: 'auto',
-      accessKeyId: 'key-id',
-      secretAccessKey: 'secret-key',
+    expect(cfg.storageDriver).toBe('supabase');
+    expect(cfg.supabase).toEqual({
+      url: 'https://project.supabase.co',
+      secretKey: 'server-only-secret',
+      publicBucket: 'lcw-public-media',
+      privateBucket: 'lcw-private-documents',
     });
   });
 });

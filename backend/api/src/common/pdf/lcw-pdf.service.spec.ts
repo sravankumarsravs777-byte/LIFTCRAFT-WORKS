@@ -1,8 +1,5 @@
 import { GstSupplyType, PdfTemplateType } from '@lcw/shared';
 import { Test } from '@nestjs/testing';
-import * as fs from 'fs/promises';
-import * as os from 'os';
-import * as path from 'path';
 import { EncryptionService } from '../crypto/encryption.service';
 import { ResolvedPdfPaymentSnapshot, SettingsService } from '../../settings/settings.service';
 import { UploadsService } from '../../uploads/uploads.service';
@@ -16,7 +13,7 @@ const TINY_PNG_BASE64 =
 describe('LcwPdfService A4 corporate PDF generation & conditional payment visibility', () => {
   let service: LcwPdfService;
   let uploadsService: UploadsService;
-  let storageDir: string;
+  let fetchSpy: jest.SpiedFunction<typeof fetch>;
 
   const mockSettingsService = {
     capturePaymentSnapshot: jest.fn(async (): Promise<ResolvedPdfPaymentSnapshot> => ({
@@ -29,14 +26,26 @@ describe('LcwPdfService A4 corporate PDF generation & conditional payment visibi
   };
 
   beforeAll(async () => {
-    storageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lcw-pdf-unit-'));
     process.env.NODE_ENV = 'test';
     process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/lcw-unit';
-    process.env.LOCAL_STORAGE_ROOT = storageDir;
     process.env.JWT_ACCESS_SECRET = 'unit-access-secret-32-chars-minimum!!';
     process.env.JWT_REFRESH_SECRET = 'unit-refresh-secret-32-chars-minimum!';
     process.env.KYC_ENCRYPTION_KEY =
       'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
+    process.env.SUPABASE_URL = 'https://project.supabase.co';
+    process.env.SUPABASE_SECRET_KEY = 'server-only-secret';
+    process.env.SUPABASE_PUBLIC_BUCKET = 'lcw-public-media';
+    process.env.SUPABASE_PRIVATE_BUCKET = 'lcw-private-documents';
+    fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(
+      async (_input, init) => {
+        if (init?.method === 'GET') {
+          return new Response(Buffer.from(TINY_PNG_BASE64, 'base64'), {
+            status: 200,
+          });
+        }
+        return new Response('{}', { status: 200 });
+      },
+    );
 
     const mod = await Test.createTestingModule({
       providers: [
@@ -52,7 +61,7 @@ describe('LcwPdfService A4 corporate PDF generation & conditional payment visibi
   });
 
   afterAll(async () => {
-    await fs.rm(storageDir, { recursive: true, force: true }).catch(() => {});
+    fetchSpy.mockRestore();
   });
 
   it('generates real multi-page A4 selectable PDF with repeating table headers, Indian GST CGST/SGST & Amount in Words', async () => {
@@ -125,7 +134,7 @@ describe('LcwPdfService A4 corporate PDF generation & conditional payment visibi
   it('embeds bank details, admin-uploaded QR PNG & UPI ID when enabled and hides disabled parts cleanly', async () => {
     const storedQr = await uploadsService.storeBuffer({
       buffer: Buffer.from(TINY_PNG_BASE64, 'base64'),
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: 'test-qr',
       fileName: 'qr.png',
       mimeType: 'image/png',

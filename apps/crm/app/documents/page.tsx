@@ -456,11 +456,11 @@ export default function DocumentsRepositoryPage() {
     setError(null);
     try {
       const q = version ? `?version=${version}` : '';
-      const res = await apiFetch<{ signedPath: string; fileName: string }>(
+      const res = await apiFetch<{ signedUrl?: string; signedPath: string; fileName: string }>(
         `/documents/${docId}/signed-url${q}`,
       );
       const origin = getApiBaseUrl().replace(/\/api\/v1$/, '');
-      window.open(`${origin}${res.signedPath}`, '_blank', 'noopener,noreferrer');
+      window.open(res.signedUrl || `${origin}${res.signedPath}`, '_blank', 'noopener,noreferrer');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate signed URL');
     }

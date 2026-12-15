@@ -83,12 +83,12 @@ export default function TechniciansPage() {
   async function handleViewKycDocument(doc: KycDocRef) {
     setError(null);
     try {
-      const res = await apiFetch<{ signedPath: string; expiresInSeconds: number }>(
+      const res = await apiFetch<{ signedUrl?: string; signedPath: string; expiresInSeconds: number }>(
         `/verification/documents/${doc._id}/signed-url`,
       );
       const apiOrigin = getApiBaseUrl().replace(/\/api\/v1\/?$/, '');
       setSignedPreview({
-        url: `${apiOrigin}${res.signedPath}`,
+        url: res.signedUrl || `${apiOrigin}${res.signedPath}`,
         label: `${doc.documentCategory.replace(/_/g, ' ')} — ${doc.documentType} (Valid ${res.expiresInSeconds}s)`,
       });
     } catch (err) {

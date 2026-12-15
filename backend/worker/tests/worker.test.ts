@@ -1,8 +1,12 @@
-﻿import { describe, expect, it, vi } from 'vitest';
+﻿import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('cloudflare:workers', () => ({
   DurableObject: class {},
 }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 import { createApp } from '../src';
 import { analyzeAndSanitizeBlogHtml } from '../src/lib/blog-html';
@@ -13,7 +17,12 @@ import {
   verifyJwtHs256,
   verifyShortLivedToken,
 } from '../src/lib/crypto';
-import { detectMimeFromMagicBytes, resolveR2Bucket } from '../src/lib/r2-storage';
+import {
+  createSignedStorageUrl,
+  deleteStoredFile,
+  detectMimeFromMagicBytes,
+  storeFileInSupabase,
+} from '../src/lib/supabase-storage';
 import type { WorkerEnv } from '../src/types';
 
 function makeMockEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
@@ -24,6 +33,10 @@ function makeMockEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
     JWT_ACCESS_SECRET: 'a'.repeat(64),
     JWT_REFRESH_SECRET: 'b'.repeat(64),
     KYC_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
+    SUPABASE_URL: 'https://project.supabase.co',
+    SUPABASE_SECRET_KEY: 'server-only-secret',
+    SUPABASE_PUBLIC_BUCKET: 'lcw-public-media',
+    SUPABASE_PRIVATE_BUCKET: 'lcw-private-documents',
     MONGO_POOL: {} as WorkerEnv['MONGO_POOL'],
     ...overrides,
   };
@@ -111,20 +124,100 @@ describe('@lcw/worker core compatibility & security', () => {
     expect(digest).toHaveLength(64);
   });
 
-  it('does not resolve unknown R2 bucket names to the private KYC bucket', () => {
-    expect(() => resolveR2Bucket(makeMockEnv(), 'unexpected-bucket')).toThrow(
-      'Unsupported R2 bucket',
+  it('uploads files to the configured private Supabase bucket with server-only credentials', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const file = new File(
+      [new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0])],
+      'site.jpg',
+      { type: 'image/jpeg' },
     );
+
+    const stored = await storeFileInSupabase(makeMockEnv(), file, {
+      bucket: 'lcw-private-documents',
+      folder: 'field/TECH-0001',
+      allowedMimes: ['image/jpeg'],
+    });
+
+    expect(stored.bucket).toBe('lcw-private-documents');
+    expect(stored.storageKey).toMatch(/^field\/TECH-0001\/\d+-/);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('/storage/v1/object/lcw-private-documents/');
+    expect((init.headers as Headers).get('Authorization')).toBe(
+      'Bearer server-only-secret',
+    );
+    expect((init.headers as Headers).get('apikey')).toBe('server-only-secret');
   });
 
-  it('never serves a private KYC object through the public media endpoint', async () => {
-    const privateBucket = { get: vi.fn() } as unknown as R2Bucket;
+  it('creates short-lived private signed URLs and deletes only the requested object', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ signedURL: '/storage/v1/object/sign/lcw-private-documents/file.jpg?token=x' }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const env = makeMockEnv();
+
+    const signedUrl = await createSignedStorageUrl(
+      env,
+      'lcw-private-documents',
+      'kyc/TECH-0001/file.jpg',
+      300,
+    );
+    await deleteStoredFile(env, 'lcw-private-documents', 'kyc/TECH-0001/file.jpg');
+
+    expect(signedUrl).toBe(
+      'https://project.supabase.co/storage/v1/object/sign/lcw-private-documents/file.jpg?token=x',
+    );
+    expect(fetchMock.mock.calls[1][0]).toContain('/storage/v1/object/lcw-private-documents');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({
+      prefixes: ['kyc/TECH-0001/file.jpg'],
+    });
+  });
+
+  it('allows only verified technicians to upload operational media with ownership metadata', async () => {
+    const userId = '675700000000000000000010';
+    const technicianId = '675700000000000000000011';
+    const roleId = '675700000000000000000012';
+    let verificationStatus = 'VERIFIED';
     const pool = {
-      findOne: vi.fn().mockResolvedValue(
+      findOne: vi.fn().mockImplementation(async (collection: string) => {
+        if (collection === 'users') {
+          return JSON.stringify({
+            _id: { $oid: userId },
+            fullName: 'Verified Technician',
+            mobile: '9876543210',
+            userType: 'TECHNICIAN',
+            status: 'ACTIVE',
+            roleId: { $oid: roleId },
+            extraPermissions: [],
+          });
+        }
+        if (collection === 'roles') {
+          return JSON.stringify({
+            _id: { $oid: roleId },
+            name: 'TECHNICIAN',
+            permissionKeys: [],
+          });
+        }
+        if (collection === 'technicians') {
+          return JSON.stringify({
+            _id: { $oid: technicianId },
+            technicianCode: 'LCW-TECH-0001',
+            userId: { $oid: userId },
+            verificationStatus,
+            isActive: true,
+          });
+        }
+        return null;
+      }),
+      insertOne: vi.fn().mockResolvedValue(
         JSON.stringify({
-          bucket: 'lcw-private-kyc',
-          storageKey: 'private/document.pdf',
-          mimeType: 'application/pdf',
+          insertedId: { $oid: '675700000000000000000013' },
+          acknowledged: true,
         }),
       ),
     };
@@ -133,16 +226,58 @@ describe('@lcw/worker core compatibility & security', () => {
         idFromName: vi.fn(() => 'pool'),
         get: vi.fn(() => pool),
       } as unknown as WorkerEnv['MONGO_POOL'],
-      R2_KYC: privateBucket,
     });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 200 })));
+    const token = await signJwtHs256(
+      { sub: userId, userType: 'TECHNICIAN' },
+      env.JWT_ACCESS_SECRET!,
+      300,
+    );
+    const form = new FormData();
+    form.append(
+      'file',
+      new File(
+        [new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0])],
+        'site.jpg',
+        { type: 'image/jpeg' },
+      ),
+    );
 
     const response = await createApp().fetch(
-      new Request('https://api.liftcraftworks.in/api/v1/public/media/675700000000000000000001/file'),
+      new Request('https://api.liftcraftworks.in/api/v1/mobile/uploads/media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      }),
       env,
     );
 
-    expect(response.status).toBe(404);
-    expect(privateBucket.get).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    const insert = pool.insertOne.mock.calls[0] as [string, string];
+    expect(insert[0]).toBe('media_assets');
+    const metadata = JSON.parse(insert[1]) as Record<string, unknown>;
+    expect(metadata.bucket).toBe('lcw-private-documents');
+    expect(metadata.technicianId).toEqual({ $oid: technicianId });
+
+    verificationStatus = 'PENDING';
+    const pendingForm = new FormData();
+    pendingForm.append(
+      'file',
+      new File(
+        [new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0])],
+        'site.jpg',
+        { type: 'image/jpeg' },
+      ),
+    );
+    const deniedResponse = await createApp().fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/mobile/uploads/media', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: pendingForm,
+      }),
+      env,
+    );
+    expect(deniedResponse.status).toBe(403);
   });
 
   it('detects MIME types from magic bytes and rejects forged binary payloads', () => {

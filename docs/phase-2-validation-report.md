@@ -37,7 +37,7 @@ The project is **not ready for production release without security follow-up**: 
 - Java 17 is present under `JAVA_HOME`, although `java` is not available on the shell `PATH`. Gradle used the configured Java installation and the build succeeded.
 - Website and CRM package manifests do not define test scripts, so no application-specific tests were run for those two apps.
 - `.env.example` and `AppConfig` do not document/type the `INITIAL_SUPER_ADMIN_MOBILE`, `INITIAL_SUPER_ADMIN_PASSWORD`, `INITIAL_SUPER_ADMIN_NAME`, and `INITIAL_SUPER_ADMIN_EMAIL` variables consumed by the backend. The backend's production startup check currently requires only MongoDB URI, JWT access/refresh secrets, and the KYC encryption key.
-- The template includes `S3_*` settings, but no backend source references to those names were found in this validation. Confirm whether S3 support is intended to be implemented or whether those template entries are future configuration.
+- The template now uses only server-only Supabase Storage variables.
 - Android is configured for four ABIs; the generated debug APK is approximately 154.5 MB. This is not a build failure, but release artifact size should be assessed.
 
 ## 4. Missing dependencies
@@ -80,7 +80,7 @@ The audit includes multiple advisories and dependency paths; review the lockfile
 1. Review and resolve the high-severity dependency advisories first, then rerun the audit and all affected checks.
 2. Do not use the debug keystore for release signing; arrange an out-of-repository release-key workflow before publishing.
 3. Align the root Node engine range with the technician application's requirement, or document the package-specific constraint clearly.
-4. Reconcile backend-consumed bootstrap variables and the documented S3 settings with `.env.example` and startup validation.
+4. Reconcile backend-consumed bootstrap variables and Supabase settings with `.env.example` and startup validation.
 5. Address Gradle/Android plugin deprecations before upgrading to Gradle 10 or a newer Android Gradle Plugin.
 6. Add website/CRM test scripts only if tests for those applications are part of the project's approved validation criteria.
 

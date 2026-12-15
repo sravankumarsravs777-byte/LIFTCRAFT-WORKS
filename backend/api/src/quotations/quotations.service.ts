@@ -82,7 +82,7 @@ export class QuotationsService {
     const { buffer } = await this.renderLiveQuotationPdf(quotation);
     const stored = await this.uploadsService.storeBuffer({
       buffer,
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `quotations/${quotation.quotationCode}`,
       fileName: `${quotation.quotationCode}-v${quotation.version}.pdf`,
       mimeType: 'application/pdf',
@@ -834,7 +834,7 @@ export class QuotationsService {
 
     if (!q.isDraft && q.pdfSnapshotStorageKey) {
       const buffer = await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
+        'lcw-private-documents',
         q.pdfSnapshotStorageKey,
         false,
       );

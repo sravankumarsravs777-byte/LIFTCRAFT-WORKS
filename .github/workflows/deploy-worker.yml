@@ -72,7 +72,7 @@ jobs:
             SECRET_LIST="$(pnpm --filter @lcw/worker exec wrangler secret list)"
           fi
 
-          for SECRET_NAME in MONGODB_URI JWT_ACCESS_SECRET JWT_REFRESH_SECRET KYC_ENCRYPTION_KEY; do
+          for SECRET_NAME in MONGODB_URI JWT_ACCESS_SECRET JWT_REFRESH_SECRET KYC_ENCRYPTION_KEY SUPABASE_URL SUPABASE_SECRET_KEY; do
             if ! grep -qF "\"name\": \"$SECRET_NAME\"" <<<"$SECRET_LIST"; then
               echo "Missing required $TARGET_ENV Worker secret: $SECRET_NAME"
               exit 1

@@ -14,7 +14,7 @@ LIFTCRAFT-WORKS/
 │   ├── crm/                 # CRM Web Application (Next.js, TypeScript, Tailwind CSS)
 │   └── technician-android/  # Android Technician App (React Native CLI, TypeScript, SQLite, Gradle)
 ├── backend/
-│   └── api/                 # Central NestJS REST API (/api/v1) + MongoDB (Mongoose)
+│   └── worker/              # Production Cloudflare Worker API (/api/v1) + MongoDB
 ├── packages/
 │   └── shared/              # Shared TypeScript contracts, enums, validation, brand tokens
 └── docs/                    # Architecture, database, API, workflow & deployment docs
@@ -24,12 +24,16 @@ LIFTCRAFT-WORKS/
 
 ```bash
 pnpm install
-pnpm run start:dev    # Starts the NestJS API in watch mode
+pnpm --filter @lcw/worker run dev
 pnpm run dev:website  # Starts the public website
 pnpm run dev:crm      # Starts the CRM
-pnpm run build        # Builds @lcw/shared, @lcw/api, @lcw/website, @lcw/crm
-pnpm run typecheck    # Runs TypeScript checks across all 5 workspaces
-pnpm run test         # Runs Jest suites across shared, backend, and Android app
+pnpm run build        # Builds shared, API rollback, website, and CRM
+pnpm run typecheck    # Runs TypeScript checks across all workspaces
+pnpm run test         # Runs all workspace test suites
 ```
+
+The approved production architecture is Cloudflare Pages + Cloudflare Workers +
+MongoDB Atlas + Supabase Storage. Supabase is used only for files; MongoDB remains
+the application database.
 
 See [docs/README.md](./docs/README.md) for the full documentation index.

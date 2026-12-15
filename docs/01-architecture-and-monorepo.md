@@ -30,7 +30,7 @@ LIFTCRAFT WORKS uses a **single-monorepo, multi-application architecture** backe
                  |                                       |
                  v                                       v
 +---------------------------------+     +-------------------------------------------+
-| Central Database: MongoDB Atlas |     | Secure Object Storage (S3-Compatible)     |
+| Central Database: MongoDB Atlas |     | Supabase Storage (private/public buckets) |
 | - 17+ Mongoose Collections      |     | - Public/App Bucket: Website & Site Media |
 | - Multi-document Transactions   |     | - Private Bucket: KYC / Identity Proofs   |
 | - Atomic Business ID Counters   |     | - Pre-signed Time-Limited Access URLs     |

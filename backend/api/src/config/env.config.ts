@@ -5,11 +5,11 @@ const EPHEMERAL_DEV_KEY = crypto.randomBytes(32).toString('hex');
 const EPHEMERAL_JWT_ACCESS = crypto.randomBytes(32).toString('hex');
 const EPHEMERAL_JWT_REFRESH = crypto.randomBytes(32).toString('hex');
 
-export interface S3StorageConfig {
-  endpoint: string;
-  region: string;
-  accessKeyId: string;
-  secretAccessKey: string;
+export interface SupabaseStorageConfig {
+  url: string;
+  secretKey: string;
+  publicBucket: string;
+  privateBucket: string;
 }
 
 export interface OmnichannelIntegrationsConfig {
@@ -37,9 +37,8 @@ export interface AppConfig {
   jwtRefreshExpiresIn: string;
   kycEncryptionKey: string;
   corsOrigins: string[];
-  storageDriver: 'local' | 's3';
-  localStorageRoot: string;
-  s3?: S3StorageConfig;
+  storageDriver: 'supabase';
+  supabase?: SupabaseStorageConfig;
   integrations?: OmnichannelIntegrationsConfig;
 }
 
@@ -144,22 +143,6 @@ export function validateEnv(
     );
   }
 
-  const rawStorageDriver = readString(source, 'STORAGE_DRIVER');
-  if (
-    rawStorageDriver !== undefined &&
-    rawStorageDriver !== 'local' &&
-    rawStorageDriver !== 's3'
-  ) {
-    throw new Error("Invalid STORAGE_DRIVER: expected 'local' or 's3'");
-  }
-  if (rawStorageDriver === 's3') {
-    for (const key of ['S3_ENDPOINT', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) {
-      if (!readString(source, key)) {
-        throw new Error(`Missing required S3 storage environment variable: ${key}`);
-      }
-    }
-  }
-
   getInitialSuperAdminBootstrap(source);
   if (!rawMongoUri) {
     throw new Error('Missing required environment variable: MONGODB_URI');
@@ -171,6 +154,8 @@ export function validateEnv(
       'JWT_ACCESS_SECRET',
       'JWT_REFRESH_SECRET',
       'KYC_ENCRYPTION_KEY',
+      'SUPABASE_URL',
+      'SUPABASE_SECRET_KEY',
     ];
     for (const key of required) {
       if (!readString(source, key)) {
@@ -229,9 +214,8 @@ export function getAppConfig(
     corsOrigins.push(PRODUCTION_CRM_ORIGIN);
   }
 
-  const storageDriver = (readString(source, 'STORAGE_DRIVER') === 's3'
-    ? 's3'
-    : 'local') as 'local' | 's3';
+  const supabaseUrl = readString(source, 'SUPABASE_URL');
+  const supabaseSecretKey = readString(source, 'SUPABASE_SECRET_KEY');
 
   return {
     nodeEnv,
@@ -247,15 +231,17 @@ export function getAppConfig(
     kycEncryptionKey:
       readString(source, 'KYC_ENCRYPTION_KEY') || EPHEMERAL_DEV_KEY,
     corsOrigins,
-    storageDriver,
-    localStorageRoot: readString(source, 'LOCAL_STORAGE_ROOT') || './storage',
-    ...(storageDriver === 's3'
+    storageDriver: 'supabase',
+    ...(supabaseUrl && supabaseSecretKey
       ? {
-          s3: {
-            endpoint: readString(source, 'S3_ENDPOINT')!.replace(/\/+$/, ''),
-            region: readString(source, 'S3_REGION') || 'auto',
-            accessKeyId: readString(source, 'S3_ACCESS_KEY_ID')!,
-            secretAccessKey: readString(source, 'S3_SECRET_ACCESS_KEY')!,
+          supabase: {
+            url: supabaseUrl.replace(/\/+$/, ''),
+            secretKey: supabaseSecretKey,
+            publicBucket:
+              readString(source, 'SUPABASE_PUBLIC_BUCKET') || 'lcw-public-media',
+            privateBucket:
+              readString(source, 'SUPABASE_PRIVATE_BUCKET') ||
+              'lcw-private-documents',
           },
         }
       : {}),
