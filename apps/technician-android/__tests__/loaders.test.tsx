@@ -23,12 +23,12 @@ describe('LCW Technician transparent logo loaders', () => {
 
   test('renders all loader variants cleanly across light, grey, navy, and dark backgrounds', async () => {
     const nodes = [
-      <LCWLogoLoader key="light" size="md" backgroundMode="white" message="Loading" />,
-      <LCWLogoLoader key="grey" size="sm" backgroundMode="light-grey" speed={1.25} />,
-      <LCWSplashLoader key="navy" size="lg" backgroundMode="navy" message="Field App" />,
-      <LCWPageLoader key="dark" size="md" backgroundMode="dark" message="Syncing" />,
-      <LCWInlineLoader key="inline" message="Saving..." />,
-      <LCWSyncLoader key="sync" backgroundMode="white" message="Syncing queue..." />,
+      <LCWLogoLoader key="light" size="md" backgroundMode="white" message="Loading" reducedMotion />,
+      <LCWLogoLoader key="grey" size="sm" backgroundMode="light-grey" speed={1.25} reducedMotion />,
+      <LCWSplashLoader key="navy" size="lg" backgroundMode="navy" message="Field App" reducedMotion />,
+      <LCWPageLoader key="dark" size="md" backgroundMode="dark" message="Syncing" reducedMotion />,
+      <LCWInlineLoader key="inline" message="Saving..." reducedMotion />,
+      <LCWSyncLoader key="sync" backgroundMode="white" message="Syncing queue..." reducedMotion />,
       <LCWLogoLoader key="reduced" reducedMotion backgroundMode="transparent" message="Static" />,
     ];
 

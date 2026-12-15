@@ -54,8 +54,7 @@ export const LCW_BRAND = {
     PDF: 0.04,
   },
   DOMAINS: {
-    WEBSITE: 'https://liftcraftworks.com',
-    CRM: 'https://crm.liftcraftworks.com',
-    API: 'https://api.liftcraftworks.com',
+    WEBSITE: 'https://liftcraftworks.in',
+    CRM: 'https://crm.liftcraftworks.in',
   },
 } as const;
