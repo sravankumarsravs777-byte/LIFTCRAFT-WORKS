@@ -148,7 +148,7 @@ export function CrmShell({
       .then((res) => setUnreadCount(res.unreadCount || 0))
       .catch(() => {});
 
-    if (hasPermission('dashboard.read')) {
+    if (hasPermission('dashboard.read') && pathname !== '/') {
       apiFetch<{ newEnquiries?: number; assignedJobs?: number }>('/dashboard/summary')
         .then((res) => {
           setNewLeadsCount(res.newEnquiries || 0);
