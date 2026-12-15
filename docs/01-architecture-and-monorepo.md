@@ -10,8 +10,8 @@ LIFTCRAFT WORKS uses a **single-monorepo, multi-application architecture** backe
 |                                                                                   |
 |  +---------------------------+  +-----------------------+  +-------------------+  |
 |  | Public Website            |  | CRM Web Application   |  | Technician App    |  |
-|  | https://liftcraftworks.com|  | https://crm.          |  | Android APK       |  |
-|  | Next.js + TS + Tailwind   |  | liftcraftworks.com    |  | React Native CLI  |  |
+|  | https://liftcraftworks.in |  | https://crm.          |  | Android APK       |  |
+|  | Next.js + TS + Tailwind   |  | liftcraftworks.in     |  | React Native CLI  |  |
 |  | (Public + Quote Form)     |  | Next.js + TS+Tailwind |  | TS + SQLite       |  |
 |  +-------------+-------------+  +-----------+-----------+  +---------+---------+  |
 |                |                            |                        |            |
@@ -19,7 +19,7 @@ LIFTCRAFT WORKS uses a **single-monorepo, multi-application architecture** backe
                  | HTTPS (REST / JSON)        | HTTPS (JWT + RBAC)     | HTTPS (JWT + Idempotent Sync)
                  v                            v                        v
 +-----------------------------------------------------------------------------------+
-|                   CENTRAL BACKEND: NestJS API (https://api.liftcraftworks.com)    |
+|                   CENTRAL BACKEND: Cloudflare Worker (https://api.liftcraftworks.in) |
 |  - Prefix: /api/v1/                                                               |
 |  - Centralized Auth (JWT + Refresh Rotation) & RBAC Guards                        |
 |  - Rate Limiting, DTO Validation, Audit Logging, Idempotency Interceptor          |

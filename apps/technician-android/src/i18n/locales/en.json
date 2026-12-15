@@ -184,7 +184,7 @@
       "emailPlaceholder": "name@example.com",
       "mobileLabel": "Mobile Number *",
       "mobilePlaceholder": "+91 98765 43210",
-      "emergencyLabel": "Emergency Contact Mobile *",
+      "emergencyLabel": "Emergency Contact Mobile (Optional)",
       "emergencyPlaceholder": "Family or alternate 10-digit mobile",
       "addressLabel": "City / Residential Address *",
       "addressPlaceholder": "Hyderabad, Telangana",

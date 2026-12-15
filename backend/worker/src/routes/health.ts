@@ -29,7 +29,7 @@ healthRoutes.get('/ready', async (c) => {
   try {
     const db = new WorkerDb(c.env);
     const ping = await db.ping();
-    await db.ensureCoreIndexes().catch(() => {});
+    await db.ensureCoreIndexes();
     return c.json({
       success: true,
       data: {

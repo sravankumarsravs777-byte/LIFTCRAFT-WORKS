@@ -1,8 +1,8 @@
 # LIFTCRAFT WORKS (LCW) — Technical Documentation Index
 
 > **Phase:** Phase 1 — Requirements, Architecture, Database Design, API Planning & Folder Structure  
-> **Status:** Draft for Project Owner Review  
-> **Domain:** `liftcraftworks.com` (`crm.liftcraftworks.com`, `api.liftcraftworks.com`)
+-> **Status:** Production readiness audit in progress
+> **Domain:** `liftcraftworks.in` (`crm.liftcraftworks.in`, `api.liftcraftworks.in`)
 
 ## Business Divisions
 1. **Lifts & Elevators** (Passenger, Home, Hospital, Goods, Installation, Maintenance)

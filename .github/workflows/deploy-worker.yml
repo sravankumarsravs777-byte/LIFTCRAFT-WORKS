@@ -58,6 +58,27 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Validate Worker application secrets
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TARGET_ENV: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+
+          if [ "$TARGET_ENV" = "staging" ]; then
+            SECRET_LIST="$(pnpm --filter @lcw/worker exec wrangler secret list --env staging)"
+          else
+            SECRET_LIST="$(pnpm --filter @lcw/worker exec wrangler secret list)"
+          fi
+
+          for SECRET_NAME in MONGODB_URI JWT_ACCESS_SECRET JWT_REFRESH_SECRET KYC_ENCRYPTION_KEY; do
+            if ! grep -qF "\"name\": \"$SECRET_NAME\"" <<<"$SECRET_LIST"; then
+              echo "Missing required $TARGET_ENV Worker secret: $SECRET_NAME"
+              exit 1
+            fi
+          done
+
       - name: Build shared package
         run: pnpm run build:shared
 

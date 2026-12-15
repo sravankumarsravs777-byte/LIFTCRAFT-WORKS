@@ -26,7 +26,8 @@ export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
 
 function sanitizeArticleHtml(html: string): string {
   const apiOrigin = (
-    process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1'
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    'https://api.liftcraftworks.in/api/v1'
   ).replace(/\/api\/v1\/?$/, '');
 
   return (html || '')

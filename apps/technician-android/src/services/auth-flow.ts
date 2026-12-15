@@ -32,7 +32,7 @@ export interface TechnicianRegistrationRequestPayload {
   mobile: string;
   email: string;
   address: string;
-  emergencyContact: string;
+  emergencyContact?: string;
   experienceYears: number;
   skills: string[];
   preferredDepartment: string;
@@ -155,7 +155,7 @@ export function validateAccessRequestInput(input: {
   fullName: string;
   email: string;
   mobile: string;
-  emergencyContact: string;
+  emergencyContact?: string;
   address: string;
   experienceYears: string;
   skills: string[];
@@ -185,8 +185,11 @@ export function validateAccessRequestInput(input: {
     };
   }
 
-  const emergencyContact = normalizeIndianMobile(input.emergencyContact.trim());
-  if (!emergencyContact) {
+  const emergencyContactInput = input.emergencyContact?.trim() || '';
+  const emergencyContact = emergencyContactInput
+    ? normalizeIndianMobile(emergencyContactInput)
+    : undefined;
+  if (emergencyContactInput && !emergencyContact) {
     return {
       valid: false,
       message: translate('auth.validation.invalidEmergencyMobile'),
@@ -236,7 +239,7 @@ export function validateAccessRequestInput(input: {
       mobile,
       email,
       address,
-      emergencyContact,
+      ...(emergencyContact ? { emergencyContact } : {}),
       experienceYears: exp,
       skills,
       preferredDepartment,

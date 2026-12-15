@@ -20,7 +20,7 @@ describe('env.config validateEnv & getAppConfig', () => {
     expect(cfg.port).toBe(4000);
     expect(cfg.storageDriver).toBe('local');
     expect(cfg.corsOrigins).toContain(
-      'https://lcwcrm-production.up.railway.app',
+      'https://crm.liftcraftworks.in',
     );
     expect(cfg.corsOrigins).not.toContain('*');
   });
@@ -33,7 +33,7 @@ describe('env.config validateEnv & getAppConfig', () => {
     expect(cfg.corsOrigins).toEqual([
       'https://admin.example.test',
       'https://crm.example.test',
-      'https://lcwcrm-production.up.railway.app',
+      'https://crm.liftcraftworks.in',
     ]);
   });
 

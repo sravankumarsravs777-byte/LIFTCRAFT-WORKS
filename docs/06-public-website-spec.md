@@ -1,6 +1,6 @@
 # 06. Public Website Specification (`apps/website`)
 
-- **Domain:** `https://liftcraftworks.com`
+- **Domain:** `https://liftcraftworks.in`
 - **Stack:** Next.js (App Router), TypeScript, Tailwind CSS
 - **Branding:** Strictly follows [00-brand-identity.md](./00-brand-identity.md) (Original LCW logo, `#1A2C43` Navy, `#1E95D0` Blue, `#FFFFFF` White, `#F5F7FA` Light Background)
 

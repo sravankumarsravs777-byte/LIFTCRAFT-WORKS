@@ -37,6 +37,6 @@ Only the four official brand colors extracted from the supplied logo (plus neutr
 - **Do not introduce unrelated brand colors** (no purple, orange, teal, or off-brand gradients).
 - Typography hierarchy uses `#1A2C43` for headings/labels, dark navy-slate (`#334155` / `#475569`) for readable body copy, and `#FFFFFF` text on `#1A2C43` or `#1E95D0` surfaces.
 - Keep all three applications (`apps/website`, `apps/crm`, `apps/technician-android`) visually unified:
-  - **Website (`liftcraftworks.com`):** Clean white `#FFFFFF` & light grey `#F5F7FA` sections, `#1A2C43` headers/navigation/hero typography, `#1E95D0` interactive CTAs & active highlights.
-  - **CRM (`crm.liftcraftworks.com`):** `#1A2C43` navigation/sidebar, `#F5F7FA` dashboard canvas, `#FFFFFF` KPI/table cards, `#1E95D0` active menu items, links, and primary action highlights.
+  - **Website (`liftcraftworks.in`):** Clean white `#FFFFFF` & light grey `#F5F7FA` sections, `#1A2C43` headers/navigation/hero typography, `#1E95D0` interactive CTAs & active highlights.
+  - **CRM (`crm.liftcraftworks.in`):** `#1A2C43` navigation/sidebar, `#F5F7FA` dashboard canvas, `#FFFFFF` KPI/table cards, `#1E95D0` active menu items, links, and primary action highlights.
   - **Android Technician App:** `#1A2C43` app bar & splash identity, `#F5F7FA` screen background, `#FFFFFF` job/site cards, `#1E95D0` interactive buttons, tabs, and sync progress indicators.

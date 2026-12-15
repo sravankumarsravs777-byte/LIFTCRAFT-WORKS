@@ -6,6 +6,12 @@
 
 # Local development only: use a staging-only Atlas user scoped to lcw_staging.
 MONGODB_URI=mongodb+srv://lcw_staging_user:<URL_ENCODED_PASSWORD>@lcw.iv2o7e5.mongodb.net/lcw_staging?retryWrites=true&w=majority
+MONGODB_DB_NAME=lcw_staging
+NODE_ENV=staging
+API_PREFIX=api/v1
+CORS_ORIGINS=https://staging.lcw-website.pages.dev,https://staging.lcw-crm.pages.dev,http://localhost:3001,http://localhost:3000
+WEBSITE_URL=https://staging.lcw-website.pages.dev
+CRM_URL=https://staging.lcw-crm.pages.dev
 
 # JWT Secrets (generate 64-character random hex strings; MUST match across auth & refresh)
 JWT_ACCESS_SECRET=replace-with-strong-64-char-random-access-secret

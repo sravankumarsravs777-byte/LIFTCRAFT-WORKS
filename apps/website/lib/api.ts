@@ -1,7 +1,8 @@
 import { ServiceCategory } from '@lcw/shared';
 
 const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  'https://api.liftcraftworks.in/api/v1';
 
 export interface UploadedImageRef {
   storageKey: string;

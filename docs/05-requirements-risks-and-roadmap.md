@@ -27,7 +27,7 @@ Before writing application code in Phases 3–10, the project owner should confi
 4. **Object Storage Provider:** Cloudflare R2 (generous free tier, zero egress fees, S3-compatible) vs. AWS S3. *(Free tier R2 is ideal for dev/staging, requires card/account verification by owner.)*
 5. **Website Spam Protection:** Server-side rate limiting + honeypot is free and built-in; confirm whether to also add free **Cloudflare Turnstile** on the Quote Enquiry form.
 6. **CRM Map Provider:** OpenStreetMap / Leaflet (100% free, no billing key) vs. Google Maps API (paid beyond free credit). *(Recommend Leaflet + OpenStreetMap for CRM site & GPS visualization unless satellite/places autocomplete is required.)*
-7. **Technician APK Distribution & Auto-Update:** Direct download link hosted on `liftcraftworks.com/downloads/technician.apk` (or private CRM link) + version-check endpoint so technicians know when a newer APK is available.
+7. **Technician APK Distribution & Auto-Update:** Direct download link hosted on `liftcraftworks.in/downloads/technician.apk` (or private CRM link) + version-check endpoint so technicians know when a newer APK is available.
 
 ---
 
@@ -49,9 +49,9 @@ Before writing application code in Phases 3–10, the project owner should confi
 
 > **No external accounts or paid services will be created without owner approval.**
 
-- **Website (`liftcraftworks.com`):** Cloudflare Pages (Free tier supports static/Next.js edge deployments; check bandwidth/worker invocation limits; domain renewal ~\$10–15/yr).
-- **CRM (`crm.liftcraftworks.com`):** Dedicated Node/Next.js hosting (e.g., Railway/Render/VPS — free tiers sleep after inactivity and are unsuitable for live operations; production requires always-on plan ~\$5–20/mo).
-- **Backend API (`api.liftcraftworks.com`):** Always-on Node.js instance or VPS with process manager + automated health checks; free tiers cannot reliably handle file uploads, cron/retention jobs, and concurrent technician syncs.
+- **Website (`liftcraftworks.in`):** Cloudflare Pages static export.
+- **CRM (`crm.liftcraftworks.in`):** Cloudflare Pages static export.
+- **Backend API (`api.liftcraftworks.in`):** Cloudflare Workers with MongoDB Atlas and R2 bindings.
 - **Database (MongoDB Atlas):** M0 Free Tier (512 MB storage, shared RAM, **no automated point-in-time backups**) is great for Phases 2–9; Production requires **M10+ or managed backups** with daily snapshots and verified restore drills.
 - **Media Storage (Cloudflare R2 / S3):** R2 Free tier includes 10 GB storage/month; production growth driven by technician site photos (enforce client-side compression to ~300–600 KB/photo).
 

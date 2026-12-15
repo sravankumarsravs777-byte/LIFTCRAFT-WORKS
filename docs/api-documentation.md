@@ -1,6 +1,6 @@
 # API Documentation (`/api/v1`)
 
-Interactive Swagger/OpenAPI spec is served in non-production environments at `/api/docs`. Full legacy field details are also in [03-api-specification.md](./03-api-specification.md) and [LIFTCRAFT-WORKS.postman_collection.json](./postman/LIFTCRAFT-WORKS.postman_collection.json).
+The approved production API is the Cloudflare Worker at `https://api.liftcraftworks.in/api/v1`. The NestJS API remains a rollback/reference implementation. Full field details are in [03-api-specification.md](./03-api-specification.md) and [LIFTCRAFT-WORKS.postman_collection.json](./postman/LIFTCRAFT-WORKS.postman_collection.json).
 
 ## Health & Authentication
 - `GET /api/v1/health`, `/health/live`, `/health/ready` *(Public)*

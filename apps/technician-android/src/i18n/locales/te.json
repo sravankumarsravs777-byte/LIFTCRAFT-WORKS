@@ -184,7 +184,7 @@
       "emailPlaceholder": "name@example.com",
       "mobileLabel": "మొబైల్ నంబర్ *",
       "mobilePlaceholder": "+91 98765 43210",
-      "emergencyLabel": "అత్యవసర సంప్రదింపు మొబైల్ *",
+      "emergencyLabel": "అత్యవసర సంప్రదింపు మొబైల్ (ఐచ్ఛికం)",
       "emergencyPlaceholder": "కుటుంబ లేదా ప్రత్యామ్నాయ 10 అంకెల మొబైల్",
       "addressLabel": "నగరం / నివాస చిరునామా *",
       "addressPlaceholder": "హైదరాబాద్, తెలంగాణ",

@@ -184,7 +184,7 @@
       "emailPlaceholder": "name@example.com",
       "mobileLabel": "मोबाइल नंबर *",
       "mobilePlaceholder": "+91 98765 43210",
-      "emergencyLabel": "आपातकालीन संपर्क मोबाइल *",
+      "emergencyLabel": "आपातकालीन संपर्क मोबाइल (वैकल्पिक)",
       "emergencyPlaceholder": "परिवार या वैकल्पिक 10-अंकीय मोबाइल",
       "addressLabel": "शहर / आवासीय पता *",
       "addressPlaceholder": "हैदराबाद, तेलंगाना",

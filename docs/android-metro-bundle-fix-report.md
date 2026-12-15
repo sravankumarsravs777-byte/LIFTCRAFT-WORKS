@@ -34,7 +34,7 @@
 2. **`apps/technician-android/src/services/api-client.ts`**  
    Scoped `DEFAULT_API_BASE` by `__DEV__`:
    - `__DEV__ === true` (debug): `http://10.0.2.2:4000/api/v1`
-   - `__DEV__ === false` (release): `https://api.liftcraftworks.com/api/v1`
+   - `__DEV__ === false` (release): `https://api.liftcraftworks.in/api/v1`
    (User-configured overrides in Profile settings via `setMobileApiBaseUrl` continue to work.)
 
 3. **`docs/android-metro-bundle-fix-report.md`**  
@@ -59,7 +59,7 @@ Inspected the generated `app-release.apk` archive directly:
 - **Compiled Hermes Bytecode Header:** `C6 1F BC 03 C1 03 19 1F` (compiled offline; release APK does not connect to or depend on Metro)
 - **Additional Release Assets:** `assets/dexopt/baseline.prof` (`2,199` bytes), `assets/dexopt/baseline.profm` (`224` bytes)
 - **API URL Check Inside `assets/index.android.bundle`:**
-  - Contains `https://api.liftcraftworks.com/api/v1`: **`True`**
+  - Contains `https://api.liftcraftworks.in/api/v1`: **`True`**
   - Contains `http://localhost`: **`False`**
   - Contains `10.0.2.2`: **`False`** (eliminated during production `__DEV__ = false` bundling)
 
@@ -94,5 +94,5 @@ Release APK is confirmed signed with the external `C:\Users\LENOVO\.android\lcw-
 ## 7. Remaining Issues / Notes
 
 1. **Install `app-release.apk` for Standalone Phone Usage:** Distribute/install `apps/technician-android/android/app/build/outputs/apk/release/app-release.apk` (not `app-debug.apk`) whenever testing without a running Metro server; uninstall any prior debug APK with mismatched signature before installing `app-release.apk`.
-2. **Production API Endpoint & Cleartext Traffic:** Release builds default to `https://api.liftcraftworks.com/api/v1` (HTTPS). Note that `AndroidManifest.xml` disables cleartext HTTP (`usesCleartextTraffic`) in release builds by default; if testing the release APK against a local HTTP server via `ProfileScreen`, HTTPS/tunneling is required unless cleartext is explicitly used only in debug builds.
+2. **Production API Endpoint & Cleartext Traffic:** Release builds default to `https://api.liftcraftworks.in/api/v1` (HTTPS). Note that `AndroidManifest.xml` disables cleartext HTTP (`usesCleartextTraffic`) in release builds by default; if testing the release APK against a local HTTP server via `ProfileScreen`, HTTPS/tunneling is required unless cleartext is explicitly used only in debug builds.
 3. **AGP 9 / Upstream Variant Deprecations:** Upstream `@react-native/gradle-plugin` and `react-native-safe-area-context` continue to emit non-blocking AGP 9 legacy variant API warnings.

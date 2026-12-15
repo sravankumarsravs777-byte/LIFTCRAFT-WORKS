@@ -76,7 +76,7 @@ interface RegistrationRequestRecord {
   mobile: string;
   email?: string;
   address: string;
-  emergencyContact: string;
+  emergencyContact?: string;
   experienceYears: number;
   skills: string[];
   preferredDepartment: string;
@@ -114,7 +114,7 @@ const registrationSchema = z.object({
   mobile: z.string().trim().min(10).max(15),
   email: z.string().trim().email(),
   address: z.string().trim().min(5).max(500),
-  emergencyContact: z.string().trim().min(10).max(15),
+  emergencyContact: z.string().trim().min(10).max(15).optional(),
   experienceYears: z.number().int().min(0).max(60),
   skills: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
   preferredDepartment: z.string().trim().min(2).max(100),
@@ -263,7 +263,7 @@ async function createTechnicianAccount(
     mobile: string;
     email: string;
     address: string;
-    emergencyContact: string;
+    emergencyContact?: string;
     joiningDate?: string;
     department: string;
     designation?: string;
@@ -403,7 +403,10 @@ technicianOnboardingRoutes.post(
     }
     const dto = parsed.data;
     const mobile = normalizeIndianMobile(dto.mobile);
-    if (!mobile || !normalizeIndianMobile(dto.emergencyContact)) {
+    const emergencyContact = dto.emergencyContact
+      ? normalizeIndianMobile(dto.emergencyContact)
+      : undefined;
+    if (!mobile || (dto.emergencyContact && !emergencyContact)) {
       return fail(c, 400, 'Valid Indian mobile numbers are required', 'BadRequestException');
     }
     if (!isValidOptionalEmail(dto.email)) {
@@ -447,7 +450,7 @@ technicianOnboardingRoutes.post(
         mobile,
         email,
         address: dto.address,
-        emergencyContact: normalizeIndianMobile(dto.emergencyContact),
+        ...(emergencyContact ? { emergencyContact } : {}),
         experienceYears: dto.experienceYears,
         skills: dto.skills,
         preferredDepartment: dto.preferredDepartment,

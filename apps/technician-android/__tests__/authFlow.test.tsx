@@ -196,6 +196,22 @@ describe('Auth helpers and API integration', () => {
     });
     expect(validReq.valid).toBe(true);
 
+    const optionalEmergencyReq = validateAccessRequestInput({
+      fullName: 'Sravan Kumar',
+      email: 'sravan@example.com',
+      mobile: '+91 98765 43210',
+      emergencyContact: '',
+      address: 'Madhapur, Hyderabad',
+      experienceYears: '4',
+      skills: ['Elevators & Lifts'],
+      preferredDepartment: 'Lifts & Elevators',
+      consentAccepted: true,
+    });
+    expect(optionalEmergencyReq.valid).toBe(true);
+    if (optionalEmergencyReq.valid) {
+      expect(optionalEmergencyReq.payload.emergencyContact).toBeUndefined();
+    }
+
     const mismatchInvite = validateInviteActivationInput({
       rawToken: 'x'.repeat(36),
       password: 'ValidLongPassword123!',

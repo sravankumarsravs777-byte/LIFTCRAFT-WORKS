@@ -14,8 +14,8 @@ Created a single source of truth at `apps/website/lib/contact-config.ts` (`LCW_C
 - **Phone Display & `tel:` Link:** `+91 94404 09484` → `tel:+919440409484`
 - **WhatsApp Display & Pre-filled Link:** `+91 94404 09484` (`919440409484`) → `https://wa.me/919440409484?text=Hello%20LIFTCRAFT%20WORKS%2C%20I%20would%20like%20to%20enquire%20about%20your%20Elevator%2C%20CCTV%20Security%20or%20Electrical%20services.%20Please%20share%20more%20details.`
 - **Address:** `Hyderabad, Telangana, India`
-- **Configurable Email:** `process.env.NEXT_PUBLIC_CONTACT_EMAIL` (defaults cleanly to existing `info@liftcraftworks.com` until an official override is configured)
-- **Website Domain:** `process.env.NEXT_PUBLIC_SITE_URL` when configured to a non-localhost production host, falling back to the documented project domain `https://liftcraftworks.com`
+- **Configurable Email:** `process.env.NEXT_PUBLIC_CONTACT_EMAIL` (defaults to `info@liftcraftworks.in`)
+- **Website Domain:** `process.env.NEXT_PUBLIC_SITE_URL` when configured to a non-localhost production host, falling back to `https://liftcraftworks.in`
 - **Business Hours:** `Monday – Saturday: 9:00 AM – 6:30 PM` (removed unverified `24/7` SLA wording from footer, homepage card, and FAQ while keeping factual AMC breakdown support descriptions)
 
 ---

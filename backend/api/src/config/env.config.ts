@@ -56,7 +56,7 @@ const INITIAL_SUPER_ADMIN_KEYS = [
   'INITIAL_SUPER_ADMIN_EMAIL',
   'INITIAL_SUPER_ADMIN_PASSWORD',
 ] as const;
-const PRODUCTION_CRM_ORIGIN = 'https://lcwcrm-production.up.railway.app';
+const PRODUCTION_CRM_ORIGIN = 'https://crm.liftcraftworks.in';
 
 function readString(
   source: Record<string, unknown>,

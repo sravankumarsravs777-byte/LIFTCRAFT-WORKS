@@ -285,6 +285,21 @@ describe('technician onboarding routes', () => {
     expect(JSON.stringify(json)).not.toContain('accessToken');
   });
 
+  it('allows technician registration without an emergency contact', async () => {
+    const response = await createApp().fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(registrationPayload({ emergencyContact: undefined })),
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    const request = pool.collections.get('technicianRegistrationRequests')?.[0];
+    expect(request?.emergencyContact).toBeUndefined();
+  });
+
   it('returns the existing pending request for repeated mobile or email submissions', async () => {
     const app = createApp();
     const request = new Request(

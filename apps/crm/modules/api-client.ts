@@ -12,7 +12,7 @@ const API_BASE = (() => {
   if (process.env.NODE_ENV === 'production') {
     return 'https://api.liftcraftworks.in/api/v1';
   }
-  return 'http://localhost:4000/api/v1';
+  return 'https://api.liftcraftworks.in/api/v1';
 })();
 
 const ACCESS_KEY = 'lcw_crm_access_token';

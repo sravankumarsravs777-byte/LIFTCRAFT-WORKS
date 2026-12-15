@@ -1,6 +1,6 @@
 # 03. Central Backend REST API Specification
 
-- **Base URL:** `https://api.liftcraftworks.com/api/v1` (Local dev: `http://localhost:4000/api/v1`)
+- **Base URL:** `https://api.liftcraftworks.in/api/v1` (Local Worker dev: `http://127.0.0.1:8787/api/v1`)
 - **Documentation:** OpenAPI 3.1 / Swagger UI at `/api/docs` (disabled or auth-protected in production)
 - **Standard Response Envelope:**
   ```json
