@@ -208,7 +208,7 @@ export function HeroEnquiryCard() {
                 minLength={10}
                 pattern="[6-9][0-9]{9}"
                 value={mobile}
-                onChange={(e) => setMobile(e.target.value.replace(/\\D/g, "").slice(0, 10))}
+                onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))}
                 placeholder="Enter 10-digit mobile number"
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
               />
