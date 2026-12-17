@@ -1,3 +1,4 @@
+import NetInfo from '@react-native-community/netinfo';
 import { secureStorage } from './secure-storage';
 
 const ACCESS_TOKEN_KEY = 'lcw_tech_access_token';
@@ -10,9 +11,50 @@ export const PRODUCTION_API_URL = 'https://api.liftcraftworks.in/api/v1';
 export const STAGING_API_URL =
   'https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1';
 
-// Debug builds target the Android emulator host loopback; release builds default
-// to the HTTPS production API and can still be overridden in settings.
-const DEFAULT_API_BASE = __DEV__
+const DEFAULT_TIMEOUT_MS = 15_000;
+const HEALTH_TIMEOUT_MS = 8_000;
+
+export const API_ERROR_MESSAGES = {
+  noInternet: 'Unable to connect. Check your internet connection.',
+  serverUnavailable: 'LCW server is temporarily unavailable. Please try again.',
+  invalidConfig: 'App configuration error. Contact LCW support.',
+  authFailed: 'Invalid credentials. Please try again.',
+  pendingApproval: 'Your account is awaiting administrator approval.',
+  suspendedAccount: 'Your account is currently suspended. Contact LCW support.',
+} as const;
+
+export type ApiErrorKind =
+  | 'OFFLINE'
+  | 'TIMEOUT'
+  | 'SERVER_UNAVAILABLE'
+  | 'INVALID_CONFIG'
+  | 'AUTH_FAILED'
+  | 'PENDING_APPROVAL'
+  | 'HTTP_ERROR';
+
+export type MobileApiError = Error & {
+  statusCode?: number;
+  isNetworkError?: boolean;
+  errorKind?: ApiErrorKind;
+  cause?: unknown;
+};
+
+export interface ConnectivityDiagnosticResult {
+  ok: boolean;
+  kind: 'CONNECTED' | 'OFFLINE' | 'TIMEOUT' | 'SERVER_UNAVAILABLE' | 'INVALID_CONFIG';
+  url: string;
+  message: string;
+  statusCode?: number;
+  latencyMs?: number;
+}
+
+function isDevRuntime(): boolean {
+  return typeof __DEV__ !== 'undefined' && __DEV__;
+}
+
+// Debug builds target the Android emulator host loopback; release builds always
+// enforce the HTTPS production API.
+const DEFAULT_API_BASE = isDevRuntime()
   ? 'http://10.0.2.2:4000/api/v1'
   : PRODUCTION_API_URL;
 
@@ -37,13 +79,59 @@ function notifyAuthSessionExpired(): void {
   }
 }
 
+export function validateApiBaseUrl(
+  rawUrl: string,
+  allowInsecureDev = isDevRuntime(),
+): { valid: true; url: string } | { valid: false; message: string } {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return { valid: false, message: API_ERROR_MESSAGES.invalidConfig };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, message: API_ERROR_MESSAGES.invalidConfig };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback =
+    host === 'localhost' || host === '127.0.0.1' || host === '10.0.2.2';
+
+  if (parsed.protocol !== 'https:' && !(allowInsecureDev && parsed.protocol === 'http:')) {
+    return { valid: false, message: API_ERROR_MESSAGES.invalidConfig };
+  }
+  if (!allowInsecureDev && isLoopback) {
+    return { valid: false, message: API_ERROR_MESSAGES.invalidConfig };
+  }
+  if (!parsed.pathname.includes('/api/v1')) {
+    return { valid: false, message: API_ERROR_MESSAGES.invalidConfig };
+  }
+
+  return { valid: true, url: trimmed };
+}
+
 export async function getMobileApiBaseUrl(): Promise<string> {
+  // Never let stale debug/custom URL overrides hijack release APKs.
+  if (!isDevRuntime()) {
+    return PRODUCTION_API_URL;
+  }
   const custom = await secureStorage.getItem(API_URL_KEY);
-  return custom || DEFAULT_API_BASE;
+  if (custom) {
+    const validated = validateApiBaseUrl(custom, true);
+    if (validated.valid) {
+      return validated.url;
+    }
+  }
+  return DEFAULT_API_BASE;
 }
 
 export async function setMobileApiBaseUrl(url: string): Promise<void> {
-  await secureStorage.setItem(API_URL_KEY, url.replace(/\/+$/, ''));
+  const validated = validateApiBaseUrl(url);
+  if (!validated.valid) {
+    throw createApiError(validated.message, { errorKind: 'INVALID_CONFIG' });
+  }
+  await secureStorage.setItem(API_URL_KEY, validated.url);
 }
 
 export async function getSavedLoginPreference(): Promise<{
@@ -117,17 +205,137 @@ export async function getRefreshToken(): Promise<string | null> {
   return secureStorage.getItem(REFRESH_TOKEN_KEY);
 }
 
+function createApiError(
+  message: string,
+  extras: Partial<MobileApiError>,
+): MobileApiError {
+  const err = new Error(message) as MobileApiError;
+  Object.assign(err, extras);
+  return err;
+}
+
+async function isDeviceOffline(): Promise<boolean> {
+  try {
+    const net = await NetInfo.fetch();
+    return net.isConnected === false || net.isInternetReachable === false;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<Response> {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function mapTransportError(err: unknown): Promise<MobileApiError> {
+  if (await isDeviceOffline()) {
+    return createApiError(API_ERROR_MESSAGES.noInternet, {
+      isNetworkError: true,
+      errorKind: 'OFFLINE',
+      cause: err,
+    });
+  }
+  const isAbort =
+    err instanceof Error &&
+    (err.name === 'AbortError' || /abort|timeout/i.test(err.message));
+  return createApiError(API_ERROR_MESSAGES.serverUnavailable, {
+    isNetworkError: true,
+    errorKind: isAbort ? 'TIMEOUT' : 'SERVER_UNAVAILABLE',
+    cause: err,
+  });
+}
+
+export async function checkServerConnectivity(
+  overrideBaseUrl?: string,
+): Promise<ConnectivityDiagnosticResult> {
+  const rawBase = overrideBaseUrl || (await getMobileApiBaseUrl());
+  const validated = validateApiBaseUrl(rawBase);
+  if (!validated.valid) {
+    return {
+      ok: false,
+      kind: 'INVALID_CONFIG',
+      url: rawBase,
+      message: API_ERROR_MESSAGES.invalidConfig,
+    };
+  }
+
+  if (await isDeviceOffline()) {
+    return {
+      ok: false,
+      kind: 'OFFLINE',
+      url: validated.url,
+      message: API_ERROR_MESSAGES.noInternet,
+    };
+  }
+
+  const startedAt = Date.now();
+  try {
+    const res = await fetchWithTimeout(
+      `${validated.url}/health`,
+      { method: 'GET', headers: { Accept: 'application/json' } },
+      HEALTH_TIMEOUT_MS,
+    );
+    const latencyMs = Date.now() - startedAt;
+    const json = (await res.json().catch(() => null)) as
+      | { success?: boolean; data?: { status?: string } }
+      | null;
+    if (res.ok && json?.success === true && json.data?.status === 'ok') {
+      return {
+        ok: true,
+        kind: 'CONNECTED',
+        url: validated.url,
+        statusCode: res.status,
+        latencyMs,
+        message: 'Connected to LCW server.',
+      };
+    }
+    return {
+      ok: false,
+      kind: 'SERVER_UNAVAILABLE',
+      url: validated.url,
+      statusCode: res.status,
+      latencyMs,
+      message: API_ERROR_MESSAGES.serverUnavailable,
+    };
+  } catch (err) {
+    const mapped = await mapTransportError(err);
+    return {
+      ok: false,
+      kind: mapped.errorKind === 'OFFLINE' ? 'OFFLINE' : mapped.errorKind === 'TIMEOUT' ? 'TIMEOUT' : 'SERVER_UNAVAILABLE',
+      url: validated.url,
+      message: mapped.message,
+    };
+  }
+}
+
 async function tryRefresh(): Promise<string | null> {
   const refreshToken = await getRefreshToken();
   if (!refreshToken) return null;
 
   try {
     const base = await getMobileApiBaseUrl();
-    const res = await fetch(`${base}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-    });
+    const res = await fetchWithTimeout(
+      `${base}/auth/refresh`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      },
+      DEFAULT_TIMEOUT_MS,
+    );
     const json = await res.json();
     if (!res.ok || !json.success || !json.data?.accessToken || !json.data?.refreshToken) {
       return null;
@@ -145,9 +353,24 @@ async function tryRefresh(): Promise<string | null> {
 
 export async function mobileApiFetch<T>(
   path: string,
-  options: RequestInit = {},
+  options: RequestInit & { timeoutMs?: number } = {},
 ): Promise<T> {
-  const base = await getMobileApiBaseUrl();
+  const rawBase = await getMobileApiBaseUrl();
+  const validated = validateApiBaseUrl(rawBase);
+  if (!validated.valid) {
+    throw createApiError(API_ERROR_MESSAGES.invalidConfig, {
+      errorKind: 'INVALID_CONFIG',
+    });
+  }
+  const base = validated.url;
+
+  if (await isDeviceOffline()) {
+    throw createApiError(API_ERROR_MESSAGES.noInternet, {
+      isNetworkError: true,
+      errorKind: 'OFFLINE',
+    });
+  }
+
   const token = await getAccessToken();
   const isFormData =
     typeof FormData !== 'undefined' && options.body instanceof FormData;
@@ -162,16 +385,12 @@ export async function mobileApiFetch<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let res: Response;
   try {
-    res = await fetch(`${base}${path}`, { ...options, headers });
+    res = await fetchWithTimeout(`${base}${path}`, { ...options, headers }, timeoutMs);
   } catch (err) {
-    const networkErr = new Error(
-      'Unable to reach the LCW server. Check internet connectivity and API endpoint settings.',
-    ) as Error & { isNetworkError?: boolean; cause?: unknown };
-    networkErr.isNetworkError = true;
-    networkErr.cause = err;
-    throw networkErr;
+    throw await mapTransportError(err);
   }
 
   if (res.status === 401 && token && !path.startsWith('/auth/technician/login')) {
@@ -179,14 +398,9 @@ export async function mobileApiFetch<T>(
     if (nextToken) {
       headers.Authorization = `Bearer ${nextToken}`;
       try {
-        res = await fetch(`${base}${path}`, { ...options, headers });
+        res = await fetchWithTimeout(`${base}${path}`, { ...options, headers }, timeoutMs);
       } catch (err) {
-        const networkErr = new Error(
-          'Unable to reach the LCW server after refreshing session.',
-        ) as Error & { isNetworkError?: boolean; cause?: unknown };
-        networkErr.isNetworkError = true;
-        networkErr.cause = err;
-        throw networkErr;
+        throw await mapTransportError(err);
       }
     } else {
       await clearAuthTokens();
@@ -196,12 +410,41 @@ export async function mobileApiFetch<T>(
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok || json.success === false) {
-    const msg = Array.isArray(json.message)
+    if (res.status >= 500) {
+      throw createApiError(API_ERROR_MESSAGES.serverUnavailable, {
+        statusCode: res.status,
+        errorKind: 'SERVER_UNAVAILABLE',
+      });
+    }
+
+    const rawMsg = Array.isArray(json.message)
       ? json.message.join(', ')
-      : json.message || `API Error (${res.status})`;
-    const err = new Error(msg) as Error & { statusCode?: number };
-    err.statusCode = res.status;
-    throw err;
+      : typeof json.message === 'string'
+        ? json.message
+        : `API Error (${res.status})`;
+
+    if (
+      res.status === 401 &&
+      path.startsWith('/auth/technician/login') &&
+      /invalid credentials/i.test(rawMsg)
+    ) {
+      throw createApiError(API_ERROR_MESSAGES.authFailed, {
+        statusCode: 401,
+        errorKind: 'AUTH_FAILED',
+      });
+    }
+
+    if (res.status === 403 && /inactive|suspended/i.test(rawMsg)) {
+      throw createApiError(API_ERROR_MESSAGES.suspendedAccount, {
+        statusCode: 403,
+        errorKind: 'AUTH_FAILED',
+      });
+    }
+
+    throw createApiError(rawMsg, {
+      statusCode: res.status,
+      errorKind: res.status === 401 || res.status === 403 ? 'AUTH_FAILED' : 'HTTP_ERROR',
+    });
   }
   return json.data as T;
 }

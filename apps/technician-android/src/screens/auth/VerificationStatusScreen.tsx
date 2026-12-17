@@ -10,6 +10,7 @@ import {
   LcwCard,
 } from '../../components/LcwUi';
 import { mobileApiFetch } from '../../services/api-client';
+import { formatTechnicianAccountStatusMessage } from '../../services/auth-flow';
 import { useTechnicianAuth } from '../../services/auth-context';
 
 export function VerificationStatusScreen({ navigation }: { navigation: any }) {
@@ -68,7 +69,13 @@ export function VerificationStatusScreen({ navigation }: { navigation: any }) {
         <Text style={styles.info}>
           {currentStatus === VerificationStatus.VERIFIED
             ? t('auth.verification.verifiedInfo')
-            : t('auth.verification.pendingInfo')}
+            : currentStatus === VerificationStatus.REJECTED || !session?.isActive
+              ? formatTechnicianAccountStatusMessage(
+                  !session?.isActive && currentStatus === VerificationStatus.VERIFIED
+                    ? 'SUSPENDED'
+                    : currentStatus,
+                )
+              : t('auth.verification.pendingInfo')}
         </Text>
 
         {statusData && (
