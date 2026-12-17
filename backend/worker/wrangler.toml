@@ -33,8 +33,7 @@ bindings = [
 tag = "v1"
 new_sqlite_classes = ["MongoPoolDO"]
 
-#
-#
+# Supabase Storage credentials are set as Worker secrets, never as plaintext vars.
 
 # Custom domain route (uncomment when attaching api.liftcraftworks.in via Wrangler or Cloudflare Dashboard):
 # routes = [
@@ -51,6 +50,8 @@ CORS_ORIGINS = "https://staging.lcw-website.pages.dev,https://staging.lcw-crm.pa
 WEBSITE_URL = "https://staging.lcw-website.pages.dev"
 CRM_URL = "https://staging.lcw-crm.pages.dev"
 STORAGE_DRIVER = "supabase"
+SUPABASE_PUBLIC_BUCKET = "lcw-public-media"
+SUPABASE_PRIVATE_BUCKET = "lcw-private-documents"
 JWT_ACCESS_EXPIRES_IN = "15m"
 JWT_REFRESH_EXPIRES_IN = "30d"
 
