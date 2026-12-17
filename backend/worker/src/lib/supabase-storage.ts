@@ -141,7 +141,24 @@ export async function deleteFromSupabase(
   const mapped = Object.prototype.hasOwnProperty.call(BUCKETS, bucketName)
     ? BUCKETS[bucketName as StorageBucketName]
     : bucketName;
-  await storageRequest(env, mapped, storageKey, { method: 'DELETE' });
+  const { base, key } = storageConfig(env);
+  const response = await fetch(`${base}/storage/v1/object/${encodeURIComponent(mapped)}`, {
+    method: 'DELETE',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ prefixes: [storageKey] }),
+  });
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 500);
+    throw new HttpApiError(
+      response.status === 404 ? 404 : response.status >= 500 ? 503 : 502,
+      `Supabase Storage delete failed (${response.status}): ${detail || response.statusText}`,
+      response.status === 404 ? 'NotFoundException' : 'ServiceUnavailableException',
+    );
+  }
 }
 
 export function detectMimeFromMagicBytes(bytes: Uint8Array): string | null {
