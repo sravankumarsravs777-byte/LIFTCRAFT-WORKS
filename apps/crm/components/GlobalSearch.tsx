@@ -33,6 +33,8 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
   const [open, setOpen] = useState(false);
   const [remoteHits, setRemoteHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
+  const [submittedQuery, setSubmittedQuery] = useState('');
+  const requestVersion = useRef(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -73,17 +75,14 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
     };
   }, []);
 
-  useEffect(() => {
+  async function searchRecords() {
     const trimmed = query.trim();
-    if (!open || trimmed.length < 2) {
-      setRemoteHits([]);
-      setSearching(false);
-      return;
-    }
-
-    let cancelled = false;
+    if (trimmed.length < 2 || searching) return;
+    const version = ++requestVersion.current;
+    setSubmittedQuery(trimmed);
+    setRemoteHits([]);
     setSearching(true);
-    const timer = setTimeout(async () => {
+    try {
       const hits: SearchHit[] = [];
       const encoded = encodeURIComponent(trimmed);
       const tasks: Promise<void>[] = [];
@@ -241,18 +240,14 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
       }
 
       await Promise.all(tasks);
-      if (!cancelled) {
+      if (requestVersion.current === version) {
         setRemoteHits(hits);
-        setSearching(false);
         setActiveIndex(0);
       }
-    }, 220);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, open, hasPermission]);
+    } finally {
+      if (requestVersion.current === version) setSearching(false);
+    }
+  }
 
   const moduleHits = useMemo<SearchHit[]>(() => {
     const q = query.trim().toLowerCase();
@@ -279,13 +274,23 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
   );
 
   function navigateTo(hit: SearchHit) {
+    requestVersion.current += 1;
     setOpen(false);
     setQuery('');
+    setRemoteHits([]);
+    setSubmittedQuery('');
+    setSearching(false);
     router.push(hit.href);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (!open || combinedHits.length === 0) return;
+    if (!open) return;
+    if (e.key === 'Enter' && query.trim().length >= 2 && submittedQuery !== query.trim()) {
+      e.preventDefault();
+      void searchRecords();
+      return;
+    }
+    if (combinedHits.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActiveIndex((i) => (i + 1) % combinedHits.length);
@@ -311,7 +316,11 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
           value={query}
           onFocus={() => setOpen(true)}
           onChange={(e) => {
+            requestVersion.current += 1;
             setQuery(e.target.value);
+            setRemoteHits([]);
+            setSubmittedQuery('');
+            setSearching(false);
             setOpen(true);
             setActiveIndex(0);
           }}
@@ -327,6 +336,16 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
 
       {open && (
         <div className="absolute left-0 right-0 z-50 mt-2 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-lcw-white p-1.5 shadow-2xl">
+          {query.trim().length >= 2 && (
+            <button
+              type="button"
+              onClick={() => void searchRecords()}
+              disabled={searching}
+              className="mb-1 w-full rounded-lg bg-lcw-blue px-3 py-2 text-left text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {searching ? 'Searching CRM records…' : 'Search CRM records'}
+            </button>
+          )}
           {searching && (
             <div className="px-3 py-2 text-[11px] font-medium text-slate-400">
               Searching CRM records...
@@ -335,7 +354,7 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
 
           {combinedHits.length === 0 ? (
             <div className="px-3 py-4 text-center text-xs text-slate-500">
-              No matching modules or records found.
+              {submittedQuery === query.trim() && submittedQuery ? 'No matching modules or records found.' : 'Search CRM records to find matching customers, leads, and jobs.'}
             </div>
           ) : (
             combinedHits.map((hit, idx) => {

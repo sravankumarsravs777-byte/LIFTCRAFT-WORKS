@@ -3,6 +3,7 @@ const paths = {
   sync: 'apps/technician-android/src/sync/sync-engine.ts',
   cms: 'apps/website/lib/cms-api.ts',
   crm: 'apps/crm/components/CrmShell.tsx',
+  globalSearch: 'apps/crm/components/GlobalSearch.tsx',
   worker: 'apps/technician-android/android/app/src/main/java/com/liftcraftworks/technician/LcwSyncWorker.kt',
   auth: 'apps/technician-android/src/services/auth-context.tsx',
   status: 'apps/technician-android/src/screens/auth/VerificationStatusScreen.tsx',
@@ -31,3 +32,5 @@ const cms=load(s.cms,['getPublishedPortfolio','getPublishedTestimonials'],{windo
 await Promise.all([cms.getPublishedPortfolio(),cms.getPublishedPortfolio()]);assert.equal(fetches,1);await cms.getPublishedPortfolio();assert.equal(fetches,1);console.log('PASS website concurrent/double navigation cache');
 fail=true;await cms.getPublishedTestimonials();fail=false;await cms.getPublishedTestimonials();assert.equal(fetches,3);console.log('PASS CMS failed requests are not cached');
 assert(!s.worker.includes('emit('));assert(!s.status.includes('useEffect('));assert(!s.auth.includes('syncEngine.syncNow'));assert(!s.crm.includes('}, [loading, user, pathname, hasPermission])'));console.log('PASS static background trigger guards');
+
+assert(!s.globalSearch.includes('setTimeout(')); assert(s.globalSearch.includes('async function searchRecords()')); console.log('PASS CRM record search requires explicit submit');

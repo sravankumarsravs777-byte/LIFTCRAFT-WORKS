@@ -7,7 +7,7 @@ Scope: website, CRM, technician Android, Worker, MongoDB Atlas, Supabase Storage
 - Initial public/page/session data and explicit actions (login/signup, submit, search, change filter/page, upload, save, retry) may call the API.
 - Android read refresh occurs on pull-to-refresh or Sync Now. Save actions push queued changes without pulling unrelated data. Offline queues stay local until explicit retry/refresh.
 - Verification Refresh button performs one status request; startup displays cached status.
-- CRM Refresh dashboard and Refresh counts buttons explicitly request current data. Opening notification panel remains user-initiated. Browser reload remains supported.
+- CRM Refresh dashboard and Refresh counts buttons explicitly request current data. Global search filters module links locally; record searches require Enter or the Search CRM records button (no debounce requests while typing). Opening notification panel remains user-initiated. Browser reload remains supported.
 - Public website CMS responses are cached in the current browser tab after successful fetch; manual browser reload gets a new cache. Failed data is not cached.
 - Authentication refresh triggered by a user request's 401 remains necessary; it is not polling.
 
