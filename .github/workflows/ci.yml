@@ -141,7 +141,7 @@ jobs:
           SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDK_MANAGER"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
       - name: Generate temporary staging-only debug signing key
         working-directory: apps/technician-android/android
         run: |
@@ -154,8 +154,8 @@ jobs:
         run: |
           APK=$(find app/build/outputs/apk/staging/release -name '*.apk' -print -quit)
           test -n "$APK"
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$APK"
-          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.liftcraftworks.technician.staging'"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.liftcraftworks.technician.staging'"
           mkdir -p qa-artifacts
           cp "$APK" qa-artifacts/LCW-Technician-Staging-arm64.apk
           sha256sum qa-artifacts/LCW-Technician-Staging-arm64.apk > qa-artifacts/LCW-Technician-Staging-arm64.apk.sha256
