@@ -26,6 +26,12 @@ Technician Android debug APK ---------------------------------------+    lcw-api
 - Database name: `lcw_staging`
 - Supabase project: `LCW Media Storage India` (project ref `oddqlkwpeooqavphbtwd`; confirm it remains the designated staging project before any production migration).
 
+## Current live staging snapshot (2026-12-17)
+
+Read-only Cloudflare inspection found the staging Worker exists and is deployed, with its workers.dev endpoint and MongoPoolDO binding. The six required secret binding names are present. The deployed Worker settings still report `STORAGE_DRIVER=r2`, however, so the live Worker has not yet adopted the Supabase migration code. The secret names being present does not prove their values point to the intended staging project; do not reveal or print secret values. Redeploy the validated PR revision and then verify runtime readiness and Storage operations.
+
+The live Worker settings also previously included localhost origins in staging CORS. The repository staging config has now been tightened to the two staging Pages origins only; this change takes effect only after the next successful Worker deployment.
+
 ## Environment isolation rules
 
 1. Website and CRM static builds must receive `NEXT_PUBLIC_API_BASE_URL` for the selected environment at build time. Staging builds use the staging Worker URL; production builds use `https://api.liftcraftworks.in/api/v1`.
