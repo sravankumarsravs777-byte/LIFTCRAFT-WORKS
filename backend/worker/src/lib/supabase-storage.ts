@@ -94,7 +94,7 @@ export async function uploadToSupabase(
   }
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const cleanFolder = options.folder.replace(/^\\/+|\\/+$/g, '');
+  const cleanFolder = options.folder.replace(/^\/+|\/+$/g, '');
   const storageKey = `${cleanFolder}/${Date.now()}-${crypto.randomUUID()}${extensionForMime(detectedMime)}`;
   const sha256Checksum = await sha256Hex(bytes);
   const bucket = BUCKETS[options.bucket];
