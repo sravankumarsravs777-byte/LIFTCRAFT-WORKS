@@ -8,7 +8,7 @@ import {
   paginatedOk,
   parseWorkerPagination,
 } from '../lib/pagination';
-import { resolveR2Bucket, storeFileInR2 } from '../lib/r2-storage';
+import { deleteFromSupabase, downloadFromSupabase, uploadToSupabase } from '../lib/supabase-storage';
 import { rateLimit, requireAuth, requirePermissions } from '../middleware/auth';
 import type { AppVariables, WorkerEnv } from '../types';
 
@@ -27,7 +27,7 @@ mediaRoutes.post(
       return fail(c, 400, 'Image file is required', 'BadRequestException');
     }
 
-    const stored = await storeFileInR2(c.env, file, {
+    const stored = await uploadToSupabase(c.env, file, {
       bucket: 'lcw-public-website',
       folder: 'enquiries',
       allowedMimes: UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES,
@@ -55,14 +55,9 @@ mediaRoutes.get('/public/media/:id/file', async (c) => {
     return fail(c, 404, 'Media asset not public', 'NotFoundException');
   }
 
-  const bucket = resolveR2Bucket(c.env, bucketName);
-  const object = await bucket.get(asset.storageKey);
-  if (!object) {
-    return fail(c, 404, 'Stored file not found in R2', 'NotFoundException');
-  }
-
-  const headers = new Headers();
-  headers.set('Content-Type', asset.mimeType || 'application/octet-stream');
+  const object = await downloadFromSupabase(c.env, bucketName, asset.storageKey);
+  const headers = new Headers(object.headers);
+  headers.set('Content-Type', asset.mimeType || object.headers.get('Content-Type') || 'application/octet-stream');
   headers.set('Cache-Control', 'public, max-age=3600');
   return new Response(object.body, { status: 200, headers });
 });
@@ -125,7 +120,7 @@ mediaRoutes.post(
     const rejectDuplicate = form.rejectDuplicate === 'true';
 
     const folderSlug = folder.toLowerCase().replace(/_/g, '-');
-    const stored = await storeFileInR2(c.env, file, {
+    const stored = await uploadToSupabase(c.env, file, {
       bucket: 'lcw-public-website',
       folder: `cms/${folderSlug}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_CMS_MEDIA_MIME_TYPES,
@@ -138,8 +133,7 @@ mediaRoutes.post(
     }>(COLLECTIONS.MEDIA_ASSETS, { sha256Checksum: stored.sha256Checksum });
 
     if (existingDuplicate && rejectDuplicate) {
-      const bucket = resolveR2Bucket(c.env, stored.bucket);
-      await bucket.delete(stored.storageKey);
+      await deleteFromSupabase(c.env, stored.bucket, stored.storageKey);
       return fail(
         c,
         409,
@@ -289,8 +283,7 @@ mediaRoutes.delete(
     if (bucketName === 'lcw-private-kyc') {
       return fail(c, 404, 'Media asset not found', 'NotFoundException');
     }
-    const bucket = resolveR2Bucket(c.env, bucketName);
-    await bucket.delete(asset.storageKey);
+    await deleteFromSupabase(c.env, bucketName, asset.storageKey);
 
     await db.deleteOne(COLLECTIONS.MEDIA_ASSETS, { _id: oid });
     const actor = c.get('user')!;
