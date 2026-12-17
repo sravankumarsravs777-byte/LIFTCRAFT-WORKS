@@ -64,6 +64,7 @@ export class AuditLogsService {
     limit?: number;
     action?: string;
     entityType?: string;
+    entityId?: string;
     actorUserId?: string;
   }) {
     const page = Math.max(1, Number(query.page || 1));
@@ -71,6 +72,7 @@ export class AuditLogsService {
     const filter: FilterQuery<AuditLogDocument> = {};
     if (query.action) filter.action = query.action;
     if (query.entityType) filter.entityType = query.entityType;
+    if (query.entityId) filter.entityId = query.entityId;
     if (query.actorUserId && Types.ObjectId.isValid(query.actorUserId)) {
       filter.actorUserId = new Types.ObjectId(query.actorUserId);
     }

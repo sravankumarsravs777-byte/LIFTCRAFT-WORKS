@@ -6,8 +6,12 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { UPLOAD_LIMITS } from '@lcw/shared';
 import { Type } from 'class-transformer';
 import {
   IsArray,
@@ -18,6 +22,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { memoryStorage } from 'multer';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -156,5 +161,32 @@ export class CustomersController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.customersService.update(id, dto, user.userId, user.role);
+  }
+
+  @Post(':id/attachments')
+  @RequirePermissions('customers.write')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: UPLOAD_LIMITS.MAX_PDF_BYTES },
+    }),
+  )
+  attachFile(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body('name') name: string | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.customersService.attachFile(id, file, name, user.userId, user.role);
+  }
+
+  @Get(':id/attachments/signed-url')
+  @RequirePermissions('customers.read')
+  getAttachmentSignedUrl(
+    @Param('id') id: string,
+    @Query('storageKey') storageKey?: string,
+  ) {
+    return this.customersService.getAttachmentSignedUrl(id, storageKey);
   }
 }

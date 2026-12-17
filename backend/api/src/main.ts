@@ -9,11 +9,19 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
   const cfg = getAppConfig();
 
-  app.use(helmet());
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
   app.setGlobalPrefix(cfg.apiPrefix);
   app.enableCors({
     origin: cfg.corsOrigins,
-    credentials: true,
+    credentials: false,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    maxAge: 86400,
   });
 
   app.useGlobalPipes(

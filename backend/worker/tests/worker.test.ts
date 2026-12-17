@@ -1,4 +1,4 @@
-﻿import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('cloudflare:workers', () => ({
   DurableObject: class {},
@@ -13,7 +13,11 @@ import {
   verifyJwtHs256,
   verifyShortLivedToken,
 } from '../src/lib/crypto';
-import { detectMimeFromMagicBytes, resolveR2Bucket } from '../src/lib/r2-storage';
+import {
+  detectMimeFromMagicBytes,
+  isPrivateBucketName,
+  resolveSupabaseBucket,
+} from '../src/lib/supabase-storage';
 import type { WorkerEnv } from '../src/types';
 
 function makeMockEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
@@ -87,6 +91,17 @@ describe('@lcw/worker core compatibility & security', () => {
       env,
     );
     expect(blockedRes.headers.get('access-control-allow-origin')).toBeNull();
+
+    const wwwRes = await app.fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/health', {
+        headers: { Origin: 'https://www.liftcraftworks.in' },
+      }),
+      env,
+    );
+    expect(wwwRes.status).toBe(200);
+    expect(wwwRes.headers.get('access-control-allow-origin')).toBe(
+      'https://www.liftcraftworks.in',
+    );
   });
 
   it('signs and verifies WebCrypto HS256 JWTs and short-lived MFA tokens', async () => {
@@ -111,38 +126,54 @@ describe('@lcw/worker core compatibility & security', () => {
     expect(digest).toHaveLength(64);
   });
 
-  it('does not resolve unknown R2 bucket names to the private KYC bucket', () => {
-    expect(() => resolveR2Bucket(makeMockEnv(), 'unexpected-bucket')).toThrow(
-      'Unsupported R2 bucket',
+  it('does not resolve unknown Supabase bucket names to private buckets', () => {
+    expect(() => resolveSupabaseBucket(makeMockEnv(), 'unexpected-bucket')).toThrow(
+      'Unsupported storage bucket',
     );
+    expect(resolveSupabaseBucket(makeMockEnv(), 'lcw-public-website')).toEqual({
+      bucketName: 'lcw-public-media',
+      isPublic: true,
+    });
+    expect(resolveSupabaseBucket(makeMockEnv(), 'lcw-private-kyc')).toEqual({
+      bucketName: 'lcw-private-documents',
+      isPublic: false,
+    });
+    expect(isPrivateBucketName(makeMockEnv(), 'lcw-private-documents')).toBe(true);
+    expect(isPrivateBucketName(makeMockEnv(), 'lcw-public-media')).toBe(false);
   });
 
-  it('never serves a private KYC object through the public media endpoint', async () => {
-    const privateBucket = { get: vi.fn() } as unknown as R2Bucket;
-    const pool = {
-      findOne: vi.fn().mockResolvedValue(
-        JSON.stringify({
-          bucket: 'lcw-private-kyc',
-          storageKey: 'private/document.pdf',
-          mimeType: 'application/pdf',
-        }),
-      ),
-    };
-    const env = makeMockEnv({
-      MONGO_POOL: {
-        idFromName: vi.fn(() => 'pool'),
-        get: vi.fn(() => pool),
-      } as unknown as WorkerEnv['MONGO_POOL'],
-      R2_KYC: privateBucket,
-    });
+  it('never serves a private KYC or operations object through the public media endpoint', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      const pool = {
+        findOne: vi.fn().mockResolvedValue(
+          JSON.stringify({
+            bucket: 'lcw-private-documents',
+            storageKey: 'private/document.pdf',
+            mimeType: 'application/pdf',
+          }),
+        ),
+      };
+      const env = makeMockEnv({
+        SUPABASE_URL: 'https://mock.supabase.co',
+        SUPABASE_SECRET_KEY: 'sb_secret_test_valid_mock_key_123456',
+        MONGO_POOL: {
+          idFromName: vi.fn(() => 'pool'),
+          get: vi.fn(() => pool),
+        } as unknown as WorkerEnv['MONGO_POOL'],
+      });
 
-    const response = await createApp().fetch(
-      new Request('https://api.liftcraftworks.in/api/v1/public/media/675700000000000000000001/file'),
-      env,
-    );
+      const response = await createApp().fetch(
+        new Request('https://api.liftcraftworks.in/api/v1/public/media/675700000000000000000001/file'),
+        env,
+      );
 
-    expect(response.status).toBe(404);
-    expect(privateBucket.get).not.toHaveBeenCalled();
+      expect(response.status).toBe(404);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('detects MIME types from magic bytes and rejects forged binary payloads', () => {

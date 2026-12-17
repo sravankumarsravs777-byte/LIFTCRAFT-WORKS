@@ -106,13 +106,13 @@ export function normalizeTypedMobileInput(raw: string): string {
  * rejects alphabets, special characters, <10 digits, and >10 digits.
  */
 export function validateIndianMobileField(
-  raw: string,
+  raw: string | null | undefined,
   options: { required?: boolean; isEmergency?: boolean } = {},
 ):
   | { valid: true; normalized: string | undefined }
   | { valid: false; message: string } {
   const required = options.required ?? true;
-  const trimmed = raw.trim();
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
 
   if (!trimmed) {
     if (!required) {
@@ -255,7 +255,7 @@ export function validateAccessRequestInput(input: {
   fullName?: string;
   email: string;
   mobile: string;
-  emergencyContact?: string;
+  emergencyContact?: string | null;
   address: string;
   experienceYears: string;
   skills: string[];
@@ -315,7 +315,7 @@ export function validateAccessRequestInput(input: {
   }
 
   const emergencyCheck = validateIndianMobileField(
-    input.emergencyContact || '',
+    input.emergencyContact,
     { required: false, isEmergency: true },
   );
   if (!emergencyCheck.valid) {

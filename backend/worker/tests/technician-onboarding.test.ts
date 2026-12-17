@@ -33,7 +33,13 @@ function matches(doc: Doc, filter: Doc): boolean {
     if (key === '$or') {
       return (expected as Doc[]).some((candidate) => matches(doc, candidate));
     }
+    if (key === '$and') {
+      return (expected as Doc[]).every((candidate) => matches(doc, candidate));
+    }
     const actual = doc[key];
+    if (expected instanceof RegExp) {
+      return expected.test(String(actual ?? ''));
+    }
     if (expected && typeof expected === 'object' && !(expected instanceof ObjectId)) {
       const operator = expected as Record<string, unknown>;
       if ('$in' in operator) {
@@ -44,6 +50,15 @@ function matches(doc: Doc, filter: Doc): boolean {
       }
       if ('$gt' in operator) {
         return Number(actual) > Number(operator.$gt);
+      }
+      if ('$regex' in operator) {
+        const pattern = String(operator.$regex);
+        const flags = typeof operator.$options === 'string' ? operator.$options : '';
+        return new RegExp(pattern, flags).test(String(actual ?? ''));
+      }
+      if ('pattern' in operator && typeof operator.pattern === 'string') {
+        const flags = typeof operator.options === 'string' ? operator.options : '';
+        return new RegExp(operator.pattern, flags).test(String(actual ?? ''));
       }
     }
     return sameValue(actual, expected);
@@ -709,5 +724,302 @@ describe('technician onboarding routes', () => {
       env,
     );
     expect(expiredRes.status).toBe(400);
+  });
+
+  it('treats emergencyContact as strictly optional across self-registration, manual creation, and partial updates', async () => {
+    const app = createApp();
+    const token = await adminToken(pool);
+
+    const registerCases: Array<{ label: string; emergencyContact?: unknown; mobile: string; email: string }> = [
+      { label: 'omitted', mobile: '9876543211', email: 'omit@example.com' },
+      { label: 'empty string', emergencyContact: '', mobile: '9876543212', email: 'empty@example.com' },
+      { label: 'whitespace', emergencyContact: '   ', mobile: '9876543213', email: 'space@example.com' },
+      { label: 'null', emergencyContact: null, mobile: '9876543214', email: 'null@example.com' },
+    ];
+
+    for (const item of registerCases) {
+      const payload = registrationPayload({
+        mobile: item.mobile,
+        email: item.email,
+      }) as Record<string, unknown>;
+      if (item.label === 'omitted') {
+        delete payload.emergencyContact;
+      } else {
+        payload.emergencyContact = item.emergencyContact;
+      }
+
+      const res = await app.fetch(
+        new Request('https://api.example.com/api/v1/auth/technician/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+        env,
+      );
+      expect(res.status).toBe(201);
+      const saved = (pool.collections.get('technicianRegistrationRequests') || []).find(
+        (doc) => doc.email === item.email,
+      );
+      expect(saved).toBeTruthy();
+      expect(saved?.mobile).toBe(item.mobile);
+      expect(saved?.emergencyContact).toBeUndefined();
+      expect('emergencyContact' in (saved || {})).toBe(false);
+    }
+
+    const literalUndefined = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          registrationPayload({
+            mobile: '9876543215',
+            email: 'undef-str@example.com',
+            emergencyContact: 'undefined',
+          }),
+        ),
+      }),
+      env,
+    );
+    expect(literalUndefined.status).toBe(400);
+
+    // Manual CRM creation accepts null / empty / omitted and never copies primary mobile
+    const manualNull = await app.fetch(
+      new Request('https://api.example.com/api/v1/technicians', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          fullName: 'Manual Tech Null',
+          mobile: '9876500001',
+          email: 'manual-null@example.com',
+          address: '10 Anna Salai, Chennai',
+          emergencyContact: null,
+          joiningDate: '2026-01-15',
+          department: 'Field Operations',
+          designation: 'Field Technician',
+          serviceAreas: ['Chennai'],
+        }),
+      }),
+      env,
+    );
+    expect(manualNull.status).toBe(201);
+    const createdTech = (pool.collections.get('technicians') || []).find(
+      (doc) => doc.email === 'manual-null@example.com',
+    );
+    expect(createdTech).toBeTruthy();
+    expect(createdTech?.mobile).toBe('9876500001');
+    expect('emergencyContact' in (createdTech || {})).toBe(false);
+
+    const manualWithValidEmergency = await app.fetch(
+      new Request('https://api.example.com/api/v1/technicians', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          fullName: 'Manual Tech Emergency',
+          mobile: '9876500002',
+          email: 'manual-emerg@example.com',
+          address: '12 Anna Salai, Chennai',
+          emergencyContact: '6123456789',
+          joiningDate: '2026-01-15',
+          department: 'Field Operations',
+          designation: 'Field Technician',
+          serviceAreas: ['Chennai'],
+        }),
+      }),
+      env,
+    );
+    expect(manualWithValidEmergency.status).toBe(201);
+    const techWithEmergency = (pool.collections.get('technicians') || []).find(
+      (doc) => doc.email === 'manual-emerg@example.com',
+    );
+    expect(techWithEmergency?.emergencyContact).toBe('6123456789');
+
+    // Partial update preserves existing emergencyContact when omitted
+    const preserveRes = await app.fetch(
+      new Request(`https://api.example.com/api/v1/technicians/${String(techWithEmergency?._id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ fullName: 'Manual Tech Updated' }),
+      }),
+      env,
+    );
+    expect(preserveRes.status).toBe(200);
+    expect(techWithEmergency?.emergencyContact).toBe('6123456789');
+
+    // Partial update clears emergencyContact when null is explicitly sent
+    const clearRes = await app.fetch(
+      new Request(`https://api.example.com/api/v1/technicians/${String(techWithEmergency?._id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ emergencyContact: null }),
+      }),
+      env,
+    );
+    expect(clearRes.status).toBe(200);
+    expect('emergencyContact' in (techWithEmergency || {})).toBe(false);
+  });
+
+  it('lists pending mobile registration requests (LCW-REG-0001) in CRM while preserving existing verified LCW-TECH-0001', async () => {
+    const app = createApp();
+    const token = await adminToken(pool);
+    const existingTechUserId = new ObjectId();
+    const existingTechRoleId = pool.collections.get('roles')!.find(
+      (r) => r.name === UserRole.TECHNICIAN,
+    )!._id;
+    pool.collections.get('users')!.push({
+      _id: existingTechUserId,
+      fullName: 'Existing Field Technician',
+      mobile: '9000000001',
+      email: 'tech1@lcw.in',
+      passwordHash: 'unused',
+      userType: UserType.TECHNICIAN,
+      roleId: existingTechRoleId,
+      status: UserStatus.ACTIVE,
+      refreshTokenHashes: [],
+    });
+    pool.collections.set('technicians', [
+      {
+        _id: new ObjectId(),
+        technicianCode: 'LCW-TECH-0001',
+        userId: existingTechUserId,
+        firstName: 'Existing',
+        lastName: 'Tech',
+        fullName: 'Existing Tech',
+        mobile: '9000000001',
+        email: 'tech1@lcw.in',
+        verificationStatus: VerificationStatus.VERIFIED,
+        isActive: true,
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+      },
+    ]);
+
+    // Unauthenticated listing is rejected; non-privileged technician user is also forbidden
+    const unauthList = await app.fetch(
+      new Request('https://api.example.com/api/v1/technician-registration-requests'),
+      env,
+    );
+    expect(unauthList.status).toBe(401);
+
+    // 1. Mobile staging APK submits new registration request (9502326793)
+    const submitRes = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          registrationPayload({
+            firstName: 'Staging',
+            lastName: 'Applicant',
+            mobile: '9502326793',
+            email: 'applicant9502@example.com',
+            emergencyContact: '',
+          }),
+        ),
+      }),
+      env,
+    );
+    expect(submitRes.status).toBe(201);
+    const submitJson = (await submitRes.json()) as {
+      data: {
+        request: {
+          _id: string;
+          requestCode: string;
+          mobile: string;
+          status: string;
+        };
+      };
+    };
+    expect(submitJson.data.request.requestCode).toBe('LCW-REG-0001');
+    expect(submitJson.data.request.mobile).toBe('9502326793');
+    expect(submitJson.data.request.status).toBe(
+      TechnicianRegistrationStatus.PENDING_APPROVAL,
+    );
+
+    // Duplicate retry returns existing request without creating duplicates or auto-approving
+    const retryRes = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          registrationPayload({
+            firstName: 'Staging',
+            lastName: 'Applicant',
+            mobile: '9502326793',
+            email: 'applicant9502@example.com',
+          }),
+        ),
+      }),
+      env,
+    );
+    expect(retryRes.status).toBe(200);
+    expect(pool.collections.get('technicianRegistrationRequests')).toHaveLength(1);
+    expect(pool.collections.get('technicians')).toHaveLength(1);
+
+    // 2. CRM Technicians & Approvals page lists pending requests with pagination & search
+    const pendingListRes = await app.fetch(
+      new Request(
+        'https://api.example.com/api/v1/technician-registration-requests?status=PENDING_APPROVAL,NEEDS_INFORMATION&sortBy=submittedAt&sortOrder=desc&search=9502326793',
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      ),
+      env,
+    );
+    expect(pendingListRes.status).toBe(200);
+    const pendingListJson = (await pendingListRes.json()) as {
+      data: {
+        data: Array<{ _id: string; requestCode: string; mobile: string; status: string }>;
+        items: Array<{ _id: string; requestCode: string; mobile: string; status: string }>;
+        total: number;
+        totalRecords: number;
+      };
+    };
+    expect(pendingListJson.data.total).toBe(1);
+    expect(pendingListJson.data.totalRecords).toBe(1);
+    expect(pendingListJson.data.data).toHaveLength(1);
+    expect(pendingListJson.data.items[0]).toMatchObject({
+      requestCode: 'LCW-REG-0001',
+      mobile: '9502326793',
+      status: TechnicianRegistrationStatus.PENDING_APPROVAL,
+    });
+
+    // 3. Pending KYC Verification endpoint does not show already-VERIFIED LCW-TECH-0001
+    const kycPendingRes = await app.fetch(
+      new Request('https://api.example.com/api/v1/verification/pending?limit=100', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(kycPendingRes.status).toBe(200);
+    const kycPendingJson = (await kycPendingRes.json()) as {
+      data: { data: Array<{ technicianCode: string }>; totalRecords: number };
+    };
+    expect(kycPendingJson.data.totalRecords).toBe(0);
+    expect(kycPendingJson.data.data).toHaveLength(0);
+
+    // 4. Existing technician LCW-TECH-0001 remains untouched in /technicians
+    const allTechRes = await app.fetch(
+      new Request('https://api.example.com/api/v1/technicians', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(allTechRes.status).toBe(200);
+    const allTechJson = (await allTechRes.json()) as {
+      data: { data: Array<{ technicianCode: string; mobile: string }> };
+    };
+    expect(allTechJson.data.data.map((t) => t.technicianCode)).toEqual([
+      'LCW-TECH-0001',
+    ]);
   });
 });

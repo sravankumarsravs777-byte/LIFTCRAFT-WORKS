@@ -39,6 +39,7 @@ describe('EnquiriesService follow-up persistence & date handling', () => {
       {} as any,
       {} as any,
       {} as any,
+      {} as any,
     );
 
     return { service, doc };

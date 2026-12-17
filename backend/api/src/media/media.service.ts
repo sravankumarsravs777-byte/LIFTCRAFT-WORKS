@@ -81,27 +81,33 @@ export class MediaService {
       LCW_ID_PREFIXES.MEDIA,
     );
 
-    const created = await this.mediaModel.create({
-      mediaCode,
-      folder,
-      title: (dto.title || file.originalname || mediaCode).trim(),
-      originalName: file.originalname || mediaCode,
-      altText: (dto.altText || '').trim(),
-      caption: (dto.caption || '').trim(),
-      credit: (dto.credit || '').trim(),
-      cropPreset: dto.cropPreset?.trim(),
-      focalPoint: dto.focalPoint,
-      tags: (dto.tags || []).map((t) => t.trim().toLowerCase()).filter(Boolean),
-      bucket: stored.bucket,
-      storageKey: stored.storageKey,
-      mimeType: stored.mimeType,
-      sizeBytes: stored.sizeBytes,
-      sha256Checksum: stored.sha256Checksum,
-      width: dto.width,
-      height: dto.height,
-      durationSeconds: dto.durationSeconds,
-      uploadedBy: new Types.ObjectId(actor.userId),
-    });
+    let created;
+    try {
+      created = await this.mediaModel.create({
+        mediaCode,
+        folder,
+        title: (dto.title || file.originalname || mediaCode).trim(),
+        originalName: file.originalname || mediaCode,
+        altText: (dto.altText || '').trim(),
+        caption: (dto.caption || '').trim(),
+        credit: (dto.credit || '').trim(),
+        cropPreset: dto.cropPreset?.trim(),
+        focalPoint: dto.focalPoint,
+        tags: (dto.tags || []).map((t) => t.trim().toLowerCase()).filter(Boolean),
+        bucket: stored.bucket,
+        storageKey: stored.storageKey,
+        mimeType: stored.mimeType,
+        sizeBytes: stored.sizeBytes,
+        sha256Checksum: stored.sha256Checksum,
+        width: dto.width,
+        height: dto.height,
+        durationSeconds: dto.durationSeconds,
+        uploadedBy: new Types.ObjectId(actor.userId),
+      });
+    } catch (err) {
+      await this.uploadsService.deleteFile(stored.bucket, stored.storageKey);
+      throw err;
+    }
 
     await this.auditLogsService.log({
       actorUserId: actor.userId,
@@ -289,6 +295,9 @@ export class MediaService {
       }
     }
 
+    if (this.uploadsService.isPrivateBucket(existing.bucket)) {
+      throw new NotFoundException('Media asset not found');
+    }
     await this.uploadsService.deleteFile(
       existing.bucket as StorageBucket,
       existing.storageKey,
@@ -314,6 +323,9 @@ export class MediaService {
     const asset = await this.mediaModel.findById(id).lean();
     if (!asset) {
       throw new NotFoundException('Media asset not found');
+    }
+    if (this.uploadsService.isPrivateBucket(asset.bucket)) {
+      throw new NotFoundException('Media asset not public');
     }
     const buffer = await this.uploadsService.readFileBuffer(
       asset.bucket as StorageBucket,

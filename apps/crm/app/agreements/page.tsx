@@ -310,7 +310,8 @@ export default function AgreementsPage() {
         const errBody = await res.json().catch(() => ({}));
         throw new Error(errBody?.message || 'Upload failed');
       }
-      const updated = (await res.json()) as AgreementRecord;
+      const json = (await res.json()) as { data?: AgreementRecord } & AgreementRecord;
+      const updated = (json?.data ?? json) as AgreementRecord;
       setSelectedAgreement(updated);
       setUploadFile(null);
       setUploadNote('');

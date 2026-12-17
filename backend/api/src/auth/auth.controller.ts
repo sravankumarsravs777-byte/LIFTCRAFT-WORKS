@@ -1,21 +1,38 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { BusinessDivision } from '@lcw/shared';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import {
+  BusinessDivision,
+  IdentityDocumentType,
+  UPLOAD_LIMITS,
+} from '@lcw/shared';
 import {
   IsArray,
   IsBoolean,
-  IsEmail,
   IsEnum,
   IsMongoId,
+  IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   MinLength,
 } from 'class-validator';
+import { memoryStorage } from 'multer';
 import {
   AuthenticatedUser,
   CurrentUser,
   Public,
 } from '../common/decorators/auth.decorators';
+import { TechniciansService } from '../technicians/technicians.service';
 import { AuthService } from './auth.service';
 
 class CrmLoginDto {
@@ -64,24 +81,53 @@ class TechnicianLoginDto {
 }
 
 class RegisterTechnicianDto {
-  @IsString()
-  @MinLength(2)
-  firstName: string;
-
+  @IsOptional()
   @IsString()
   @MinLength(1)
-  lastName: string;
+  firstName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  lastName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  fullName?: string;
 
   @IsString()
   mobile: string;
 
   @IsOptional()
-  @IsEmail()
+  @IsString()
   email?: string;
 
+  @IsOptional()
   @IsString()
-  @MinLength(8)
-  password: string;
+  password?: string;
+
+  @IsOptional()
+  @IsString()
+  address?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(15)
+  emergencyContact?: string | null;
+
+  @IsOptional()
+  @IsNumber()
+  experienceYears?: number;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  skills?: string[];
+
+  @IsOptional()
+  @IsString()
+  preferredDepartment?: string;
 
   @IsOptional()
   @IsArray()
@@ -90,6 +136,42 @@ class RegisterTechnicianDto {
 
   @IsBoolean()
   consentAccepted: boolean;
+}
+
+class RegistrationStatusDto {
+  @IsString()
+  @MinLength(1)
+  requestId: string;
+
+  @IsString()
+  @MinLength(10)
+  @MaxLength(15)
+  mobile: string;
+}
+
+class RegistrationDocumentDto {
+  @IsString()
+  @MinLength(1)
+  requestId: string;
+
+  @IsString()
+  @MinLength(10)
+  @MaxLength(15)
+  mobile: string;
+
+  @IsEnum(IdentityDocumentType)
+  documentType: IdentityDocumentType;
+}
+
+class SetupTechnicianPasswordDto {
+  @IsString()
+  @MinLength(32)
+  token: string;
+
+  @IsString()
+  @MinLength(12)
+  @MaxLength(128)
+  password: string;
 }
 
 class RefreshDto {
@@ -140,7 +222,10 @@ class PasswordResetConfirmDto {
 @ApiTags('Authentication')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly techniciansService: TechniciansService,
+  ) {}
 
   @Public()
   @Post('crm/login')
@@ -179,6 +264,35 @@ export class AuthController {
   @Post('technician/register')
   registerTechnician(@Body() dto: RegisterTechnicianDto) {
     return this.authService.registerTechnician(dto);
+  }
+
+  @Public()
+  @Post('technician/registration/status')
+  @HttpCode(HttpStatus.OK)
+  checkRegistrationStatus(@Body() dto: RegistrationStatusDto) {
+    return this.techniciansService.checkRegistrationStatus(dto);
+  }
+
+  @Public()
+  @Post('technician/registration/document')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: UPLOAD_LIMITS.MAX_PDF_BYTES },
+    }),
+  )
+  uploadRegistrationDocument(
+    @Body() dto: RegistrationDocumentDto,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.techniciansService.uploadRegistrationDocument(dto, file);
+  }
+
+  @Public()
+  @Post('technician/setup-password')
+  setupTechnicianPassword(@Body() dto: SetupTechnicianPasswordDto) {
+    return this.techniciansService.setupTechnicianPassword(dto);
   }
 
   @Public()

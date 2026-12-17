@@ -351,4 +351,14 @@ export class EnquiriesController {
   convert(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.enquiriesService.convertToCustomer(id, user.userId, user.role);
   }
+
+  @ApiBearerAuth()
+  @Get('enquiries/:id/attachments/signed-url')
+  @RequirePermissions('enquiries.read')
+  getAttachmentSignedUrl(
+    @Param('id') id: string,
+    @Query('storageKey') storageKey?: string,
+  ) {
+    return this.enquiriesService.getAttachmentSignedUrl(id, storageKey);
+  }
 }

@@ -15,8 +15,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
 import {
   apiFetch,
+  authorizedFetch,
   getApiBaseUrl,
-  getStoredTokens,
 } from '../../modules/api-client';
 
 interface PortfolioRow {
@@ -150,15 +150,13 @@ export default function PortfolioManagerPage() {
   async function uploadDirectFile(file: File, target: 'cover' | 'gallery' | 'video') {
     setUploadingMedia(true);
     try {
-      const { accessToken } = getStoredTokens();
       const formData = new FormData();
       formData.append('file', file);
       formData.append('folder', MediaFolder.PORTFOLIO);
       formData.append('title', title.trim() || file.name.replace(/\.[^.]+$/, ''));
 
-      const res = await fetch(`${getApiBaseUrl()}/media/upload`, {
+      const res = await authorizedFetch('/media/upload', {
         method: 'POST',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
         body: formData,
       });
       const json = await res.json().catch(() => ({}));

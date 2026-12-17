@@ -36,7 +36,14 @@ healthRoutes.get('/ready', async (c) => {
         service: 'liftcraft-works-api',
         runtime: 'cloudflare-workers',
         status: 'ready',
-        checks: { database: 'up', dbName: ping.dbName },
+        checks: {
+          database: 'up',
+          dbName: ping.dbName,
+          storage:
+            c.env.SUPABASE_URL && c.env.SUPABASE_SECRET_KEY
+              ? 'supabase_configured'
+              : 'supabase_unconfigured',
+        },
       },
       timestamp: new Date().toISOString(),
     });

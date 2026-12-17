@@ -25,6 +25,7 @@ import * as crypto from 'crypto';
 import { Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { EncryptionService } from '../common/crypto/encryption.service';
+import { verifyCompatPasswordHash } from '../common/crypto/password-hash.util';
 import { getAppConfig } from '../config/env.config';
 import { CounterService } from '../database/counter.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -32,6 +33,7 @@ import {
   Technician,
   TechnicianDocument,
 } from '../technicians/technician.schema';
+import { TechniciansService } from '../technicians/technicians.service';
 import { Role, RoleDocument } from '../users/schemas/role.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import {
@@ -53,18 +55,22 @@ export class AuthService {
     private readonly encryptionService: EncryptionService,
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
+    private readonly techniciansService: TechniciansService,
   ) {}
 
   private async issueTokens(user: UserDocument, deviceId = 'default') {
     const cfg = getAppConfig();
     const payload = { sub: user._id.toString(), userType: user.userType };
 
-    const accessToken = await this.jwtService.signAsync(payload, {
-      secret: cfg.jwtAccessSecret,
-      expiresIn: cfg.jwtAccessExpiresIn,
-    });
+    const accessToken = await this.jwtService.signAsync(
+      { ...payload, type: 'access' },
+      {
+        secret: cfg.jwtAccessSecret,
+        expiresIn: cfg.jwtAccessExpiresIn,
+      },
+    );
     const refreshToken = await this.jwtService.signAsync(
-      { ...payload, jti: crypto.randomUUID() },
+      { ...payload, type: 'refresh', jti: crypto.randomUUID() },
       {
         secret: cfg.jwtRefreshSecret,
         expiresIn: cfg.jwtRefreshExpiresIn,
@@ -154,7 +160,7 @@ export class AuthService {
       throw new ForbiddenException('Account is inactive or suspended');
     }
 
-    const valid = await bcrypt.compare(dto.password, user.passwordHash);
+    const valid = await verifyCompatPasswordHash(dto.password, user.passwordHash);
     if (!valid) {
       throw new UnauthorizedException('Invalid credentials');
     }
@@ -319,7 +325,7 @@ export class AuthService {
       throw new BadRequestException('MFA is not enabled on this account');
     }
 
-    const passwordValid = await bcrypt.compare(
+    const passwordValid = await verifyCompatPasswordHash(
       dto.currentPassword,
       user.passwordHash,
     );
@@ -348,11 +354,17 @@ export class AuthService {
   }
 
   async registerTechnician(dto: {
-    firstName: string;
-    lastName: string;
+    firstName?: string;
+    lastName?: string;
+    fullName?: string;
     mobile: string;
     email?: string;
-    password: string;
+    password?: string;
+    address?: string;
+    emergencyContact?: string | null;
+    experienceYears?: number;
+    skills?: string[];
+    preferredDepartment?: string;
     specializations?: BusinessDivision[];
     consentAccepted: boolean;
   }) {
@@ -361,6 +373,22 @@ export class AuthService {
         'Informed privacy consent must be accepted to register',
       );
     }
+
+    if (dto.password === undefined) {
+      return this.techniciansService.submitRegistrationRequest(dto);
+    }
+
+    if (
+      !dto.firstName?.trim() ||
+      dto.firstName.trim().length < 2 ||
+      !dto.lastName?.trim() ||
+      dto.password.length < 8
+    ) {
+      throw new BadRequestException(
+        'First name, last name, and password (8+ chars) are required',
+      );
+    }
+
     const mobile = normalizeIndianMobile(dto.mobile);
     if (!mobile) {
       throw new BadRequestException('Valid Indian mobile number is required');
@@ -492,7 +520,7 @@ export class AuthService {
       throw new ForbiddenException('Account is inactive or suspended');
     }
 
-    const valid = await bcrypt.compare(dto.password, user.passwordHash);
+    const valid = await verifyCompatPasswordHash(dto.password, user.passwordHash);
     if (!valid) {
       throw new UnauthorizedException('Invalid credentials');
     }
@@ -653,7 +681,7 @@ export class AuthService {
       throw new ForbiddenException('Account is inactive or suspended');
     }
 
-    if (!(await bcrypt.compare(dto.currentPassword, user.passwordHash))) {
+    if (!(await verifyCompatPasswordHash(dto.currentPassword, user.passwordHash))) {
       throw new UnauthorizedException('Invalid credentials');
     }
 

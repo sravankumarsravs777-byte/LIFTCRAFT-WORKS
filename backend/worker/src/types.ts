@@ -1,4 +1,4 @@
-﻿import type { MongoPoolDO } from './do/mongo-pool.do';
+import type { MongoPoolDO } from './do/mongo-pool.do';
 
 export interface WorkerEnv {
   NODE_ENV?: string;
@@ -14,15 +14,18 @@ export interface WorkerEnv {
   CORS_ORIGINS?: string;
   WEBSITE_URL?: string;
   CRM_URL?: string;
-  STORAGE_DRIVER?: string;
-  R2_ACCOUNT_ID?: string;
-  R2_ACCESS_KEY_ID?: string;
-  R2_SECRET_ACCESS_KEY?: string;
-  R2_BUCKET_NAME?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_SECRET_KEY?: string;
+  SUPABASE_PUBLIC_BUCKET?: string;
+  SUPABASE_PRIVATE_BUCKET?: string;
+  META_APP_SECRET?: string;
+  META_WEBHOOK_VERIFY_TOKEN?: string;
+  META_PAGE_ACCESS_TOKEN?: string;
+  WHATSAPP_CLOUD_API_TOKEN?: string;
+  WHATSAPP_PHONE_NUMBER_ID?: string;
+  INSTAGRAM_ACCESS_TOKEN?: string;
+  GOOGLE_ADS_WEBHOOK_KEY?: string;
   MONGO_POOL: DurableObjectNamespace<MongoPoolDO>;
-  R2_PUBLIC?: R2Bucket;
-  R2_MEDIA?: R2Bucket;
-  R2_KYC?: R2Bucket;
 }
 
 export interface AuthenticatedWorkerUser {

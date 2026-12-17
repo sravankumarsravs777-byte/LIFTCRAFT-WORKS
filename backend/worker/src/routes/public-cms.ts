@@ -1,4 +1,4 @@
-﻿import {
+import {
   BlogCategory,
   BusinessDivision,
   TestimonialCategory,
@@ -212,6 +212,8 @@ publicCmsRoutes.get('/blog', async (c) => {
       readingTimeMinutes: 1,
       seoTitle: 1,
       metaDescription: 1,
+      noIndex: 1,
+      includeInSitemap: 1,
       publishedAt: 1,
       updatedAt: 1,
     },

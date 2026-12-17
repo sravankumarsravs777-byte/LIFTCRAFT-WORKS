@@ -280,7 +280,7 @@ export class ProjectsService {
     if (!project) throw new NotFoundException('Project not found');
 
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `projects/${project.projectCode}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_KYC_MIME_TYPES,
       encrypt: false,
@@ -292,8 +292,55 @@ export class ProjectsService {
       uploadedBy: new Types.ObjectId(actorId),
       uploadedAt: new Date(),
     });
-    await project.save();
+    try {
+      await project.save();
+    } catch (error) {
+      await this.uploadsService
+        .deleteFile(stored.bucket, stored.storageKey)
+        .catch(() => undefined);
+      throw error;
+    }
     return project;
+  }
+
+  async getDocumentSignedUrl(projectId: string, rawStorageKey?: string) {
+    if (!Types.ObjectId.isValid(projectId)) {
+      throw new NotFoundException('Project not found');
+    }
+    const project = await this.projectModel.findById(projectId).lean();
+    if (!project) throw new NotFoundException('Project not found');
+
+    const storageKey = (rawStorageKey || '').trim().replace(/^\/+/, '');
+    if (!storageKey) {
+      throw new BadRequestException('storageKey query parameter is required');
+    }
+    const docRef = (project.documents || []).find(
+      (doc) => doc.storageKey === storageKey,
+    );
+    if (!docRef) {
+      throw new NotFoundException('Project document not found');
+    }
+
+    const lower = storageKey.toLowerCase();
+    const mimeType = lower.endsWith('.pdf')
+      ? 'application/pdf'
+      : lower.endsWith('.png')
+        ? 'image/png'
+        : lower.endsWith('.webp')
+          ? 'image/webp'
+          : 'image/jpeg';
+
+    const token = this.uploadsService.createSignedDownloadToken({
+      bucket: 'lcw-private-documents',
+      storageKey: docRef.storageKey,
+      mimeType,
+      encrypted: false,
+      ttlSeconds: 120,
+    });
+    return {
+      signedPath: `/api/v1/uploads/signed/${token}`,
+      expiresInSeconds: 120,
+    };
   }
 
   async issueCompletionCertificate(

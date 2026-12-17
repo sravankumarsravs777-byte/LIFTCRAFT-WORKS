@@ -64,6 +64,12 @@ export class User {
   @Prop({ type: Date, select: false })
   resetTokenExpiresAt?: Date;
 
+  @Prop({ type: String, select: false })
+  passwordSetupTokenHash?: string;
+
+  @Prop({ type: Date, select: false })
+  passwordSetupExpiresAt?: Date;
+
   @Prop({ type: Boolean, default: false })
   mfaEnabled: boolean;
 

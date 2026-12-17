@@ -2,7 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MediaFolder, UPLOAD_LIMITS } from '@lcw/shared';
-import { apiFetch, getApiBaseUrl, getStoredTokens } from '../../modules/api-client';
+import {
+  apiFetch,
+  authorizedFetch,
+  getApiBaseUrl,
+} from '../../modules/api-client';
 
 export interface MediaAssetItem {
   _id: string;
@@ -141,7 +145,6 @@ export function MediaPickerModal({
     setUploading(true);
     setUploadError(null);
     try {
-      const { accessToken } = getStoredTokens();
       let lastUploaded: MediaAssetItem | null = null;
       for (const file of files) {
         if (file.size > UPLOAD_LIMITS.MAX_VIDEO_BYTES) {
@@ -157,9 +160,8 @@ export function MediaPickerModal({
         if (dims.height) formData.append('height', String(dims.height));
         if (durationSeconds) formData.append('durationSeconds', String(durationSeconds));
 
-        const res = await fetch(`${getApiBaseUrl()}/media/upload`, {
+        const res = await authorizedFetch('/media/upload', {
           method: 'POST',
-          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
           body: formData,
         });
         const json = await res.json().catch(() => ({}));

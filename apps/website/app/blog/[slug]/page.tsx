@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import React from 'react';
 import { BlogViewBeacon } from '../../../components/BlogViewBeacon';
 import { Breadcrumbs } from '../../../components/Breadcrumbs';
+import { resolveWebsiteApiOrigin } from '../../../lib/api-base';
 import { getBlogCategoryByEnum } from '../../../lib/blog-categories';
 import {
   getPublishedBlogPost,
@@ -25,9 +26,7 @@ export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
 }
 
 function sanitizeArticleHtml(html: string): string {
-  const apiOrigin = (
-    process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1'
-  ).replace(/\/api\/v1\/?$/, '');
+  const apiOrigin = resolveWebsiteApiOrigin();
 
   return (html || '')
     .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')

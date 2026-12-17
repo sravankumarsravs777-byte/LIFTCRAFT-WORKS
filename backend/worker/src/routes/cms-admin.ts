@@ -89,6 +89,55 @@ cmsAdminRoutes.get('/pages', requirePermissions('cms.read'), async (c) => {
   return paginatedOk(c, items, total, page, limit, (i) => serializeDoc(i));
 });
 
+cmsAdminRoutes.get('/pages/:id', requirePermissions('cms.read'), async (c) => {
+  const oid = toObjectId(c.req.param('id'));
+  if (!oid) return fail(c, 400, 'Invalid page ID');
+  const db = new WorkerDb(c.env);
+  const page = await db.findOne(COLLECTIONS.WEBSITE_PAGES, { _id: oid });
+  if (!page) return fail(c, 404, 'Page not found');
+  return ok(c, serializeDoc(page));
+});
+
+cmsAdminRoutes.get('/pages/:id/revisions', requirePermissions('cms.read'), async (c) => {
+  const oid = toObjectId(c.req.param('id'));
+  if (!oid) return fail(c, 400, 'Invalid page ID');
+  const db = new WorkerDb(c.env);
+  const revs = await db.find(
+    COLLECTIONS.CONTENT_REVISIONS,
+    { entityType: 'WebsitePage', entityId: oid },
+    { sort: { revisionNumber: -1, createdAt: -1 }, limit: 50 },
+  );
+  return ok(c, revs.map((r) => serializeDoc(r)));
+});
+
+cmsAdminRoutes.post('/pages/:id/revisions/:revId/restore', requirePermissions('cms.write'), async (c) => {
+  const pageOid = toObjectId(c.req.param('id'));
+  const revOid = toObjectId(c.req.param('revId'));
+  if (!pageOid || !revOid) return fail(c, 400, 'Invalid ID');
+  const db = new WorkerDb(c.env);
+  const rev = await db.findOne<Record<string, unknown>>(COLLECTIONS.CONTENT_REVISIONS, {
+    _id: revOid,
+    entityType: 'WebsitePage',
+    entityId: pageOid,
+  });
+  if (!rev?.snapshot) return fail(c, 404, 'Revision not found');
+  const snap = rev.snapshot as Record<string, unknown>;
+  const updated = await db.findOneAndUpdate(
+    COLLECTIONS.WEBSITE_PAGES,
+    { _id: pageOid },
+    {
+      $set: {
+        ...(snap.title ? { title: snap.title } : {}),
+        ...(snap.sections ? { sections: snap.sections } : {}),
+        updatedAt: new Date(),
+      },
+      $inc: { revisionNumber: 1 },
+    },
+  );
+  if (!updated) return fail(c, 404, 'Page not found');
+  return ok(c, serializeDoc(updated), 201);
+});
+
 cmsAdminRoutes.post('/pages', requirePermissions('cms.write'), async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const slug = normalizeSlug(String(body.slug || ''));
@@ -423,7 +472,22 @@ cmsAdminRoutes.patch('/testimonials/:id', requirePermissions('testimonials.write
   ]) {
     if (body[field] !== undefined) $set[field] = body[field];
   }
-  if (body.status === WebsiteContentStatus.PUBLISHED) $set.publishedAt = now;
+  if (body.status === WebsiteContentStatus.PUBLISHED) {
+    if (body.consentApproved === false) {
+      return fail(c, 400, 'Customer consent must be approved before publishing', 'BadRequestException');
+    }
+    if (body.consentApproved === undefined) {
+      const dbCheck = new WorkerDb(c.env);
+      const current = await dbCheck.findOne<{ consentApproved?: boolean }>(
+        COLLECTIONS.TESTIMONIALS,
+        { _id: oid },
+      );
+      if (current && !current.consentApproved) {
+        return fail(c, 400, 'Customer consent must be approved before publishing', 'BadRequestException');
+      }
+    }
+    $set.publishedAt = now;
+  }
 
   const db = new WorkerDb(c.env);
   const updated = await db.findOneAndUpdate(COLLECTIONS.TESTIMONIALS, { _id: oid }, { $set });
@@ -447,10 +511,101 @@ cmsAdminRoutes.get('/blog/categories', requirePermissions('blog.read'), async (c
   return ok(c, items.map((i) => serializeDoc(i)));
 });
 
+cmsAdminRoutes.post('/blog/categories', requirePermissions('blog.write'), async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const name = String(body.name || '').trim();
+  if (!name) return fail(c, 400, 'Category name is required');
+  const slug = normalizeSlug(String(body.slug || name));
+  const db = new WorkerDb(c.env);
+  const now = new Date();
+  const doc = {
+    name,
+    slug,
+    description: body.description ? String(body.description).trim() : '',
+    ...(body.enumKey ? { enumKey: String(body.enumKey).trim() } : {}),
+    isActive: body.isActive ?? true,
+    sortOrder: Number(body.sortOrder || 0),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const ins = await db.insertOne(COLLECTIONS.BLOG_CATEGORIES, doc);
+  return ok(c, serializeDoc({ _id: ins.insertedId, ...doc }), 201);
+});
+
+cmsAdminRoutes.patch('/blog/categories/:id', requirePermissions('blog.write'), async (c) => {
+  const oid = toObjectId(c.req.param('id'));
+  if (!oid) return fail(c, 400, 'Invalid category ID');
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const $set: Record<string, unknown> = { updatedAt: new Date() };
+  if (typeof body.name === 'string') $set.name = body.name.trim();
+  if (typeof body.description === 'string') $set.description = body.description.trim();
+  if (typeof body.isActive === 'boolean') $set.isActive = body.isActive;
+  const db = new WorkerDb(c.env);
+  const updated = await db.findOneAndUpdate(COLLECTIONS.BLOG_CATEGORIES, { _id: oid }, { $set });
+  if (!updated) return fail(c, 404, 'Category not found');
+  return ok(c, serializeDoc(updated));
+});
+
 cmsAdminRoutes.get('/blog/authors', requirePermissions('blog.read'), async (c) => {
   const db = new WorkerDb(c.env);
   const items = await db.find(COLLECTIONS.BLOG_AUTHORS, {}, { sort: { name: 1 } });
   return ok(c, items.map((i) => serializeDoc(i)));
+});
+
+cmsAdminRoutes.post('/blog/authors', requirePermissions('blog.write'), async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const name = String(body.name || '').trim();
+  if (!name) return fail(c, 400, 'Author name is required');
+  const db = new WorkerDb(c.env);
+  const now = new Date();
+  const doc = {
+    name,
+    roleTitle: body.roleTitle ? String(body.roleTitle).trim() : '',
+    bio: body.bio ? String(body.bio).trim() : '',
+    ...(body.avatarMediaId ? { avatarMediaId: body.avatarMediaId } : {}),
+    ...(body.avatarUrl ? { avatarUrl: body.avatarUrl } : {}),
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const ins = await db.insertOne(COLLECTIONS.BLOG_AUTHORS, doc);
+  return ok(c, serializeDoc({ _id: ins.insertedId, ...doc }), 201);
+});
+
+cmsAdminRoutes.patch('/blog/authors/:id', requirePermissions('blog.write'), async (c) => {
+  const oid = toObjectId(c.req.param('id'));
+  if (!oid) return fail(c, 400, 'Invalid author ID');
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const $set: Record<string, unknown> = { updatedAt: new Date() };
+  for (const k of ['name', 'roleTitle', 'bio', 'avatarMediaId', 'avatarUrl', 'isActive']) {
+    if (body[k] !== undefined) $set[k] = body[k];
+  }
+  const db = new WorkerDb(c.env);
+  const updated = await db.findOneAndUpdate(COLLECTIONS.BLOG_AUTHORS, { _id: oid }, { $set });
+  if (!updated) return fail(c, 404, 'Author not found');
+  return ok(c, serializeDoc(updated));
+});
+
+cmsAdminRoutes.post('/blog/ai-assist', requirePermissions('blog.write'), async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    title?: string;
+    category?: string;
+    focusKeyword?: string;
+    contentHtml?: string;
+  };
+  const title = String(body.title || 'LCW Engineering Guide').trim();
+  const kw = String(body.focusKeyword || title).trim();
+  const catLabel = String(body.category || 'Engineering').replace(/_/g, ' ');
+  return ok(
+    c,
+    {
+      suggestedSeoTitle: `${title} | LiftCraft Works`,
+      suggestedMetaDescription: `Expert ${catLabel.toLowerCase()} guidance on ${kw} by LiftCraft Works engineers across residential, commercial, and industrial installations.`,
+      suggestedAltText: `${title} — LiftCraft Works engineering overview`,
+      outlineHtml: `<h2>Overview of ${kw}</h2><p>Key engineering considerations and site requirements.</p><h2>Best Practices & Safety Standards</h2><ul><li>Inspection & load readiness</li><li>Preventive AMC schedule</li></ul>`,
+    },
+    201,
+  );
 });
 
 cmsAdminRoutes.get('/blog/check-slug', requirePermissions('blog.read'), async (c) => {
@@ -538,6 +693,9 @@ cmsAdminRoutes.post('/blog', requirePermissions('blog.write'), async (c) => {
     relatedServiceSlugs: Array.isArray(body.relatedServiceSlugs)
       ? body.relatedServiceSlugs.map(String)
       : [],
+    downloadableResources: Array.isArray(body.downloadableResources)
+      ? body.downloadableResources
+      : [],
     featured: Boolean(body.featured),
     seoTitle: body.seoTitle,
     metaDescription: body.metaDescription,
@@ -580,25 +738,89 @@ cmsAdminRoutes.patch('/blog/:id', requirePermissions('blog.write'), async (c) =>
     $set.readingTimeMinutes = analyzed.readingTimeMinutes;
   }
   for (const field of [
-    'title', 'category', 'excerpt', 'contentJson', 'coverImageUrl', 'coverAlt',
-    'coverCaption', 'coverCredit', 'coverFocalPoint', 'authorName', 'authorRoleTitle',
-    'authorAvatarUrl', 'tags', 'relatedServiceSlugs', 'featured', 'seoTitle',
+    'title', 'category', 'excerpt', 'contentJson', 'coverMediaId', 'coverImageUrl', 'coverAlt',
+    'coverCaption', 'coverCredit', 'coverFocalPoint', 'authorId', 'authorName', 'authorRoleTitle',
+    'authorAvatarUrl', 'tags', 'relatedServiceSlugs', 'downloadableResources', 'featured', 'seoTitle',
     'metaDescription', 'canonicalUrl', 'ogTitle', 'ogDescription', 'ogImageUrl',
     'noIndex', 'includeInSitemap', 'status',
   ]) {
     if (body[field] !== undefined) $set[field] = body[field];
   }
+  if (typeof body.category === 'string' && body.category.trim()) {
+    $set.categorySlug = body.category.trim().toLowerCase().replace(/_/g, '-');
+  }
+  if (typeof body.scheduledPublishAt === 'string' && body.scheduledPublishAt.trim()) {
+    $set.scheduledPublishAt = new Date(body.scheduledPublishAt);
+  }
   if (typeof body.slug === 'string') $set.slug = normalizeSlug(body.slug);
   if (body.status === WebsiteContentStatus.PUBLISHED) $set.publishedAt = now;
 
   const db = new WorkerDb(c.env);
-  const updated = await db.findOneAndUpdate(
+  const updated = await db.findOneAndUpdate<Record<string, unknown>>(
     COLLECTIONS.BLOG_POSTS,
     { _id: oid },
     { $set, $inc: { revisionNumber: 1 } },
   );
   if (!updated) return fail(c, 404, 'Blog post not found');
+  await db.insertOne(COLLECTIONS.CONTENT_REVISIONS, {
+    entityType: 'BlogPost',
+    entityId: oid,
+    revisionNumber: Number(updated.revisionNumber || 1),
+    note: typeof body.note === 'string' ? body.note : 'Updated',
+    snapshot: { title: updated.title, contentHtml: updated.contentHtml, excerpt: updated.excerpt },
+    createdAt: now,
+  });
   return ok(c, serializeDoc(updated));
+});
+
+cmsAdminRoutes.get('/blog/:id/revisions', requirePermissions('blog.read'), async (c) => {
+  const oid = toObjectId(c.req.param('id'));
+  if (!oid) return fail(c, 400, 'Invalid blog ID');
+  const db = new WorkerDb(c.env);
+  const revs = await db.find(
+    COLLECTIONS.CONTENT_REVISIONS,
+    { entityType: 'BlogPost', entityId: oid },
+    { sort: { revisionNumber: -1, createdAt: -1 }, limit: 50 },
+  );
+  return ok(c, revs.map((r) => serializeDoc(r)));
+});
+
+cmsAdminRoutes.post('/blog/:id/revisions/:revId/restore', requirePermissions('blog.write'), async (c) => {
+  const blogOid = toObjectId(c.req.param('id'));
+  const revOid = toObjectId(c.req.param('revId'));
+  if (!blogOid || !revOid) return fail(c, 400, 'Invalid ID');
+  const db = new WorkerDb(c.env);
+  const rev = await db.findOne<Record<string, unknown>>(COLLECTIONS.CONTENT_REVISIONS, {
+    _id: revOid,
+    entityType: 'BlogPost',
+    entityId: blogOid,
+  });
+  if (!rev?.snapshot) return fail(c, 404, 'Revision not found');
+  const snap = rev.snapshot as Record<string, unknown>;
+  const updated = await db.findOneAndUpdate(
+    COLLECTIONS.BLOG_POSTS,
+    { _id: blogOid },
+    {
+      $set: {
+        ...(snap.title ? { title: snap.title } : {}),
+        ...(snap.contentHtml ? { contentHtml: snap.contentHtml } : {}),
+        ...(snap.excerpt ? { excerpt: snap.excerpt } : {}),
+        updatedAt: new Date(),
+      },
+      $inc: { revisionNumber: 1 },
+    },
+  );
+  if (!updated) return fail(c, 404, 'Blog post not found');
+  return ok(c, serializeDoc(updated), 201);
+});
+
+cmsAdminRoutes.delete('/blog/:id', requirePermissions('blog.write'), async (c) => {
+  const oid = toObjectId(c.req.param('id'));
+  if (!oid) return fail(c, 400, 'Invalid blog ID');
+  const db = new WorkerDb(c.env);
+  const res = await db.deleteOne(COLLECTIONS.BLOG_POSTS, { _id: oid });
+  if (res.deletedCount === 0) return fail(c, 404, 'Blog post not found');
+  return ok(c, { deleted: true });
 });
 
 cmsAdminRoutes.post('/blog/:id/publish-status', requirePermissions('blog.publish'), async (c) => {

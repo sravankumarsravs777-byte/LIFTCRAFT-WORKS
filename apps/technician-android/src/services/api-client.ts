@@ -1,4 +1,5 @@
 import NetInfo from '@react-native-community/netinfo';
+import { NativeModules } from 'react-native';
 import { secureStorage } from './secure-storage';
 
 const ACCESS_TOKEN_KEY = 'lcw_tech_access_token';
@@ -10,6 +11,22 @@ const SAVED_IDENTIFIER_KEY = 'lcw_tech_saved_identifier';
 export const PRODUCTION_API_URL = 'https://api.liftcraftworks.in/api/v1';
 export const STAGING_API_URL =
   'https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1';
+export const DEV_LOOPBACK_API_URL = 'http://10.0.2.2:4000/api/v1';
+
+export type MobileAppEnvironment = 'development' | 'staging' | 'production';
+
+export interface NativeAppConfig {
+  environment?: string;
+  apiBaseUrl?: string;
+  allowEndpointOverride?: boolean;
+  getConstants?: () => Partial<NativeAppConfig>;
+}
+
+export interface ResolvedAppBuildConfig {
+  environment: MobileAppEnvironment;
+  defaultApiBaseUrl: string;
+  allowEndpointOverride: boolean;
+}
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const HEALTH_TIMEOUT_MS = 8_000;
@@ -52,11 +69,76 @@ function isDevRuntime(): boolean {
   return typeof __DEV__ !== 'undefined' && __DEV__;
 }
 
-// Debug builds target the Android emulator host loopback; release builds always
-// enforce the HTTPS production API.
-const DEFAULT_API_BASE = isDevRuntime()
-  ? 'http://10.0.2.2:4000/api/v1'
-  : PRODUCTION_API_URL;
+function readNativeAppConfig(): Partial<NativeAppConfig> | undefined {
+  const mod = NativeModules?.LcwAppConfig as NativeAppConfig | undefined;
+  if (!mod) return undefined;
+  if (typeof mod.getConstants === 'function') {
+    return mod.getConstants();
+  }
+  return mod;
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '10.0.2.2';
+}
+
+function isProductionApiHost(hostname: string): boolean {
+  return hostname.toLowerCase() === 'api.liftcraftworks.in';
+}
+
+/**
+ * Resolves the active build environment (`development`, `staging`, or `production`)
+ * from native Android BuildConfig (`LcwAppConfig`) and runtime flags.
+ */
+export function resolveAppBuildConfig(
+  nativeOverride?: Partial<NativeAppConfig> | null,
+  devRuntime = isDevRuntime(),
+): ResolvedAppBuildConfig {
+  const nativeConfig =
+    nativeOverride === undefined ? readNativeAppConfig() : nativeOverride;
+  const nativeEnv = (nativeConfig?.environment || '').trim().toLowerCase();
+
+  if (nativeEnv === 'staging') {
+    const candidate = nativeConfig?.apiBaseUrl?.trim() || STAGING_API_URL;
+    const checked = validateApiBaseUrl(candidate, {
+      environment: 'staging',
+      allowInsecureDev: false,
+    });
+    return {
+      environment: 'staging',
+      defaultApiBaseUrl: checked.valid ? checked.url : STAGING_API_URL,
+      allowEndpointOverride:
+        devRuntime || Boolean(nativeConfig?.allowEndpointOverride ?? true),
+    };
+  }
+
+  if (!devRuntime) {
+    return {
+      environment: 'production',
+      defaultApiBaseUrl: PRODUCTION_API_URL,
+      allowEndpointOverride: false,
+    };
+  }
+
+  return {
+    environment: 'development',
+    defaultApiBaseUrl: DEV_LOOPBACK_API_URL,
+    allowEndpointOverride: true,
+  };
+}
+
+export function getAppEnvironment(): MobileAppEnvironment {
+  return resolveAppBuildConfig().environment;
+}
+
+export function getDefaultMobileApiBaseUrl(): string {
+  return resolveAppBuildConfig().defaultApiBaseUrl;
+}
+
+export function canEditApiEndpoint(): boolean {
+  return resolveAppBuildConfig().allowEndpointOverride;
+}
 
 let volatileTokens: { accessToken: string; refreshToken: string } | null = null;
 let shouldPersistTokens = true;
@@ -81,8 +163,23 @@ function notifyAuthSessionExpired(): void {
 
 export function validateApiBaseUrl(
   rawUrl: string,
-  allowInsecureDev = isDevRuntime(),
+  options?:
+    | boolean
+    | { environment?: MobileAppEnvironment; allowInsecureDev?: boolean },
 ): { valid: true; url: string } | { valid: false; message: string } {
+  const resolvedDefaults =
+    typeof options === 'object' ? undefined : resolveAppBuildConfig();
+  const environment: MobileAppEnvironment =
+    typeof options === 'boolean'
+      ? options
+        ? 'development'
+        : 'production'
+      : options?.environment ?? resolvedDefaults?.environment ?? 'production';
+  const allowInsecureDev =
+    typeof options === 'boolean'
+      ? options
+      : options?.allowInsecureDev ?? environment === 'development';
+
   const trimmed = rawUrl.trim().replace(/\/+$/, '');
   if (!trimmed) {
     return { valid: false, message: API_ERROR_MESSAGES.invalidConfig };
@@ -94,14 +191,15 @@ export function validateApiBaseUrl(
     return { valid: false, message: API_ERROR_MESSAGES.invalidConfig };
   }
 
-  const host = parsed.hostname.toLowerCase();
-  const isLoopback =
-    host === 'localhost' || host === '127.0.0.1' || host === '10.0.2.2';
+  const loopback = isLoopbackHost(parsed.hostname);
 
   if (parsed.protocol !== 'https:' && !(allowInsecureDev && parsed.protocol === 'http:')) {
     return { valid: false, message: API_ERROR_MESSAGES.invalidConfig };
   }
-  if (!allowInsecureDev && isLoopback) {
+  if (!allowInsecureDev && loopback) {
+    return { valid: false, message: API_ERROR_MESSAGES.invalidConfig };
+  }
+  if (environment === 'staging' && (loopback || isProductionApiHost(parsed.hostname))) {
     return { valid: false, message: API_ERROR_MESSAGES.invalidConfig };
   }
   if (!parsed.pathname.includes('/api/v1')) {
@@ -112,22 +210,36 @@ export function validateApiBaseUrl(
 }
 
 export async function getMobileApiBaseUrl(): Promise<string> {
-  // Never let stale debug/custom URL overrides hijack release APKs.
-  if (!isDevRuntime()) {
+  const cfg = resolveAppBuildConfig();
+  // Never let stale custom overrides hijack production releases or force
+  // staging builds onto localhost/production.
+  if (!cfg.allowEndpointOverride) {
     return PRODUCTION_API_URL;
   }
   const custom = await secureStorage.getItem(API_URL_KEY);
   if (custom) {
-    const validated = validateApiBaseUrl(custom, true);
+    const validated = validateApiBaseUrl(custom, {
+      environment: cfg.environment,
+      allowInsecureDev: cfg.environment === 'development',
+    });
     if (validated.valid) {
       return validated.url;
     }
   }
-  return DEFAULT_API_BASE;
+  return cfg.defaultApiBaseUrl;
 }
 
 export async function setMobileApiBaseUrl(url: string): Promise<void> {
-  const validated = validateApiBaseUrl(url);
+  const cfg = resolveAppBuildConfig();
+  if (!cfg.allowEndpointOverride) {
+    throw createApiError(API_ERROR_MESSAGES.invalidConfig, {
+      errorKind: 'INVALID_CONFIG',
+    });
+  }
+  const validated = validateApiBaseUrl(url, {
+    environment: cfg.environment,
+    allowInsecureDev: cfg.environment === 'development',
+  });
   if (!validated.valid) {
     throw createApiError(validated.message, { errorKind: 'INVALID_CONFIG' });
   }

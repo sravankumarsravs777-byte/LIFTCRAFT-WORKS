@@ -242,4 +242,13 @@ export class ProjectsController {
   ) {
     return this.projectsService.attachDocument(id, file, name, user.userId);
   }
+
+  @Get(':id/documents/signed-url')
+  @RequirePermissions('projects.read')
+  getDocSignedUrl(
+    @Param('id') id: string,
+    @Query('storageKey') storageKey?: string,
+  ) {
+    return this.projectsService.getDocumentSignedUrl(id, storageKey);
+  }
 }

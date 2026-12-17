@@ -8,6 +8,7 @@ import {
   isValidOptionalEmail,
   LCW_ID_PREFIXES,
   normalizeIndianMobile,
+  UPLOAD_LIMITS,
 } from '@lcw/shared';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -21,6 +22,7 @@ import { Payment, PaymentDocument } from '../finance/schemas/payment.schema';
 import { Job, JobDocument } from '../jobs/job.schema';
 import { Project, ProjectDocument } from '../projects/project.schema';
 import { Quotation, QuotationDocument } from '../quotations/quotation.schema';
+import { StorageBucket, UploadsService } from '../uploads/uploads.service';
 import { Customer, CustomerDocument, CustomerLocation } from './customer.schema';
 
 @Injectable()
@@ -40,6 +42,7 @@ export class CustomersService {
     private readonly jobModel: Model<JobDocument>,
     private readonly counterService: CounterService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly uploadsService: UploadsService,
   ) {}
 
   async create(
@@ -212,5 +215,90 @@ export class CustomersService {
     });
 
     return customer;
+  }
+
+  async attachFile(
+    id: string,
+    file: Express.Multer.File,
+    name: string | undefined,
+    actorId: string,
+    actorRole: string,
+  ) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException('Customer not found');
+    }
+    const customer = await this.customerModel.findById(id);
+    if (!customer) throw new NotFoundException('Customer not found');
+
+    const stored = await this.uploadsService.storeFile(file, {
+      bucket: 'lcw-private-documents',
+      folder: `customers/${customer.customerCode}`,
+      allowedMimes: UPLOAD_LIMITS.ALLOWED_KYC_MIME_TYPES,
+      encrypt: false,
+    });
+
+    customer.attachments = customer.attachments || [];
+    customer.attachments.push({
+      name: name?.trim() || file.originalname || 'Attachment',
+      storageBucket: stored.bucket,
+      storageKey: stored.storageKey,
+      mimeType: stored.mimeType,
+      sizeBytes: stored.sizeBytes,
+      uploadedAt: new Date(),
+    });
+
+    try {
+      await customer.save();
+    } catch (error) {
+      await this.uploadsService
+        .deleteFile(stored.bucket, stored.storageKey)
+        .catch(() => undefined);
+      throw error;
+    }
+
+    await this.auditLogsService.log({
+      actorUserId: actorId,
+      actorRole,
+      action: 'CUSTOMER_ATTACHMENT_UPLOADED',
+      entityType: 'Customer',
+      entityId: customer._id.toString(),
+      afterState: {
+        storageKey: stored.storageKey,
+        mimeType: stored.mimeType,
+      },
+    });
+
+    return customer;
+  }
+
+  async getAttachmentSignedUrl(id: string, rawStorageKey?: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException('Customer not found');
+    }
+    const customer = await this.customerModel.findById(id).lean();
+    if (!customer) throw new NotFoundException('Customer not found');
+
+    const storageKey = (rawStorageKey || '').trim().replace(/^\/+/, '');
+    if (!storageKey) {
+      throw new BadRequestException('storageKey query parameter is required');
+    }
+    const ref = (customer.attachments || []).find(
+      (item) => item.storageKey === storageKey,
+    );
+    if (!ref) {
+      throw new NotFoundException('Customer attachment not found');
+    }
+
+    const token = this.uploadsService.createSignedDownloadToken({
+      bucket: (ref.storageBucket || 'lcw-private-documents') as StorageBucket,
+      storageKey: ref.storageKey,
+      mimeType: ref.mimeType || 'application/octet-stream',
+      encrypted: false,
+      ttlSeconds: 120,
+    });
+    return {
+      signedPath: `/api/v1/uploads/signed/${token}`,
+      expiresInSeconds: 120,
+    };
   }
 }

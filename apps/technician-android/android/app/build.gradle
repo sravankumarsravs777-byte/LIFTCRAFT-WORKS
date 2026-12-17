@@ -17,7 +17,7 @@ react {
     //   The list of variants to that are debuggable. For those we're going to
     //   skip the bundling of the JS bundle and the assets. Default is "debug", "debugOptimized".
     //   If you add flavors like lite, prod, etc. you'll have to list your debuggableVariants.
-    // debuggableVariants = ["liteDebug", "liteDebugOptimized", "prodDebug", "prodDebugOptimized"]
+    debuggableVariants = ["stagingDebug", "productionDebug", "stagingDebugOptimized", "productionDebugOptimized"]
 
     /* Bundling */
     //   A list containing the node command and its flags. Default is just 'node'.
@@ -75,12 +75,37 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace "com.liftcraftworks.technician"
+    buildFeatures {
+        buildConfig = true
+    }
     defaultConfig {
         applicationId "com.liftcraftworks.technician"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 2
         versionName "1.0.0"
+        manifestPlaceholders = [usesCleartextTraffic: "true"]
+    }
+    flavorDimensions "environment"
+    productFlavors {
+        staging {
+            dimension "environment"
+            applicationIdSuffix ".staging"
+            versionNameSuffix "-staging"
+            def releaseSigning = signingConfigs.findByName('release')
+            if (releaseSigning == null || releaseSigning.storeFile == null) {
+                signingConfig signingConfigs.debug
+            }
+            buildConfigField "String", "LCW_ENV", '"staging"'
+            buildConfigField "String", "LCW_API_BASE_URL", '"https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1"'
+            buildConfigField "boolean", "LCW_ALLOW_ENDPOINT_OVERRIDE", "true"
+        }
+        production {
+            dimension "environment"
+            buildConfigField "String", "LCW_ENV", '"production"'
+            buildConfigField "String", "LCW_API_BASE_URL", '"https://api.liftcraftworks.in/api/v1"'
+            buildConfigField "boolean", "LCW_ALLOW_ENDPOINT_OVERRIDE", "false"
+        }
     }
     signingConfigs {
         debug {
@@ -136,9 +161,10 @@ android {
             debuggable false
             jniDebuggable false
             manifestPlaceholders = [usesCleartextTraffic: "false"]
-            // Release builds must use an external upload/release keystore configured via
+            // Production release builds must use an external upload/release keystore configured via
             // LCW_UPLOAD_* environment variables or untracked android/keystore.properties.
-            // Never fall back to signingConfigs.debug for release artifacts.
+            // Never fall back to signingConfigs.debug for production release artifacts.
+            // Staging release QA builds use the upload keystore when configured, otherwise debug.
             def releaseSigning = signingConfigs.findByName('release')
             if (releaseSigning != null && releaseSigning.storeFile != null) {
                 signingConfig releaseSigning
@@ -150,15 +176,15 @@ android {
 }
 
 gradle.taskGraph.whenReady { taskGraph ->
-    def releaseTaskNames = [
-        ':app:validateSigningRelease',
-        ':app:packageRelease',
-        ':app:packageReleaseBundle',
-        ':app:assembleRelease',
-        ':app:bundleRelease',
+    def productionReleaseTaskNames = [
+        ':app:validateSigningProductionRelease',
+        ':app:packageProductionRelease',
+        ':app:packageProductionReleaseBundle',
+        ':app:assembleProductionRelease',
+        ':app:bundleProductionRelease',
     ]
-    def executingReleaseTask = releaseTaskNames.any { name -> taskGraph.hasTask(name) }
-    if (executingReleaseTask) {
+    def executingProductionReleaseTask = productionReleaseTaskNames.any { name -> taskGraph.hasTask(name) }
+    if (executingProductionReleaseTask) {
         def releaseSigning = android.signingConfigs.findByName('release')
         def store = releaseSigning?.storeFile
         if (store == null ||

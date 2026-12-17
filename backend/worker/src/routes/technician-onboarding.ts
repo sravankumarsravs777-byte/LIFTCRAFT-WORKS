@@ -16,7 +16,16 @@ import { recordAuditLog } from '../lib/audit';
 import { hashPasswordPbkdf2, sha256Hex } from '../lib/crypto';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
 import { fail, ok } from '../lib/http';
-import { resolveR2Bucket, storeFileInR2 } from '../lib/r2-storage';
+import {
+  applySearchFilter,
+  paginatedOk,
+  parseWorkerPagination,
+} from '../lib/pagination';
+import {
+  deleteFromSupabase,
+  downloadFromSupabase,
+  uploadFileToSupabase,
+} from '../lib/supabase-storage';
 import {
   rateLimit,
   requireAuth,
@@ -88,7 +97,7 @@ interface RegistrationRequestRecord {
   documents?: Array<{
     category: 'IDENTITY_PROOF';
     documentType: string;
-    bucket: 'lcw-private-kyc';
+    bucket: string;
     storageKey: string;
     mimeType: string;
     sizeBytes: number;
@@ -111,6 +120,22 @@ interface CreatedTechnicianAccount {
   technicianCode: string;
 }
 
+const optionalEmergencyContactSchema = z.union([z.string().trim().max(15), z.null()]).optional();
+
+function parseOptionalIndianMobile(
+  raw?: string | null,
+): { ok: true; value: string | undefined } | { ok: false } {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) {
+    return { ok: true, value: undefined };
+  }
+  const normalized = normalizeIndianMobile(trimmed);
+  if (!normalized) {
+    return { ok: false };
+  }
+  return { ok: true, value: normalized };
+}
+
 const registrationSchema = z
   .object({
     firstName: z.string().trim().min(1).max(60).optional(),
@@ -119,7 +144,7 @@ const registrationSchema = z
     mobile: z.string().trim().min(10).max(15),
     email: z.string().trim().email(),
     address: z.string().trim().min(5).max(500),
-    emergencyContact: z.string().trim().max(15).optional().or(z.literal('')),
+    emergencyContact: optionalEmergencyContactSchema,
     experienceYears: z.number().finite().min(0).max(60),
     skills: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
     preferredDepartment: z.string().trim().min(2).max(100),
@@ -148,7 +173,7 @@ const manualTechnicianSchema = z.object({
   mobile: z.string().trim().min(10).max(15),
   email: z.string().trim().email(),
   address: z.string().trim().min(5).max(500),
-  emergencyContact: z.string().trim().max(15).optional().or(z.literal('')),
+  emergencyContact: optionalEmergencyContactSchema,
   joiningDate: z.string().trim().min(10).max(10),
   department: z.string().trim().min(2).max(100),
   designation: z.string().trim().min(2).max(100),
@@ -166,7 +191,7 @@ const updateTechnicianSchema = z.object({
   mobile: z.string().trim().min(10).max(15).optional(),
   email: z.string().trim().email().optional(),
   address: z.string().trim().min(5).max(500).optional(),
-  emergencyContact: z.string().trim().max(15).optional().or(z.literal('')),
+  emergencyContact: optionalEmergencyContactSchema,
   joiningDate: z.string().trim().min(10).max(10).optional(),
   department: z.string().trim().min(2).max(100).optional(),
   designation: z.string().trim().min(2).max(100).optional(),
@@ -429,9 +454,8 @@ technicianOnboardingRoutes.post(
     if (!mobile) {
       return fail(c, 400, 'Valid 10-digit Indian mobile number is required', 'BadRequestException');
     }
-    const rawEmergency = dto.emergencyContact?.trim() || '';
-    const emergencyContact = rawEmergency ? normalizeIndianMobile(rawEmergency) : undefined;
-    if (rawEmergency && !emergencyContact) {
+    const parsedEmergency = parseOptionalIndianMobile(dto.emergencyContact);
+    if (!parsedEmergency.ok) {
       return fail(
         c,
         400,
@@ -439,6 +463,7 @@ technicianOnboardingRoutes.post(
         'BadRequestException',
       );
     }
+    const emergencyContact = parsedEmergency.value;
     if (!isValidOptionalEmail(dto.email)) {
       return fail(c, 400, 'Invalid email address', 'BadRequestException');
     }
@@ -579,8 +604,8 @@ technicianOnboardingRoutes.post(
       return fail(c, 409, 'Registration request is no longer editable', 'ConflictException');
     }
 
-    const stored = await storeFileInR2(c.env, file, {
-      bucket: 'lcw-private-kyc',
+    const stored = await uploadFileToSupabase(c.env, file, {
+      bucket: 'private',
       folder: `technician-registration/${request.requestCode}`,
       allowedMimes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
     });
@@ -590,16 +615,29 @@ technicianOnboardingRoutes.post(
       ...stored,
       uploadedAt: new Date(),
     };
-    await db.updateOne(
-      COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
-      { _id: requestId, mobile },
-      {
-        $set: {
-          documents: [document],
-          updatedAt: new Date(),
+    const previousDoc = request.documents?.[0];
+    try {
+      await db.updateOne(
+        COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
+        { _id: requestId, mobile },
+        {
+          $set: {
+            documents: [document],
+            updatedAt: new Date(),
+          },
         },
-      },
-    );
+      );
+    } catch (err) {
+      await deleteFromSupabase(c.env, stored.bucket, stored.storageKey).catch(() => undefined);
+      throw err;
+    }
+    if (previousDoc?.storageKey && previousDoc.storageKey !== stored.storageKey) {
+      await deleteFromSupabase(
+        c.env,
+        previousDoc.bucket || 'private',
+        previousDoc.storageKey,
+      ).catch(() => undefined);
+    }
     await recordAuditLog(db, {
       action: 'TECHNICIAN_REGISTRATION_DOCUMENT_UPLOADED',
       entityType: 'TechnicianRegistrationRequest',
@@ -686,11 +724,11 @@ technicianOnboardingRoutes.post(
     if (!mobile) {
       return fail(c, 400, 'Valid Indian mobile number is required', 'BadRequestException');
     }
-    const rawEmergency = dto.emergencyContact?.trim() || '';
-    const emergencyContact = rawEmergency ? normalizeIndianMobile(rawEmergency) : undefined;
-    if (rawEmergency && !emergencyContact) {
+    const parsedEmergency = parseOptionalIndianMobile(dto.emergencyContact);
+    if (!parsedEmergency.ok) {
       return fail(c, 400, 'Invalid emergency contact mobile number', 'BadRequestException');
     }
+    const emergencyContact = parsedEmergency.value;
     const email = dto.email.toLowerCase();
     const db = new WorkerDb(c.env);
     if (await ensureNoDuplicateIdentity(db, mobile, email)) {
@@ -718,7 +756,7 @@ technicianOnboardingRoutes.post(
         mobile,
         email,
         address: dto.address,
-        emergencyContact: emergencyContact || undefined,
+        ...(emergencyContact ? { emergencyContact } : {}),
         joiningDate: dto.joiningDate,
         department: dto.department,
         designation: dto.designation,
@@ -778,6 +816,7 @@ technicianOnboardingRoutes.patch(
     const before = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { _id: id });
     if (!before) return fail(c, 404, 'Technician not found', 'NotFoundException');
     const $set: Record<string, unknown> = { updatedAt: new Date() };
+    const $unset: Record<string, ''> = {};
     for (const key of [
       'fullName',
       'address',
@@ -790,13 +829,14 @@ technicianOnboardingRoutes.patch(
       if (dto[key] !== undefined) $set[key] = dto[key];
     }
     if (dto.emergencyContact !== undefined) {
-      const trimmedEmergency = dto.emergencyContact.trim();
-      if (trimmedEmergency) {
-        const normalizedEmergency = normalizeIndianMobile(trimmedEmergency);
-        if (!normalizedEmergency) {
-          return fail(c, 400, 'Invalid emergency contact mobile number', 'BadRequestException');
-        }
-        $set.emergencyContact = normalizedEmergency;
+      const parsedEmergency = parseOptionalIndianMobile(dto.emergencyContact);
+      if (!parsedEmergency.ok) {
+        return fail(c, 400, 'Invalid emergency contact mobile number', 'BadRequestException');
+      }
+      if (parsedEmergency.value) {
+        $set.emergencyContact = parsedEmergency.value;
+      } else {
+        $unset.emergencyContact = '';
       }
     }
     if (dto.fullName) {
@@ -866,7 +906,10 @@ technicianOnboardingRoutes.patch(
     const updated = await db.findOneAndUpdate(
       COLLECTIONS.TECHNICIANS,
       { _id: id },
-      { $set },
+      {
+        $set,
+        ...(Object.keys($unset).length > 0 ? { $unset } : {}),
+      },
     );
     const actor = c.get('user')!;
     await recordAuditLog(db, {
@@ -981,35 +1024,49 @@ technicianOnboardingRoutes.get(
   requireAuth,
   requirePermissions('technicians.verify'),
   async (c) => {
-    const status = c.req.query('status');
-    const search = c.req.query('search')?.trim();
-    const page = Math.max(1, Number(c.req.query('page') || 1));
-    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') || 20)));
+    const rawStatus = c.req.query('status')?.trim();
+    const { page, limit, skip, sort, searchRegex } = parseWorkerPagination(c, {
+      defaultLimit: 20,
+      defaultSortBy: 'submittedAt',
+      defaultSortOrder: 'desc',
+      allowedSortFields: ['submittedAt', 'createdAt', 'requestCode', 'fullName', 'status'],
+    });
+
     const filter: Record<string, unknown> = {};
-    if (status) filter.status = status;
-    if (search) {
-      filter.$or = [
-        { requestCode: { $regex: search, $options: 'i' } },
-        { fullName: { $regex: search, $options: 'i' } },
-        { mobile: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-      ];
+    if (rawStatus) {
+      const validStatuses = new Set<string>(Object.values(TechnicianRegistrationStatus));
+      const statuses = rawStatus
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (statuses.some((s) => !validStatuses.has(s))) {
+        return fail(c, 400, 'Invalid registration status filter', 'BadRequestException');
+      }
+      if (statuses.length === 1) {
+        filter.status = statuses[0];
+      } else if (statuses.length > 1) {
+        filter.status = { $in: statuses };
+      }
     }
+
+    applySearchFilter(filter, searchRegex, [
+      'requestCode',
+      'fullName',
+      'mobile',
+      'email',
+      'preferredDepartment',
+    ]);
+
     const db = new WorkerDb(c.env);
     const [items, total] = await Promise.all([
       db.find<RegistrationRequestRecord>(
         COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
         filter,
-        { sort: { submittedAt: -1 }, skip: (page - 1) * limit, limit },
+        { sort, skip, limit },
       ),
       db.count(COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS, filter),
     ]);
-    return ok(c, {
-      items: items.map(publicRegistrationRequest),
-      total,
-      page,
-      limit,
-    });
+    return paginatedOk(c, items, total, page, limit, publicRegistrationRequest);
   },
 );
 
@@ -1044,8 +1101,11 @@ technicianOnboardingRoutes.get(
     );
     const document = request?.documents?.[0];
     if (!document) return fail(c, 404, 'Document not found', 'NotFoundException');
-    const bucket = resolveR2Bucket(c.env, document.bucket);
-    const object = await bucket.get(document.storageKey);
+    const object = await downloadFromSupabase(
+      c.env,
+      document.bucket || 'private',
+      document.storageKey,
+    );
     if (!object) return fail(c, 404, 'Document file not found', 'NotFoundException');
     const actor = c.get('user')!;
     await recordAuditLog(db, {

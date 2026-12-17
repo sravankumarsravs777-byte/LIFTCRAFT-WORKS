@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AccessibilityInfo,
   Dimensions,
+  NativeModules,
   Text,
   TextInput,
   TouchableOpacity,
@@ -47,18 +48,27 @@ jest.mock('../src/services/secure-storage', () => ({
 
 import NetInfo from '@react-native-community/netinfo';
 import App from '../App';
+import { ProfileScreen } from '../src/screens/account/ProfileScreen';
 import { LiquidAuthScreen } from '../src/screens/auth/LiquidAuthScreen';
 import { TechnicianAuthProvider } from '../src/services/auth-context';
 import {
   API_ERROR_MESSAGES,
+  canEditApiEndpoint,
   checkServerConnectivity,
   clearAuthTokens,
+  DEV_LOOPBACK_API_URL,
   getAccessToken,
+  getAppEnvironment,
+  getDefaultMobileApiBaseUrl,
+  getMobileApiBaseUrl,
   getSavedLoginPreference,
   mobileApiFetch,
   PRODUCTION_API_URL,
+  resolveAppBuildConfig,
   saveAuthTokens,
   saveLoginPreference,
+  setMobileApiBaseUrl,
+  STAGING_API_URL,
   subscribeAuthSessionExpired,
   validateApiBaseUrl,
 } from '../src/services/api-client';
@@ -204,7 +214,19 @@ describe('Auth helpers and API integration', () => {
       }),
     ).toEqual({ valid: true, normalized: '6123456789' });
     expect(
+      validateIndianMobileField(null, { required: false, isEmergency: true }),
+    ).toEqual({ valid: true, normalized: undefined });
+    expect(
+      validateIndianMobileField('   ', { required: false, isEmergency: true }),
+    ).toEqual({ valid: true, normalized: undefined });
+    expect(
       validateIndianMobileField('12345', {
+        required: false,
+        isEmergency: true,
+      }).valid,
+    ).toBe(false);
+    expect(
+      validateIndianMobileField('undefined', {
         required: false,
         isEmergency: true,
       }).valid,
@@ -273,7 +295,28 @@ describe('Auth helpers and API integration', () => {
       expect(validOptionalEmergency.payload.fullName).toBe('శ్రవణ్ Kumar');
       expect(validOptionalEmergency.payload.email).toBe('sravan@example.com');
       expect(validOptionalEmergency.payload.emergencyContact).toBeUndefined();
+      expect('emergencyContact' in validOptionalEmergency.payload).toBe(false);
       expect(validOptionalEmergency.payload.experienceYears).toBe(2.5);
+    }
+
+    for (const optionalVal of [undefined, null, '   '] as const) {
+      const res = validateAccessRequestInput({
+        firstName: 'Sravan',
+        lastName: 'Kumar',
+        email: 'sravan@example.com',
+        mobile: '9876543210',
+        emergencyContact: optionalVal,
+        address: 'Madhapur, Hyderabad',
+        experienceYears: '2',
+        skills: ['Lifts & Elevators'],
+        preferredDepartment: 'Lifts & Elevators',
+        consentAccepted: true,
+      });
+      expect(res.valid).toBe(true);
+      if (res.valid) {
+        expect('emergencyContact' in res.payload).toBe(false);
+        expect(res.payload.mobile).toBe('9876543210');
+      }
     }
 
     const uncheckedConsent = validateAccessRequestInput({
@@ -670,5 +713,115 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     const dashboardText = collectText(tree.root);
     expect(dashboardText).toContain('LCW-TECH-001');
     expect(dashboardText).toContain('My Jobs');
+  });
+
+  test('resolves staging, production, and development API configs strictly without unsafe fallback', async () => {
+    const origDev = (globalThis as any).__DEV__;
+    const origNative = NativeModules.LcwAppConfig;
+
+    try {
+      // 1) Pure resolveAppBuildConfig checks
+      expect(resolveAppBuildConfig({ environment: 'staging', apiBaseUrl: STAGING_API_URL, allowEndpointOverride: true }, false)).toEqual({
+        environment: 'staging',
+        defaultApiBaseUrl: STAGING_API_URL,
+        allowEndpointOverride: true,
+      });
+      // Staging never falls back to localhost or production even if native url is bad
+      expect(resolveAppBuildConfig({ environment: 'staging', apiBaseUrl: PRODUCTION_API_URL }, false).defaultApiBaseUrl).toBe(STAGING_API_URL);
+      expect(resolveAppBuildConfig({ environment: 'staging', apiBaseUrl: 'http://localhost:4000/api/v1' }, true).defaultApiBaseUrl).toBe(STAGING_API_URL);
+
+      expect(resolveAppBuildConfig({ environment: 'production', apiBaseUrl: PRODUCTION_API_URL, allowEndpointOverride: false }, false)).toEqual({
+        environment: 'production',
+        defaultApiBaseUrl: PRODUCTION_API_URL,
+        allowEndpointOverride: false,
+      });
+      expect(resolveAppBuildConfig(undefined, true)).toEqual({
+        environment: 'development',
+        defaultApiBaseUrl: DEV_LOOPBACK_API_URL,
+        allowEndpointOverride: true,
+      });
+
+      // 2) Staging runtime ignores stale localhost/production overrides and routes all API calls to STAGING_API_URL
+      (globalThis as any).__DEV__ = false;
+      NativeModules.LcwAppConfig = {
+        environment: 'staging',
+        apiBaseUrl: STAGING_API_URL,
+        allowEndpointOverride: true,
+      };
+      expect(getAppEnvironment()).toBe('staging');
+      expect(getDefaultMobileApiBaseUrl()).toBe(STAGING_API_URL);
+      expect(canEditApiEndpoint()).toBe(true);
+
+      mockSecureMap.set('lcw_tech_api_url', PRODUCTION_API_URL);
+      expect(await getMobileApiBaseUrl()).toBe(STAGING_API_URL);
+      mockSecureMap.set('lcw_tech_api_url', 'http://10.0.2.2:4000/api/v1');
+      expect(await getMobileApiBaseUrl()).toBe(STAGING_API_URL);
+
+      await expect(setMobileApiBaseUrl(PRODUCTION_API_URL)).rejects.toThrow(API_ERROR_MESSAGES.invalidConfig);
+      await expect(setMobileApiBaseUrl('http://localhost:4000/api/v1')).rejects.toThrow(API_ERROR_MESSAGES.invalidConfig);
+
+      await saveAuthTokens('staging-access', 'staging-refresh', true);
+      const calledUrls: string[] = [];
+      (globalThis as any).fetch = jest.fn(async (url: string) => {
+        calledUrls.push(url);
+        if (url.endsWith('/auth/refresh')) {
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({
+              success: true,
+              data: { accessToken: 'staging-access-2', refreshToken: 'staging-refresh-2' },
+            }),
+          };
+        }
+        if (url.endsWith('/mobile/jobs') && calledUrls.filter((u) => u.endsWith('/mobile/jobs')).length === 1) {
+          return { ok: false, status: 401, json: async () => ({ success: false, message: 'Expired' }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ success: true, data: { ok: true } }) };
+      });
+
+      await mobileApiFetch('/auth/technician/login', { method: 'POST', body: '{}' });
+      await mobileApiFetch('/auth/me');
+      await mobileApiFetch('/mobile/jobs'); // triggers /auth/refresh + retry
+      await mobileApiFetch('/employees/attendance');
+
+      expect(calledUrls).toEqual([
+        `${STAGING_API_URL}/auth/technician/login`,
+        `${STAGING_API_URL}/auth/me`,
+        `${STAGING_API_URL}/mobile/jobs`,
+        `${STAGING_API_URL}/auth/refresh`,
+        `${STAGING_API_URL}/mobile/jobs`,
+        `${STAGING_API_URL}/employees/attendance`,
+      ]);
+
+      // 3) Production release locks to PRODUCTION_API_URL and hides endpoint editing in UI
+      NativeModules.LcwAppConfig = {
+        environment: 'production',
+        apiBaseUrl: PRODUCTION_API_URL,
+        allowEndpointOverride: false,
+      };
+      mockSecureMap.set('lcw_tech_api_url', STAGING_API_URL);
+      expect(getAppEnvironment()).toBe('production');
+      expect(canEditApiEndpoint()).toBe(false);
+      expect(await getMobileApiBaseUrl()).toBe(PRODUCTION_API_URL);
+      await expect(setMobileApiBaseUrl(STAGING_API_URL)).rejects.toThrow(API_ERROR_MESSAGES.invalidConfig);
+
+      let profileTree!: ReactTestRenderer.ReactTestRenderer;
+      await ReactTestRenderer.act(async () => {
+        profileTree = ReactTestRenderer.create(
+          <TechnicianAuthProvider>
+            <ProfileScreen />
+          </TechnicianAuthProvider>,
+        );
+        activeTrees.push(profileTree);
+        await Promise.resolve();
+      });
+      const profileText = collectText(profileTree.root);
+      expect(profileText).toContain(`Production API: ${PRODUCTION_API_URL}`);
+      expect(profileText).not.toContain('Use Staging API');
+    } finally {
+      (globalThis as any).__DEV__ = origDev;
+      NativeModules.LcwAppConfig = origNative;
+    }
   });
 });

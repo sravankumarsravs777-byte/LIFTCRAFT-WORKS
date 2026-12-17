@@ -27,7 +27,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: { sub: string }): Promise<AuthenticatedUser> {
+  async validate(payload: {
+    sub: string;
+    type?: string;
+  }): Promise<AuthenticatedUser> {
+    if (payload.type === 'refresh') {
+      throw new UnauthorizedException('Invalid access token');
+    }
     const user = await this.userModel
       .findById(payload.sub)
       .populate('roleId')

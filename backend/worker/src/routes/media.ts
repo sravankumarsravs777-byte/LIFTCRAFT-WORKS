@@ -1,15 +1,27 @@
 import { LCW_ID_PREFIXES, MediaFolder, UPLOAD_LIMITS } from '@lcw/shared';
 import { Hono } from 'hono';
 import { recordAuditLog } from '../lib/audit';
+import {
+  deleteFromSupabase,
+  downloadFromSupabase,
+  isPrivateBucketName,
+  sanitizeStorageKey,
+  uploadFileToSupabase,
+} from '../lib/supabase-storage';
+import { signShortLivedToken, verifyShortLivedToken } from '../lib/crypto';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
-import { fail, ok } from '../lib/http';
+import { fail, getJwtAccessSecret, ok } from '../lib/http';
 import {
   applySearchFilter,
   paginatedOk,
   parseWorkerPagination,
 } from '../lib/pagination';
-import { resolveR2Bucket, storeFileInR2 } from '../lib/r2-storage';
-import { rateLimit, requireAuth, requirePermissions } from '../middleware/auth';
+import {
+  rateLimit,
+  requireAuth,
+  requirePermissions,
+  requireVerifiedTechnician,
+} from '../middleware/auth';
 import type { AppVariables, WorkerEnv } from '../types';
 
 export const mediaRoutes = new Hono<{
@@ -27,8 +39,8 @@ mediaRoutes.post(
       return fail(c, 400, 'Image file is required', 'BadRequestException');
     }
 
-    const stored = await storeFileInR2(c.env, file, {
-      bucket: 'lcw-public-website',
+    const stored = await uploadFileToSupabase(c.env, file, {
+      bucket: 'private',
       folder: 'enquiries',
       allowedMimes: UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES,
     });
@@ -50,20 +62,20 @@ mediaRoutes.get('/public/media/:id/file', async (c) => {
   }>(COLLECTIONS.MEDIA_ASSETS, { _id: oid });
   if (!asset) return fail(c, 404, 'Media asset not found', 'NotFoundException');
 
-  const bucketName = asset.bucket || 'lcw-public-website';
-  if (bucketName !== 'lcw-public-website') {
+  const bucketName = asset.bucket || 'lcw-public-media';
+  if (isPrivateBucketName(c.env, bucketName)) {
     return fail(c, 404, 'Media asset not public', 'NotFoundException');
   }
 
-  const bucket = resolveR2Bucket(c.env, bucketName);
-  const object = await bucket.get(asset.storageKey);
+  const object = await downloadFromSupabase(c.env, bucketName, asset.storageKey);
   if (!object) {
-    return fail(c, 404, 'Stored file not found in R2', 'NotFoundException');
+    return fail(c, 404, 'Stored file not found in storage', 'NotFoundException');
   }
 
   const headers = new Headers();
-  headers.set('Content-Type', asset.mimeType || 'application/octet-stream');
+  headers.set('Content-Type', asset.mimeType || object.contentType || 'application/octet-stream');
   headers.set('Cache-Control', 'public, max-age=3600');
+  headers.set('X-Content-Type-Options', 'nosniff');
   return new Response(object.body, { status: 200, headers });
 });
 
@@ -125,102 +137,109 @@ mediaRoutes.post(
     const rejectDuplicate = form.rejectDuplicate === 'true';
 
     const folderSlug = folder.toLowerCase().replace(/_/g, '-');
-    const stored = await storeFileInR2(c.env, file, {
-      bucket: 'lcw-public-website',
+    const stored = await uploadFileToSupabase(c.env, file, {
+      bucket: 'public',
       folder: `cms/${folderSlug}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_CMS_MEDIA_MIME_TYPES,
     });
 
     const db = new WorkerDb(c.env);
-    const existingDuplicate = await db.findOne<{
-      mediaCode: string;
-      title: string;
-    }>(COLLECTIONS.MEDIA_ASSETS, { sha256Checksum: stored.sha256Checksum });
+    let inserted;
+    let existingDuplicate: { mediaCode: string; title: string } | null = null;
+    try {
+      existingDuplicate = await db.findOne<{
+        mediaCode: string;
+        title: string;
+      }>(COLLECTIONS.MEDIA_ASSETS, { sha256Checksum: stored.sha256Checksum });
 
-    if (existingDuplicate && rejectDuplicate) {
-      const bucket = resolveR2Bucket(c.env, stored.bucket);
-      await bucket.delete(stored.storageKey);
-      return fail(
-        c,
-        409,
-        `Duplicate media detected matching ${existingDuplicate.mediaCode} (${existingDuplicate.title})`,
-        'ConflictException',
-      );
-    }
-
-    const mediaCode = await db.nextCode('MED', LCW_ID_PREFIXES.MEDIA);
-    let focalPoint: { x: number; y: number } | undefined;
-    if (typeof form.focalPoint === 'string' && form.focalPoint.trim()) {
-      try {
-        focalPoint = JSON.parse(form.focalPoint) as { x: number; y: number };
-      } catch {
-        focalPoint = undefined;
+      if (existingDuplicate && rejectDuplicate) {
+        await deleteFromSupabase(c.env, stored.bucket, stored.storageKey).catch(() => undefined);
+        return fail(
+          c,
+          409,
+          `Duplicate media detected matching ${existingDuplicate.mediaCode} (${existingDuplicate.title})`,
+          'ConflictException',
+        );
       }
-    }
 
-    const rawTags = typeof form.tags === 'string' ? form.tags : '';
-    const tags = rawTags
-      .split(',')
-      .map((t) => t.trim().toLowerCase())
-      .filter(Boolean);
+      const mediaCode = await db.nextCode('MED', LCW_ID_PREFIXES.MEDIA);
+      let focalPoint: { x: number; y: number } | undefined;
+      if (typeof form.focalPoint === 'string' && form.focalPoint.trim()) {
+        try {
+          focalPoint = JSON.parse(form.focalPoint) as { x: number; y: number };
+        } catch {
+          focalPoint = undefined;
+        }
+      }
 
-    const now = new Date();
-    const assetDoc = {
-      mediaCode,
-      folder,
-      title: (typeof form.title === 'string' && form.title.trim()) || file.name || mediaCode,
-      originalName: file.name || mediaCode,
-      altText: typeof form.altText === 'string' ? form.altText.trim() : '',
-      caption: typeof form.caption === 'string' ? form.caption.trim() : '',
-      credit: typeof form.credit === 'string' ? form.credit.trim() : '',
-      cropPreset: typeof form.cropPreset === 'string' ? form.cropPreset.trim() : undefined,
-      focalPoint,
-      tags,
-      bucket: stored.bucket,
-      storageKey: stored.storageKey,
-      mimeType: stored.mimeType,
-      sizeBytes: stored.sizeBytes,
-      sha256Checksum: stored.sha256Checksum,
-      width: typeof form.width === 'string' && form.width ? Number(form.width) : undefined,
-      height: typeof form.height === 'string' && form.height ? Number(form.height) : undefined,
-      durationSeconds:
-        typeof form.durationSeconds === 'string' && form.durationSeconds
-          ? Number(form.durationSeconds)
-          : undefined,
-      uploadedBy: toObjectId(actor.userId),
-      createdAt: now,
-      updatedAt: now,
-    };
+      const rawTags = typeof form.tags === 'string' ? form.tags : '';
+      const tags = rawTags
+        .split(',')
+        .map((t) => t.trim().toLowerCase())
+        .filter(Boolean);
 
-    const inserted = await db.insertOne(COLLECTIONS.MEDIA_ASSETS, assetDoc);
-    await recordAuditLog(db, {
-      actorUserId: actor.userId,
-      actorRole: actor.role,
-      action: 'MEDIA_ASSET_UPLOADED',
-      entityType: 'MediaAsset',
-      entityId: String(inserted.insertedId),
-      afterState: {
+      const now = new Date();
+      const assetDoc = {
         mediaCode,
         folder,
+        title: (typeof form.title === 'string' && form.title.trim()) || file.name || mediaCode,
+        originalName: file.name || mediaCode,
+        altText: typeof form.altText === 'string' ? form.altText.trim() : '',
+        caption: typeof form.caption === 'string' ? form.caption.trim() : '',
+        credit: typeof form.credit === 'string' ? form.credit.trim() : '',
+        cropPreset: typeof form.cropPreset === 'string' ? form.cropPreset.trim() : undefined,
+        focalPoint,
+        tags,
+        bucket: stored.bucket,
+        storageKey: stored.storageKey,
         mimeType: stored.mimeType,
         sizeBytes: stored.sizeBytes,
-      },
-    });
+        sha256Checksum: stored.sha256Checksum,
+        width: typeof form.width === 'string' && form.width ? Number(form.width) : undefined,
+        height: typeof form.height === 'string' && form.height ? Number(form.height) : undefined,
+        durationSeconds:
+          typeof form.durationSeconds === 'string' && form.durationSeconds
+            ? Number(form.durationSeconds)
+            : undefined,
+        uploadedBy: toObjectId(actor.userId),
+        createdAt: now,
+        updatedAt: now,
+      };
 
-    return ok(
-      c,
-      {
-        asset: serializeDoc({ _id: inserted.insertedId, ...assetDoc }),
-        publicUrl: `/api/v1/public/media/${String(inserted.insertedId)}/file`,
-        duplicateDetected: existingDuplicate
-          ? {
-              mediaCode: existingDuplicate.mediaCode,
-              title: existingDuplicate.title,
-            }
-          : null,
-      },
-      201,
-    );
+      inserted = await db.insertOne(COLLECTIONS.MEDIA_ASSETS, assetDoc);
+      await recordAuditLog(db, {
+        actorUserId: actor.userId,
+        actorRole: actor.role,
+        action: 'MEDIA_ASSET_UPLOADED',
+        entityType: 'MediaAsset',
+        entityId: String(inserted.insertedId),
+        afterState: {
+          mediaCode,
+          folder,
+          mimeType: stored.mimeType,
+          sizeBytes: stored.sizeBytes,
+        },
+      });
+
+      return ok(
+        c,
+        {
+          asset: serializeDoc({ _id: inserted.insertedId, ...assetDoc }),
+          publicUrl: `/api/v1/public/media/${String(inserted.insertedId)}/file`,
+          directPublicUrl: stored.publicUrl,
+          duplicateDetected: existingDuplicate
+            ? {
+                mediaCode: existingDuplicate.mediaCode,
+                title: existingDuplicate.title,
+              }
+            : null,
+        },
+        201,
+      );
+    } catch (err) {
+      await deleteFromSupabase(c.env, stored.bucket, stored.storageKey).catch(() => undefined);
+      throw err;
+    }
   },
 );
 
@@ -285,12 +304,11 @@ mediaRoutes.delete(
     }>(COLLECTIONS.MEDIA_ASSETS, { _id: oid });
     if (!asset) return fail(c, 404, 'Media asset not found');
 
-    const bucketName = asset.bucket || 'lcw-public-website';
-    if (bucketName === 'lcw-private-kyc') {
+    const bucketName = asset.bucket || 'lcw-public-media';
+    if (isPrivateBucketName(c.env, bucketName)) {
       return fail(c, 404, 'Media asset not found', 'NotFoundException');
     }
-    const bucket = resolveR2Bucket(c.env, bucketName);
-    await bucket.delete(asset.storageKey);
+    await deleteFromSupabase(c.env, bucketName, asset.storageKey);
 
     await db.deleteOne(COLLECTIONS.MEDIA_ASSETS, { _id: oid });
     const actor = c.get('user')!;
@@ -306,3 +324,113 @@ mediaRoutes.delete(
     return ok(c, { deleted: true, id });
   },
 );
+
+mediaRoutes.post(
+  '/mobile/uploads/media',
+  requireAuth,
+  requireVerifiedTechnician(),
+  async (c) => {
+    const body = await c.req.parseBody();
+    const file = body.file;
+    if (!(file instanceof File)) {
+      return fail(c, 400, 'Media file is required', 'BadRequestException');
+    }
+
+    const actor = c.get('user')!;
+    const stored = await uploadFileToSupabase(c.env, file, {
+      bucket: 'private',
+      folder: `mobile/${actor.technicianCode || actor.technicianId}`,
+      allowedMimes: UPLOAD_LIMITS.ALLOWED_KYC_MIME_TYPES,
+    });
+
+    const db = new WorkerDb(c.env);
+    try {
+      await recordAuditLog(db, {
+        actorUserId: actor.userId,
+        actorRole: actor.role,
+        action: 'MOBILE_MEDIA_UPLOADED',
+        entityType: 'MediaUpload',
+        entityId: stored.storageKey,
+        afterState: {
+          bucket: stored.bucket,
+          mimeType: stored.mimeType,
+          sizeBytes: stored.sizeBytes,
+        },
+      });
+    } catch (err) {
+      await deleteFromSupabase(c.env, stored.bucket, stored.storageKey).catch(() => undefined);
+      throw err;
+    }
+
+    return ok(c, stored, 201);
+  },
+);
+
+mediaRoutes.get('/mobile/uploads/signed-url', requireAuth, async (c) => {
+  const actor = c.get('user')!;
+  const rawKey = c.req.query('storageKey') || '';
+  const storageKey = sanitizeStorageKey(rawKey);
+  if (!storageKey.startsWith('mobile/')) {
+    return fail(c, 400, 'Invalid mobile media storageKey', 'BadRequestException');
+  }
+
+  const canReadAllJobs =
+    actor.permissions.includes('*') || actor.permissions.includes('jobs.read');
+  const ownByCode =
+    actor.technicianCode && storageKey.startsWith(`mobile/${actor.technicianCode}/`);
+  const ownById =
+    actor.technicianId && storageKey.startsWith(`mobile/${actor.technicianId}/`);
+
+  if (!canReadAllJobs && !ownByCode && !ownById) {
+    return fail(
+      c,
+      403,
+      'You are not authorized to access another technician’s field media.',
+      'ForbiddenException',
+    );
+  }
+
+  const mimeType =
+    storageKey.endsWith('.pdf')
+      ? 'application/pdf'
+      : storageKey.endsWith('.png')
+        ? 'image/png'
+        : storageKey.endsWith('.webp')
+          ? 'image/webp'
+          : 'image/jpeg';
+
+  const token = await signShortLivedToken(
+    { bucket: 'private', storageKey, mimeType },
+    getJwtAccessSecret(c.env),
+    90,
+  );
+  return ok(c, {
+    signedPath: `/api/v1/uploads/signed/${token}`,
+    expiresInSeconds: 90,
+  });
+});
+
+mediaRoutes.get('/uploads/signed/:token', async (c) => {
+  const token = c.req.param('token');
+  const payload = await verifyShortLivedToken<{
+    bucket?: string;
+    storageKey?: string;
+    mimeType?: string;
+  }>(token, getJwtAccessSecret(c.env));
+
+  if (!payload?.bucket || !payload?.storageKey) {
+    return fail(c, 401, 'Signed URL expired or invalid', 'UnauthorizedException');
+  }
+
+  const object = await downloadFromSupabase(c.env, payload.bucket, payload.storageKey);
+  if (!object) {
+    return fail(c, 404, 'File not found in storage', 'NotFoundException');
+  }
+
+  const headers = new Headers();
+  headers.set('Content-Type', payload.mimeType || object.contentType || 'application/octet-stream');
+  headers.set('Cache-Control', 'private, no-store');
+  headers.set('Content-Disposition', 'inline');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  return new Response(object.body, { status: 200, headers });
+});

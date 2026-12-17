@@ -1,9 +1,9 @@
 import { BlogCategory, BusinessDivision, TestimonialCategory } from '@lcw/shared';
+import { resolveWebsiteApiBaseUrl, resolveWebsiteApiOrigin } from './api-base';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+const API_BASE = resolveWebsiteApiBaseUrl();
 
-const API_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, '');
+const API_ORIGIN = resolveWebsiteApiOrigin();
 
 export function resolveCmsMediaUrl(url?: string): string | undefined {
   if (!url) return undefined;

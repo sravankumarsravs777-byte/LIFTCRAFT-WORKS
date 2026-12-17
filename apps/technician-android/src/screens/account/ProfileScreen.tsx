@@ -22,8 +22,11 @@ import { offlineDb } from '../../database/sqlite';
 import { useAppLanguage } from '../../i18n/language-context';
 import { getLanguageMeta } from '../../i18n/types';
 import {
+  canEditApiEndpoint,
   checkServerConnectivity,
   ConnectivityDiagnosticResult,
+  getAppEnvironment,
+  getDefaultMobileApiBaseUrl,
   getMobileApiBaseUrl,
   PRODUCTION_API_URL,
   setMobileApiBaseUrl,
@@ -35,11 +38,13 @@ export function ProfileScreen({ navigation }: { navigation?: any }) {
   const { t } = useTranslation();
   const { language } = useAppLanguage();
   const { session, logout } = useTechnicianAuth();
-  const [apiUrl, setApiUrl] = useState(PRODUCTION_API_URL);
+  const appEnvironment = getAppEnvironment();
+  const canConfigureServer = canEditApiEndpoint();
+  const defaultApiUrl = getDefaultMobileApiBaseUrl();
+  const [apiUrl, setApiUrl] = useState(defaultApiUrl);
   const [savedNotice, setSavedNotice] = useState(false);
   const [connectivity, setConnectivity] = useState<ConnectivityDiagnosticResult | null>(null);
   const [checkingConn, setCheckingConn] = useState(false);
-  const isDevBuild = typeof __DEV__ !== 'undefined' && __DEV__;
   const [notifStatusKey, setNotifStatusKey] = useState<
     'notifNotChecked' | 'notifGranted' | 'notifDenied' | 'notifLegacy'
   >('notifNotChecked');
@@ -180,7 +185,11 @@ export function ProfileScreen({ navigation }: { navigation?: any }) {
           {t('account.profile.serverSection')}
         </Text>
         <Text style={styles.info}>
-          {isDevBuild ? `Active API: ${apiUrl}` : `Production API: ${PRODUCTION_API_URL}`}
+          {appEnvironment === 'production'
+            ? `Production API: ${PRODUCTION_API_URL}`
+            : appEnvironment === 'staging'
+              ? `Staging API: ${apiUrl}`
+              : `Active API: ${apiUrl}`}
         </Text>
         {connectivity && (
           <Text style={connectivity.ok ? styles.saved : styles.info}>
@@ -195,16 +204,18 @@ export function ProfileScreen({ navigation }: { navigation?: any }) {
           loading={checkingConn}
           variant="outline"
         />
-        {isDevBuild && (
+        {canConfigureServer && (
           <>
             <View style={styles.presetRow}>
-              <View style={styles.presetCol}>
-                <LcwButton
-                  title={t('account.profile.useProdBtn')}
-                  onPress={() => saveApiUrl(PRODUCTION_API_URL)}
-                  variant="outline"
-                />
-              </View>
+              {appEnvironment !== 'staging' && (
+                <View style={styles.presetCol}>
+                  <LcwButton
+                    title={t('account.profile.useProdBtn')}
+                    onPress={() => saveApiUrl(PRODUCTION_API_URL)}
+                    variant="outline"
+                  />
+                </View>
+              )}
               <View style={styles.presetCol}>
                 <LcwButton
                   title={t('account.profile.useStagingBtn')}
@@ -218,7 +229,7 @@ export function ProfileScreen({ navigation }: { navigation?: any }) {
               value={apiUrl}
               onChangeText={setApiUrl}
               autoCapitalize="none"
-              placeholder={PRODUCTION_API_URL}
+              placeholder={defaultApiUrl}
             />
             {savedNotice && (
               <Text style={styles.saved}>{t('account.profile.apiSaved')}</Text>

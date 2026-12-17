@@ -22,8 +22,14 @@ export class AttendanceRecord {
   @Prop({ type: String, trim: true })
   checkInNote?: string;
 
-  @Prop({ type: Types.ObjectId, ref: 'User', required: true })
-  markedBy: Types.ObjectId;
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  markedBy?: Types.ObjectId;
+
+  @Prop({ type: Types.ObjectId, ref: 'Technician' })
+  technicianId?: Types.ObjectId;
+
+  @Prop({ type: String, trim: true })
+  source?: string;
 }
 
 export const AttendanceSchema = SchemaFactory.createForClass(AttendanceRecord);

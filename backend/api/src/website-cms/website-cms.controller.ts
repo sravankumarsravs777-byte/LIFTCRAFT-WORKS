@@ -480,6 +480,13 @@ export class WebsiteCmsController {
   }
 
   @ApiBearerAuth()
+  @RequirePermissions('cms.read')
+  @Get('cms/pages/:id')
+  getPageById(@Param('id') id: string) {
+    return this.cmsService.getPageById(id);
+  }
+
+  @ApiBearerAuth()
   @RequirePermissions('cms.write')
   @Post('cms/pages')
   createPage(
@@ -787,6 +794,13 @@ export class WebsiteCmsController {
     @Param('revId') revId: string,
   ) {
     return this.cmsService.restoreBlogRevision(id, revId, user);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('blog.publish')
+  @Delete('cms/blog/:id')
+  deleteBlog(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.cmsService.deleteBlog(id, user);
   }
 
   // SEO Manager

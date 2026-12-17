@@ -8,6 +8,7 @@ import com.facebook.react.uimanager.ViewManager
 class LcwNativePackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
     listOf(
+      LcwAppConfigModule(reactContext),
       LcwSecureStorageModule(reactContext),
       LcwWorkManagerModule(reactContext),
       LcwSqliteModule(reactContext)

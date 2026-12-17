@@ -21,6 +21,27 @@ export class CustomerLocation {
   isPrimary?: boolean;
 }
 
+@Schema({ _id: false })
+export class CustomerAttachment {
+  @Prop({ type: String, required: true, trim: true })
+  name: string;
+
+  @Prop({ type: String, required: true })
+  storageBucket: string;
+
+  @Prop({ type: String, required: true })
+  storageKey: string;
+
+  @Prop({ type: String, required: true })
+  mimeType: string;
+
+  @Prop({ type: Number, required: true })
+  sizeBytes: number;
+
+  @Prop({ type: Date, default: () => new Date() })
+  uploadedAt: Date;
+}
+
 @Schema({ collection: 'customers', timestamps: true })
 export class Customer {
   @Prop({ type: String, required: true, unique: true })
@@ -55,6 +76,9 @@ export class Customer {
 
   @Prop({ type: Types.ObjectId, ref: 'User' })
   createdBy?: Types.ObjectId;
+
+  @Prop({ type: [CustomerAttachment], default: [] })
+  attachments: CustomerAttachment[];
 }
 
 export const CustomerSchema = SchemaFactory.createForClass(Customer);

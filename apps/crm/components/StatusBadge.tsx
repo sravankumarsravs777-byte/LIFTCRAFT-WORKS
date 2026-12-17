@@ -36,6 +36,8 @@ export function StatusBadge({ status }: StatusBadgeProps) {
     'DISPATCHED',
     'IN_PROGRESS',
     'PENDING',
+    'PENDING_APPROVAL',
+    'NEEDS_INFORMATION',
     'REQUESTED',
     'ASSIGNED',
     'PAUSED',

@@ -373,6 +373,18 @@ export class WebsiteCmsService implements OnModuleInit {
       .lean();
   }
 
+  async getPageById(id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException('Website page not found');
+    }
+    const page = await this.pageModel
+      .findById(id)
+      .populate('updatedBy', 'fullName')
+      .lean();
+    if (!page) throw new NotFoundException('Website page not found');
+    return page;
+  }
+
   async createPage(
     dto: {
       slug: string;
@@ -1742,6 +1754,24 @@ export class WebsiteCmsService implements OnModuleInit {
     });
 
     return post;
+  }
+
+  async deleteBlog(id: string, actor: AuthenticatedUser) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException('Blog post not found');
+    }
+    const post = await this.blogModel.findById(id);
+    if (!post) throw new NotFoundException('Blog post not found');
+    await post.deleteOne();
+    await this.auditLogsService.log({
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'BLOG_POST_DELETED',
+      entityType: 'BlogPost',
+      entityId: id,
+      beforeState: { slug: post.slug, title: post.title },
+    });
+    return { deleted: true, id };
   }
 
   generateBlogWritingAssist(input: {

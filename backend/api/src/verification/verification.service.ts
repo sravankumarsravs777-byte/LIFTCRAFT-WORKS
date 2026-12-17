@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   OnModuleDestroy,
@@ -12,11 +13,13 @@ import {
   maskDocumentNumber,
   NotificationType,
   UPLOAD_LIMITS,
+  UserRole,
   UserStatus,
   VerificationStatus,
 } from '@lcw/shared';
 import { Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { AuthenticatedUser } from '../common/decorators/auth.decorators';
 import { EncryptionService } from '../common/crypto/encryption.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -120,15 +123,29 @@ export class VerificationService implements OnModuleInit, OnModuleDestroy {
     const tech = await this.technicianModel.findById(technicianId);
     if (!tech) throw new NotFoundException('Technician not found');
 
+    const prevPhotoKey = tech.profilePhotoStorageKey;
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-operations-media',
+      bucket: 'lcw-private-documents',
       folder: `technicians/${tech.technicianCode}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES,
       encrypt: false,
     });
 
     tech.profilePhotoStorageKey = stored.storageKey;
-    await tech.save();
+    try {
+      await tech.save();
+    } catch (error) {
+      await this.uploadsService
+        .deleteFile(stored.bucket, stored.storageKey)
+        .catch(() => undefined);
+      throw error;
+    }
+
+    if (prevPhotoKey && prevPhotoKey !== stored.storageKey) {
+      await this.uploadsService
+        .deleteFile('lcw-private-documents', prevPhotoKey)
+        .catch(() => undefined);
+    }
 
     return {
       technicianCode: tech.technicianCode,
@@ -150,7 +167,7 @@ export class VerificationService implements OnModuleInit, OnModuleDestroy {
     if (!tech) throw new NotFoundException('Technician not found');
 
     const stored = await this.uploadsService.storeFile(file, {
-      bucket: 'lcw-private-kyc',
+      bucket: 'lcw-private-documents',
       folder: `kyc/${tech.technicianCode}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_KYC_MIME_TYPES,
       encrypt: true,
@@ -181,27 +198,35 @@ export class VerificationService implements OnModuleInit, OnModuleDestroy {
         )
       : undefined;
 
-    const doc = await this.docModel.create({
-      technicianId: tech._id,
-      documentCategory: dto.documentCategory,
-      documentType: dto.documentType,
-      documentContainsAddress: containsAddress,
-      maskedDocumentNumber: masked,
-      encryptedMetadata,
-      storageBucket: stored.bucket,
-      storageKey: stored.storageKey,
-      mimeType: stored.mimeType,
-      sizeBytes: stored.sizeBytes,
-      sha256Checksum: stored.sha256Checksum,
-      reviewStatus: 'PENDING',
-    });
+    let doc: VerificationDocumentDoc;
+    try {
+      doc = await this.docModel.create({
+        technicianId: tech._id,
+        documentCategory: dto.documentCategory,
+        documentType: dto.documentType,
+        documentContainsAddress: containsAddress,
+        maskedDocumentNumber: masked,
+        encryptedMetadata,
+        storageBucket: stored.bucket,
+        storageKey: stored.storageKey,
+        mimeType: stored.mimeType,
+        sizeBytes: stored.sizeBytes,
+        sha256Checksum: stored.sha256Checksum,
+        reviewStatus: 'PENDING',
+      });
 
-    if (
-      tech.verificationStatus === VerificationStatus.RESUBMIT_REQUIRED ||
-      tech.verificationStatus === VerificationStatus.REJECTED
-    ) {
-      tech.verificationStatus = VerificationStatus.PENDING;
-      await tech.save();
+      if (
+        tech.verificationStatus === VerificationStatus.RESUBMIT_REQUIRED ||
+        tech.verificationStatus === VerificationStatus.REJECTED
+      ) {
+        tech.verificationStatus = VerificationStatus.PENDING;
+        await tech.save();
+      }
+    } catch (error) {
+      await this.uploadsService
+        .deleteFile(stored.bucket, stored.storageKey)
+        .catch(() => undefined);
+      throw error;
     }
 
     await this.auditLogsService.log({
@@ -290,8 +315,7 @@ export class VerificationService implements OnModuleInit, OnModuleDestroy {
 
   async getSignedDocumentUrl(
     docId: string,
-    actorId: string,
-    actorRole: string,
+    actor: AuthenticatedUser,
     ipAddress?: string,
   ) {
     if (!Types.ObjectId.isValid(docId)) {
@@ -299,6 +323,19 @@ export class VerificationService implements OnModuleInit, OnModuleDestroy {
     }
     const doc = await this.docModel.findById(docId).lean();
     if (!doc) throw new NotFoundException('Verification document not found');
+
+    const canVerify =
+      actor.role === UserRole.SUPER_ADMIN ||
+      actor.permissions.includes('*') ||
+      actor.permissions.includes('technicians.verify');
+    const isOwner = Boolean(
+      actor.technicianId && actor.technicianId === doc.technicianId.toString(),
+    );
+    if (!canVerify && !isOwner) {
+      throw new ForbiddenException(
+        'You are not authorized to access this verification document',
+      );
+    }
 
     const token = this.uploadsService.createSignedDownloadToken({
       bucket: doc.storageBucket as StorageBucket,
@@ -309,8 +346,8 @@ export class VerificationService implements OnModuleInit, OnModuleDestroy {
     });
 
     await this.auditLogsService.log({
-      actorUserId: actorId,
-      actorRole,
+      actorUserId: actor.userId,
+      actorRole: actor.role,
       action: 'KYC_DOCUMENT_ACCESSED',
       entityType: 'VerificationDocument',
       entityId: doc._id.toString(),
@@ -324,6 +361,52 @@ export class VerificationService implements OnModuleInit, OnModuleDestroy {
     return {
       signedPath: `/api/v1/uploads/signed/${token}`,
       expiresInSeconds: 90,
+    };
+  }
+
+  async getSignedProfilePhotoUrl(
+    technicianId: string,
+    actor: AuthenticatedUser,
+  ) {
+    if (!Types.ObjectId.isValid(technicianId)) {
+      throw new NotFoundException('Technician not found');
+    }
+    const canRead =
+      actor.role === UserRole.SUPER_ADMIN ||
+      actor.permissions.includes('*') ||
+      actor.permissions.includes('technicians.read') ||
+      actor.permissions.includes('technicians.verify');
+    const isSelf = Boolean(actor.technicianId && actor.technicianId === technicianId);
+    if (!canRead && !isSelf) {
+      throw new ForbiddenException(
+        'You are not authorized to view this profile photo',
+      );
+    }
+
+    const tech = await this.technicianModel.findById(technicianId).lean();
+    if (!tech) throw new NotFoundException('Technician not found');
+    if (!tech.profilePhotoStorageKey) {
+      throw new NotFoundException('Technician profile photo not found');
+    }
+
+    const lower = tech.profilePhotoStorageKey.toLowerCase();
+    const mimeType = lower.endsWith('.png')
+      ? 'image/png'
+      : lower.endsWith('.webp')
+        ? 'image/webp'
+        : 'image/jpeg';
+
+    const token = this.uploadsService.createSignedDownloadToken({
+      bucket: 'lcw-private-documents',
+      storageKey: tech.profilePhotoStorageKey,
+      mimeType,
+      encrypted: false,
+      ttlSeconds: 120,
+    });
+
+    return {
+      signedPath: `/api/v1/uploads/signed/${token}`,
+      expiresInSeconds: 120,
     };
   }
 

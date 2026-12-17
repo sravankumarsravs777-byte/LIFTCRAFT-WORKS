@@ -9,6 +9,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { LCW_BRAND } from '@lcw/shared';
 import { Connection } from 'mongoose';
 import { Public } from './common/decorators/auth.decorators';
+import { getAppConfig } from './config/env.config';
 
 @ApiTags('Health')
 @Controller('health')
@@ -49,12 +50,19 @@ export class HealthController {
       });
     }
 
+    let storage = process.env.STORAGE_DRIVER || 'local';
+    try {
+      storage = getAppConfig().storageDriver;
+    } catch {
+      storage = process.env.STORAGE_DRIVER || 'local';
+    }
+
     return {
       success: true,
       data: {
         service: 'liftcraft-works-api',
         status: 'ready',
-        checks: { database: 'up' },
+        checks: { database: 'up', storage },
       },
       timestamp: new Date().toISOString(),
     };

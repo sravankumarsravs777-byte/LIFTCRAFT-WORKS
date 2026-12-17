@@ -190,4 +190,10 @@ EnquirySchema.index({ mobile: 1 });
 EnquirySchema.index({ email: 1 });
 EnquirySchema.index({ conversationId: 1 });
 EnquirySchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
-EnquirySchema.index({ sourcePlatform: 1, externalLeadId: 1 }, { unique: true, sparse: true });
+EnquirySchema.index(
+  { sourcePlatform: 1, externalLeadId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { externalLeadId: { $type: 'string' } },
+  },
+);

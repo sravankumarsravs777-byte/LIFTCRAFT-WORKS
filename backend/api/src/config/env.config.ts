@@ -26,6 +26,13 @@ export interface OmnichannelIntegrationsConfig {
   googleAdsWebhookKey?: string;
 }
 
+export interface SupabaseStorageConfig {
+  url: string;
+  secretKey: string;
+  publicBucket: string;
+  privateBucket: string;
+}
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
@@ -37,9 +44,12 @@ export interface AppConfig {
   jwtRefreshExpiresIn: string;
   kycEncryptionKey: string;
   corsOrigins: string[];
-  storageDriver: 'local' | 's3';
+  websiteUrl: string;
+  crmUrl: string;
+  storageDriver: 'local' | 's3' | 'supabase';
   localStorageRoot: string;
   s3?: S3StorageConfig;
+  supabase?: SupabaseStorageConfig;
   integrations?: OmnichannelIntegrationsConfig;
 }
 
@@ -56,7 +66,16 @@ const INITIAL_SUPER_ADMIN_KEYS = [
   'INITIAL_SUPER_ADMIN_EMAIL',
   'INITIAL_SUPER_ADMIN_PASSWORD',
 ] as const;
-const PRODUCTION_CRM_ORIGIN = 'https://lcwcrm-production.up.railway.app';
+const PRODUCTION_CRM_ORIGIN = 'https://crm.liftcraftworks.in';
+const PRODUCTION_DEFAULT_ORIGINS = [
+  'https://liftcraftworks.in',
+  'https://www.liftcraftworks.in',
+  PRODUCTION_CRM_ORIGIN,
+];
+const STAGING_DEFAULT_ORIGINS = [
+  'https://staging.lcw-website.pages.dev',
+  'https://staging.lcw-crm.pages.dev',
+];
 
 function readString(
   source: Record<string, unknown>,
@@ -148,9 +167,12 @@ export function validateEnv(
   if (
     rawStorageDriver !== undefined &&
     rawStorageDriver !== 'local' &&
-    rawStorageDriver !== 's3'
+    rawStorageDriver !== 's3' &&
+    rawStorageDriver !== 'supabase'
   ) {
-    throw new Error("Invalid STORAGE_DRIVER: expected 'local' or 's3'");
+    throw new Error(
+      "Invalid STORAGE_DRIVER: expected 'local', 's3', or 'supabase'",
+    );
   }
   if (rawStorageDriver === 's3') {
     for (const key of ['S3_ENDPOINT', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) {
@@ -159,13 +181,29 @@ export function validateEnv(
       }
     }
   }
+  if (rawStorageDriver === 'supabase') {
+    const supaUrl = readString(source, 'SUPABASE_URL');
+    const supaKey = readString(source, 'SUPABASE_SECRET_KEY');
+    if (!supaUrl || !/^https?:\/\//i.test(supaUrl)) {
+      throw new Error('Missing or invalid SUPABASE_URL for STORAGE_DRIVER=supabase');
+    }
+    if (
+      !supaKey ||
+      /^(replace|your-|placeholder|<|dummy)/i.test(supaKey) ||
+      supaKey.includes('REPLACE_WITH')
+    ) {
+      throw new Error(
+        'Missing or placeholder SUPABASE_SECRET_KEY for STORAGE_DRIVER=supabase',
+      );
+    }
+  }
 
   getInitialSuperAdminBootstrap(source);
   if (!rawMongoUri) {
     throw new Error('Missing required environment variable: MONGODB_URI');
   }
 
-  if (nodeEnv === 'production') {
+  if (nodeEnv === 'production' || nodeEnv === 'staging') {
     const required = [
       'MONGODB_URI',
       'JWT_ACCESS_SECRET',
@@ -175,7 +213,7 @@ export function validateEnv(
     for (const key of required) {
       if (!readString(source, key)) {
         throw new Error(
-          `Missing required production environment variable: ${key}`,
+          `Missing required ${nodeEnv} environment variable: ${key}`,
         );
       }
     }
@@ -185,17 +223,17 @@ export function validateEnv(
     const kycKey = readString(source, 'KYC_ENCRYPTION_KEY')!;
     if (accessSecret.length < 32 || refreshSecret.length < 32) {
       throw new Error(
-        'JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must each be at least 32 characters in production',
+        `JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must each be at least 32 characters in ${nodeEnv}`,
       );
     }
     if (accessSecret === refreshSecret) {
       throw new Error(
-        'JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be distinct in production',
+        `JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be distinct in ${nodeEnv}`,
       );
     }
     if (!/^[0-9a-fA-F]{64}$/.test(kycKey)) {
       throw new Error(
-        'KYC_ENCRYPTION_KEY must be a 64-character hexadecimal AES-256 key in production',
+        `KYC_ENCRYPTION_KEY must be a 64-character hexadecimal AES-256 key in ${nodeEnv}`,
       );
     }
   }
@@ -213,25 +251,40 @@ export function getAppConfig(
   if (!mongodbUri) {
     throw new Error('Missing required environment variable: MONGODB_URI');
   }
+  const defaultCorsOrigins =
+    nodeEnv === 'production'
+      ? PRODUCTION_DEFAULT_ORIGINS
+      : nodeEnv === 'staging'
+        ? STAGING_DEFAULT_ORIGINS
+        : ['http://localhost:3000', 'http://localhost:3001'];
+
   const corsOrigins = (
-    readString(source, 'CORS_ORIGINS') ||
-    (nodeEnv === 'production'
-      ? PRODUCTION_CRM_ORIGIN
-      : 'http://localhost:3000,http://localhost:3001')
+    readString(source, 'CORS_ORIGINS') || defaultCorsOrigins.join(',')
   )
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
-  if (
-    nodeEnv === 'production' &&
-    !corsOrigins.includes(PRODUCTION_CRM_ORIGIN)
-  ) {
-    corsOrigins.push(PRODUCTION_CRM_ORIGIN);
+  if (nodeEnv === 'production') {
+    for (const reqOrigin of PRODUCTION_DEFAULT_ORIGINS) {
+      if (!corsOrigins.includes(reqOrigin)) corsOrigins.push(reqOrigin);
+    }
   }
 
-  const storageDriver = (readString(source, 'STORAGE_DRIVER') === 's3'
-    ? 's3'
-    : 'local') as 'local' | 's3';
+  const rawDriver = readString(source, 'STORAGE_DRIVER');
+  const storageDriver = (
+    rawDriver === 's3' || rawDriver === 'supabase' ? rawDriver : 'local'
+  ) as 'local' | 's3' | 'supabase';
+
+  const websiteUrl =
+    readString(source, 'WEBSITE_URL')?.replace(/\/+$/, '') ||
+    (nodeEnv === 'staging'
+      ? 'https://staging.lcw-website.pages.dev'
+      : 'https://liftcraftworks.in');
+  const crmUrl =
+    readString(source, 'CRM_URL')?.replace(/\/+$/, '') ||
+    (nodeEnv === 'staging'
+      ? 'https://staging.lcw-crm.pages.dev'
+      : PRODUCTION_CRM_ORIGIN);
 
   return {
     nodeEnv,
@@ -247,6 +300,8 @@ export function getAppConfig(
     kycEncryptionKey:
       readString(source, 'KYC_ENCRYPTION_KEY') || EPHEMERAL_DEV_KEY,
     corsOrigins,
+    websiteUrl,
+    crmUrl,
     storageDriver,
     localStorageRoot: readString(source, 'LOCAL_STORAGE_ROOT') || './storage',
     ...(storageDriver === 's3'
@@ -256,6 +311,19 @@ export function getAppConfig(
             region: readString(source, 'S3_REGION') || 'auto',
             accessKeyId: readString(source, 'S3_ACCESS_KEY_ID')!,
             secretAccessKey: readString(source, 'S3_SECRET_ACCESS_KEY')!,
+          },
+        }
+      : {}),
+    ...(storageDriver === 'supabase'
+      ? {
+          supabase: {
+            url: readString(source, 'SUPABASE_URL')!.replace(/\/+$/, ''),
+            secretKey: readString(source, 'SUPABASE_SECRET_KEY')!,
+            publicBucket:
+              readString(source, 'SUPABASE_PUBLIC_BUCKET') || 'lcw-public-media',
+            privateBucket:
+              readString(source, 'SUPABASE_PRIVATE_BUCKET') ||
+              'lcw-private-documents',
           },
         }
       : {}),

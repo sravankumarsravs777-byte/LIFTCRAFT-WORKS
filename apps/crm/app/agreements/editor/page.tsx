@@ -648,7 +648,13 @@ function AgreementEditorInner() {
           { method: 'POST', body: form },
         );
         if (sigRes.ok) {
-          saved = (await sigRes.json()) as AgreementRecord;
+          const sigJson = (await sigRes.json()) as
+            | { data?: AgreementRecord }
+            | AgreementRecord;
+          saved =
+            ('data' in sigJson && sigJson.data
+              ? sigJson.data
+              : sigJson) as AgreementRecord;
           setHasUploadedSigImage(true);
           setPendingSigFile(null);
         }

@@ -11,6 +11,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Guard against tracked environment or secret files
+        run: |
+          TRACKED_SECRETS=$(git ls-files | grep -E '(^|/)(\.dev\.vars(\..+)?|\.env(\..+)?)$' | grep -vE '\.(example|sample|template)$' || true)
+          if [ -n "$TRACKED_SECRETS" ]; then
+            echo "ERROR: Tracked secret/env file(s) detected in Git:"
+            echo "$TRACKED_SECRETS"
+            exit 1
+          fi
+          echo "OK: No tracked .env or .dev.vars secret files."
       - uses: pnpm/action-setup@v4
         with:
           version: 12.26.0
@@ -21,4 +30,4 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
       - run: pnpm run typecheck
-      - run: pnpm run test
+      - run: pnpm -r --workspace-concurrency=1 --if-present run test

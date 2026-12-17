@@ -9,7 +9,7 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import TextAlign from '@tiptap/extension-text-align';
 import { EditorContent, mergeAttributes, Node, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { getApiBaseUrl, getStoredTokens } from '../../modules/api-client';
+import { authorizedFetch, getApiBaseUrl } from '../../modules/api-client';
 import { MediaAssetItem, MediaPickerModal } from './MediaPickerModal';
 
 const ExtendedImage = ImageExtension.extend({
@@ -215,14 +215,12 @@ export function RichTextArticleEditor({
     if (!editor) return;
     setDropUploading(true);
     try {
-      const { accessToken } = getStoredTokens();
       const fd = new FormData();
       fd.append('file', file);
       fd.append('folder', MediaFolder.BLOGS);
       fd.append('title', file.name.replace(/\.[^.]+$/, ''));
-      const res = await fetch(`${getApiBaseUrl()}/media/upload`, {
+      const res = await authorizedFetch('/media/upload', {
         method: 'POST',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
         body: fd,
       });
       const json = await res.json();

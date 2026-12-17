@@ -26,6 +26,7 @@ import {
 import { Customer, CustomerDocument } from '../customers/customer.schema';
 import { CounterService } from '../database/counter.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { UploadsService } from '../uploads/uploads.service';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { Enquiry, EnquiryDocument } from './enquiry.schema';
 
@@ -158,6 +159,7 @@ export class EnquiriesService {
     private readonly counterService: CounterService,
     private readonly notificationsService: NotificationsService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly uploadsService: UploadsService,
   ) {}
 
   private async detectDuplicateCandidates(input: {
@@ -1036,5 +1038,43 @@ export class EnquiriesService {
     });
 
     return { enquiry: enq, customer };
+  }
+
+  async getAttachmentSignedUrl(enquiryId: string, rawStorageKey?: string) {
+    if (!Types.ObjectId.isValid(enquiryId)) {
+      throw new NotFoundException('Enquiry not found');
+    }
+    const enq = await this.enquiryModel.findById(enquiryId).lean();
+    if (!enq) throw new NotFoundException('Enquiry not found');
+
+    const storageKey = (rawStorageKey || '').trim().replace(/^\/+/, '');
+    if (!storageKey) {
+      throw new BadRequestException('storageKey query parameter is required');
+    }
+    const allowedKeys = Array.isArray(enq.attachmentKeys) ? enq.attachmentKeys : [];
+    if (!allowedKeys.includes(storageKey)) {
+      throw new NotFoundException('Enquiry attachment not found');
+    }
+
+    const lower = storageKey.toLowerCase();
+    const mimeType = lower.endsWith('.pdf')
+      ? 'application/pdf'
+      : lower.endsWith('.png')
+        ? 'image/png'
+        : lower.endsWith('.webp')
+          ? 'image/webp'
+          : 'image/jpeg';
+
+    const token = this.uploadsService.createSignedDownloadToken({
+      bucket: 'lcw-private-documents',
+      storageKey,
+      mimeType,
+      encrypted: false,
+      ttlSeconds: 120,
+    });
+    return {
+      signedPath: `/api/v1/uploads/signed/${token}`,
+      expiresInSeconds: 120,
+    };
   }
 }

@@ -1,4 +1,4 @@
-﻿import {
+import {
   normalizeIndianMobile,
   UserRole,
   UserStatus,
@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
 import {
   decryptTextCompat,
+  hashPasswordPbkdf2,
   sha256Hex,
   signJwtHs256,
   signShortLivedToken,
@@ -77,6 +78,16 @@ const technicianLoginSchema = z.object({
   mobile: z.string().trim().min(1),
   password: z.string().min(1),
   deviceId: z.string().optional(),
+});
+
+const passwordResetRequestSchema = z.object({
+  mobile: z.string().trim().min(1),
+});
+
+const passwordResetConfirmSchema = z.object({
+  mobile: z.string().trim().min(1),
+  token: z.string().trim().min(4),
+  newPassword: z.string().min(8).max(128),
 });
 
 interface TechnicianProfileRecord {
@@ -498,3 +509,127 @@ authRoutes.post('/technician/login', rateLimit('auth-tech-login', 20, 60_000), a
     201,
   );
 });
+
+authRoutes.post(
+  '/password-reset/request',
+  rateLimit('auth-pwd-reset-request', 10, 60_000),
+  async (c) => {
+    const parsed = passwordResetRequestSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) {
+      return fail(c, 400, 'Mobile number is required', 'BadRequestException');
+    }
+
+    const mobile = normalizeIndianMobile(parsed.data.mobile);
+    if (!mobile) {
+      return ok(c, { accepted: true }, 201);
+    }
+
+    const db = new WorkerDb(c.env);
+    const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, { mobile });
+    if (!user) {
+      return ok(c, { accepted: true }, 201);
+    }
+
+    const buf = crypto.getRandomValues(new Uint32Array(1));
+    const rawToken = String(100000 + (buf[0] % 900000));
+    const tokenHash = await sha256Hex(rawToken);
+    const expiresAt = new Date(Date.now() + 15 * 60_000);
+
+    await db.updateOne(
+      COLLECTIONS.USERS,
+      { _id: user._id },
+      {
+        $set: {
+          resetTokenHash: tokenHash,
+          resetTokenExpiresAt: expiresAt,
+          updatedAt: new Date(),
+        },
+      },
+    );
+    await recordAuditLog(db, {
+      actorUserId: String(user._id),
+      action: 'PASSWORD_RESET_REQUESTED',
+      entityType: 'User',
+      entityId: String(user._id),
+    });
+
+    return ok(
+      c,
+      {
+        accepted: true,
+        ...(c.env.NODE_ENV === 'test' ? { devResetOtp: rawToken } : {}),
+      },
+      201,
+    );
+  },
+);
+
+authRoutes.post(
+  '/password-reset/confirm',
+  rateLimit('auth-pwd-reset-confirm', 10, 60_000),
+  async (c) => {
+    const parsed = passwordResetConfirmSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) {
+      return fail(
+        c,
+        400,
+        'Valid mobile, reset token, and 8+ character password are required',
+        'BadRequestException',
+      );
+    }
+
+    const mobile = normalizeIndianMobile(parsed.data.mobile);
+    if (!mobile) {
+      return fail(c, 400, 'Invalid mobile number', 'BadRequestException');
+    }
+
+    const db = new WorkerDb(c.env);
+    const user = await db.findOne<
+      UserRecord & { resetTokenHash?: string; resetTokenExpiresAt?: Date | string }
+    >(COLLECTIONS.USERS, { mobile });
+
+    if (
+      !user ||
+      !user.resetTokenHash ||
+      !user.resetTokenExpiresAt ||
+      new Date(user.resetTokenExpiresAt).getTime() < Date.now()
+    ) {
+      return fail(c, 400, 'Invalid or expired reset token', 'BadRequestException');
+    }
+
+    const incomingHash = await sha256Hex(parsed.data.token);
+    if (incomingHash !== user.resetTokenHash) {
+      return fail(c, 400, 'Invalid reset token', 'BadRequestException');
+    }
+
+    const passwordHash = await hashPasswordPbkdf2(parsed.data.newPassword);
+    await db.updateOne(
+      COLLECTIONS.USERS,
+      { _id: user._id },
+      {
+        $set: {
+          passwordHash,
+          refreshTokenHashes: [],
+          updatedAt: new Date(),
+        },
+        $unset: {
+          resetTokenHash: '',
+          resetTokenExpiresAt: '',
+        },
+      },
+    );
+
+    await recordAuditLog(db, {
+      actorUserId: String(user._id),
+      action: 'PASSWORD_RESET_COMPLETED',
+      entityType: 'User',
+      entityId: String(user._id),
+    });
+
+    return ok(c, { reset: true }, 201);
+  },
+);

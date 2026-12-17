@@ -15,8 +15,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
 import {
   apiFetch,
+  authorizedFetch,
   getApiBaseUrl,
-  getStoredTokens,
 } from '../../modules/api-client';
 
 interface TestimonialRow {
@@ -120,7 +120,6 @@ export default function TestimonialsCmsPage() {
   async function uploadDirectFile(file: File, target: 'video' | 'thumbnail') {
     setUploading(true);
     try {
-      const { accessToken } = getStoredTokens();
       const formData = new FormData();
       formData.append('file', file);
       formData.append('folder', MediaFolder.TESTIMONIALS);
@@ -129,9 +128,8 @@ export default function TestimonialsCmsPage() {
         customerDisplayName.trim() || file.name.replace(/\.[^.]+$/, ''),
       );
 
-      const res = await fetch(`${getApiBaseUrl()}/media/upload`, {
+      const res = await authorizedFetch('/media/upload', {
         method: 'POST',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
         body: formData,
       });
       const json = await res.json().catch(() => ({}));

@@ -11,7 +11,11 @@ import { TableSearch } from '../../components/ui/TableSearch';
 import { useToast } from '../../components/ui/ToastProvider';
 import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
-import { apiFetch, getApiBaseUrl, getStoredTokens } from '../../modules/api-client';
+import {
+  apiFetch,
+  authorizedFetch,
+  getApiBaseUrl,
+} from '../../modules/api-client';
 
 interface MediaAssetRow {
   _id: string;
@@ -90,7 +94,6 @@ export default function MediaLibraryPage() {
     setError(null);
 
     try {
-      const { accessToken } = getStoredTokens();
       for (let i = 0; i < fileArray.length; i++) {
         const file = fileArray[i];
         const formData = new FormData();
@@ -101,9 +104,8 @@ export default function MediaLibraryPage() {
         if (tagsInput.trim()) formData.append('tags', tagsInput.trim());
         if (rejectDuplicate) formData.append('rejectDuplicate', 'true');
 
-        const res = await fetch(`${getApiBaseUrl()}/media/upload`, {
+        const res = await authorizedFetch('/media/upload', {
           method: 'POST',
-          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
           body: formData,
         });
         const json = await res.json().catch(() => ({}));

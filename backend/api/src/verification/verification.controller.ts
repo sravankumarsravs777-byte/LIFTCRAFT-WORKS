@@ -123,7 +123,6 @@ export class VerificationController {
   }
 
   @Get('documents/:docId/signed-url')
-  @RequirePermissions('technicians.verify')
   getSignedUrl(
     @Param('docId') docId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -131,9 +130,19 @@ export class VerificationController {
   ) {
     return this.verificationService.getSignedDocumentUrl(
       docId,
-      user.userId,
-      user.role,
+      user,
       req.ip,
+    );
+  }
+
+  @Get('profile-photo/:technicianId')
+  getProfilePhotoSignedUrl(
+    @Param('technicianId') technicianId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.verificationService.getSignedProfilePhotoUrl(
+      technicianId,
+      user,
     );
   }
 

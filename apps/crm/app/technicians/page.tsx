@@ -11,6 +11,19 @@ import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch, getApiBaseUrl } from '../../modules/api-client';
+import {
+  approveTechnicianRegistrationRequest,
+  canReviewRegistrationRequest,
+  fetchPendingRegistrationCount,
+  fetchRegistrationDocumentBlob,
+  formatRegistrationDisplayName,
+  REGISTRATION_QUEUE_DEFAULT_FILTER,
+  REGISTRATION_STATUS_FILTER_OPTIONS,
+  rejectTechnicianRegistrationRequest,
+  requestTechnicianRegistrationInfo,
+  validateRegistrationDecisionNote,
+  type TechnicianRegistrationRequestRecord,
+} from '../../modules/technicians';
 
 interface KycDocRef {
   _id: string;
@@ -36,49 +49,217 @@ interface TechnicianRecord {
 }
 
 export default function TechniciansPage() {
-  const { hasPermission } = useAuth();
-  const [tab, setTab] = useState<'pending' | 'all'>('pending');
+  const { user, loading: authLoading, hasPermission } = useAuth();
+  const [tab, setTab] = useState<'requests' | 'pending' | 'all'>('requests');
+  const [pendingRegTotal, setPendingRegTotal] = useState(0);
   const [pendingRows, setPendingRows] = useState<TechnicianRecord[]>([]);
   const [pendingTotal, setPendingTotal] = useState(0);
+  const canRead = hasPermission('technicians.read');
   const canVerify = hasPermission('technicians.verify');
+  const authReady = !authLoading && Boolean(user);
+  const requestsTable = useServerTable<
+    TechnicianRegistrationRequestRecord,
+    { status: string }
+  >({
+    endpoint: '/technician-registration-requests',
+    enabled: authReady && canVerify,
+    urlPrefix: 'reg',
+    initialSortBy: 'submittedAt',
+    initialSortOrder: 'desc',
+    initialFilters: { status: REGISTRATION_QUEUE_DEFAULT_FILTER },
+  });
   const allTechTable = useServerTable<
     TechnicianRecord,
     { verificationStatus: string }
   >({
     endpoint: '/technicians',
+    enabled: authReady && canRead,
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
     initialFilters: { verificationStatus: '' },
   });
+  const [selectedRequest, setSelectedRequest] =
+    useState<TechnicianRegistrationRequestRecord | null>(null);
+  const [requestNote, setRequestNote] = useState('');
+  const [submittingRequestAction, setSubmittingRequestAction] = useState(false);
+  const [regDocPreview, setRegDocPreview] = useState<{
+    url: string;
+    contentType: string;
+    documentType: string;
+  } | null>(null);
+  const [approvalInvite, setApprovalInvite] = useState<{
+    requestCode: string;
+    applicantName: string;
+    technicianCode: string;
+    setupUrl: string;
+    setupExpiresAt?: string;
+    copied?: boolean;
+  } | null>(null);
   const [selected, setSelected] = useState<TechnicianRecord | null>(null);
   const [remarks, setRemarks] = useState('');
   const [signedPreview, setSignedPreview] = useState<{
     url: string;
     label: string;
   } | null>(null);
-  const error = allTechTable.error;
-  const setError = allTechTable.setError;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ||
+    (tab === 'requests' ? requestsTable.error : allTechTable.error);
+  const setError = useCallback(
+    (msg: string | null) => {
+      setActionError(msg);
+      allTechTable.setError(msg);
+    },
+    [allTechTable],
+  );
 
   const loadPending = useCallback(async () => {
-    if (!canVerify) return;
+    if (!authReady || !canVerify) return;
     try {
-      const pendRes = await apiFetch<unknown>('/verification/pending?limit=100');
+      const [regPendingCount, pendRes] = await Promise.all([
+        fetchPendingRegistrationCount(),
+        apiFetch<unknown>('/verification/pending?limit=100'),
+      ]);
       const normalized = normalizePaginatedPayload<TechnicianRecord>(pendRes);
+      setPendingRegTotal(regPendingCount);
       setPendingRows(normalized.data);
       setPendingTotal(normalized.totalRecords);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load pending technicians');
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to load pending technicians',
+      );
     }
-  }, [canVerify, setError]);
+  }, [authReady, canVerify]);
 
   const loadData = useCallback(async () => {
-    allTechTable.reload();
+    if (canVerify) requestsTable.reload();
+    if (canRead) allTechTable.reload();
     await loadPending();
-  }, [allTechTable, loadPending]);
+  }, [allTechTable, canRead, canVerify, loadPending, requestsTable]);
 
   useEffect(() => {
     loadPending();
   }, [loadPending]);
+
+  useEffect(() => {
+    if (
+      canVerify &&
+      requestsTable.filters.status === REGISTRATION_QUEUE_DEFAULT_FILTER &&
+      !requestsTable.search.trim()
+    ) {
+      setPendingRegTotal(requestsTable.totalRecords);
+    }
+  }, [
+    canVerify,
+    requestsTable.filters.status,
+    requestsTable.search,
+    requestsTable.totalRecords,
+  ]);
+
+  const closeRequestModal = useCallback(() => {
+    setSelectedRequest(null);
+    setRequestNote('');
+    setRegDocPreview((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+  }, []);
+
+  async function handleViewRegistrationDocument(
+    req: TechnicianRegistrationRequestRecord,
+  ) {
+    setError(null);
+    try {
+      const preview = await fetchRegistrationDocumentBlob(req._id);
+      setRegDocPreview((prev) => {
+        if (prev?.url) URL.revokeObjectURL(prev.url);
+        return {
+          ...preview,
+          documentType: req.documents?.[0]?.documentType || 'IDENTITY_PROOF',
+        };
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to fetch uploaded proof',
+      );
+    }
+  }
+
+  async function handleApproveRegistration() {
+    if (!selectedRequest || submittingRequestAction) return;
+    setError(null);
+    setSubmittingRequestAction(true);
+    try {
+      const res = await approveTechnicianRegistrationRequest(selectedRequest._id);
+      if (res.technicianCode && res.setupUrl) {
+        setApprovalInvite({
+          requestCode: selectedRequest.requestCode,
+          applicantName: formatRegistrationDisplayName(selectedRequest),
+          technicianCode: res.technicianCode,
+          setupUrl: res.setupUrl,
+          setupExpiresAt: res.setupExpiresAt,
+          copied: false,
+        });
+      }
+      closeRequestModal();
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Approval failed');
+    } finally {
+      setSubmittingRequestAction(false);
+    }
+  }
+
+  async function handleRequestRegistrationInfo() {
+    if (!selectedRequest || submittingRequestAction) return;
+    const validated = validateRegistrationDecisionNote(
+      requestNote,
+      'request_info',
+    );
+    if (!validated.valid) {
+      setError(validated.message);
+      return;
+    }
+    setError(null);
+    setSubmittingRequestAction(true);
+    try {
+      await requestTechnicianRegistrationInfo(
+        selectedRequest._id,
+        validated.trimmed,
+      );
+      closeRequestModal();
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Information request failed',
+      );
+    } finally {
+      setSubmittingRequestAction(false);
+    }
+  }
+
+  async function handleRejectRegistration() {
+    if (!selectedRequest || submittingRequestAction) return;
+    const validated = validateRegistrationDecisionNote(requestNote, 'reject');
+    if (!validated.valid) {
+      setError(validated.message);
+      return;
+    }
+    setError(null);
+    setSubmittingRequestAction(true);
+    try {
+      await rejectTechnicianRegistrationRequest(
+        selectedRequest._id,
+        validated.trimmed,
+      );
+      closeRequestModal();
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Rejection failed');
+    } finally {
+      setSubmittingRequestAction(false);
+    }
+  }
 
   async function handleViewKycDocument(doc: KycDocRef) {
     setError(null);
@@ -126,6 +307,96 @@ export default function TechniciansPage() {
       setError(err instanceof Error ? err.message : 'Status update failed');
     }
   }
+
+  const registrationColumns: ColumnDef<TechnicianRegistrationRequestRecord>[] = [
+    {
+      key: 'requestCode',
+      header: 'Request ID',
+      sortable: true,
+      sortKey: 'requestCode',
+      render: (r) => (
+        <div>
+          <p className="font-bold text-lcw-navy">{r.requestCode}</p>
+          <p className="text-[11px] text-slate-500">
+            {r.submittedAt ? new Date(r.submittedAt).toLocaleDateString('en-IN') : '—'}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'fullName',
+      header: 'Applicant',
+      sortable: true,
+      sortKey: 'fullName',
+      render: (r) => (
+        <div>
+          <p className="font-semibold text-lcw-navy">
+            {formatRegistrationDisplayName(r)}
+          </p>
+          <p className="text-xs text-slate-500">
+            {r.mobile}
+            {r.email ? ` • ${r.email}` : ''}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'preferredDepartment',
+      header: 'Department & Experience',
+      render: (r) => (
+        <div>
+          <p className="text-xs font-semibold text-lcw-navy">
+            {r.preferredDepartment}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            {r.experienceYears} yrs • {(r.skills || []).slice(0, 2).join(', ')}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Approval Status',
+      sortable: true,
+      sortKey: 'status',
+      render: (r) => (
+        <div className="space-y-1">
+          <StatusBadge status={r.status} />
+          {r.informationRequest && (
+            <p className="max-w-xs truncate text-[11px] text-slate-500">
+              Info: {r.informationRequest}
+            </p>
+          )}
+          {r.rejectionReason && (
+            <p className="max-w-xs truncate text-[11px] text-slate-500">
+              Reason: {r.rejectionReason}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setSelectedRequest(r);
+            setRequestNote(r.informationRequest || r.rejectionReason || '');
+            setRegDocPreview((prev) => {
+              if (prev?.url) URL.revokeObjectURL(prev.url);
+              return null;
+            });
+          }}
+          className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
+        >
+          {canReviewRegistrationRequest(r.status) ? 'Review & Decide' : 'View Details'}
+        </button>
+      ),
+    },
+  ];
 
   const columns: ColumnDef<TechnicianRecord>[] = [
     {
@@ -193,8 +464,8 @@ export default function TechniciansPage() {
 
   return (
     <CrmShell
-      title="Technician Management & KYC Verification"
-      subtitle="Audit-logged identity/address verification, approval workflow, and active field status"
+      title="Technicians & Approvals"
+      subtitle="Review self-registration requests, verify KYC documents, and manage active field technicians"
     >
       {error && (
         <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">
@@ -202,7 +473,61 @@ export default function TechniciansPage() {
         </div>
       )}
 
-      <div className="mb-4 flex gap-2">
+      {approvalInvite && (
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-lcw-navy">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="font-bold text-emerald-900">
+                Approved {approvalInvite.requestCode} — {approvalInvite.applicantName} ({approvalInvite.technicianCode})
+              </p>
+              <p className="mt-1 text-emerald-800">
+                Share this one-time password setup link with the technician so they can activate their account:
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setApprovalInvite(null)}
+              className="rounded px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+            >
+              Dismiss
+            </button>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <code className="max-w-full break-all rounded bg-lcw-white px-2.5 py-1.5 text-[11px] text-lcw-navy">
+              {approvalInvite.setupUrl}
+            </code>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                  void navigator.clipboard.writeText(approvalInvite.setupUrl);
+                }
+                setApprovalInvite((prev) =>
+                  prev ? { ...prev, copied: true } : null,
+                );
+              }}
+              className="rounded-md bg-lcw-blue px-3 py-1.5 text-xs font-semibold text-lcw-white"
+            >
+              {approvalInvite.copied ? 'Copied' : 'Copy Invite Link'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="mb-4 flex flex-wrap gap-2">
+        {canVerify && (
+          <button
+            type="button"
+            onClick={() => setTab('requests')}
+            className={`rounded-lg px-4 py-2 text-xs font-bold ${
+              tab === 'requests'
+                ? 'bg-lcw-blue text-lcw-white'
+                : 'border border-slate-200 bg-lcw-white text-lcw-navy'
+            }`}
+          >
+            Registration Requests ({pendingRegTotal})
+          </button>
+        )}
         {canVerify && (
           <button
             type="button"
@@ -229,7 +554,37 @@ export default function TechniciansPage() {
         </button>
       </div>
 
-      {tab === 'all' || !canVerify ? (
+      {canVerify && tab === 'requests' ? (
+        <DataTable
+          columns={registrationColumns}
+          rowKey={(r) => r._id}
+          emptyMessage="No technician registration requests match your filters."
+          {...requestsTable.tableProps}
+          toolbar={
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <TableSearch
+                value={requestsTable.search}
+                onChange={requestsTable.setSearch}
+                placeholder="Search LCW-REG ID, name, mobile, email..."
+                className="sm:max-w-xs"
+              />
+              <TableFilters
+                onFilterChange={requestsTable.setFilter}
+                onResetFilters={requestsTable.resetAll}
+                fields={[
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    value: requestsTable.filters.status,
+                    allLabel: 'All Requests',
+                    options: [...REGISTRATION_STATUS_FILTER_OPTIONS],
+                  },
+                ]}
+              />
+            </div>
+          }
+        />
+      ) : tab === 'all' || !canVerify ? (
         <DataTable
           columns={columns}
           rowKey={(r) => r._id}
@@ -269,6 +624,144 @@ export default function TechniciansPage() {
           emptyMessage="No technicians in this queue."
         />
       )}
+
+      <Modal
+        open={Boolean(selectedRequest)}
+        title={
+          selectedRequest
+            ? `Registration Request ${selectedRequest.requestCode} — ${formatRegistrationDisplayName(selectedRequest)}`
+            : ''
+        }
+        onClose={closeRequestModal}
+      >
+        {selectedRequest && (
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-1 gap-3 rounded-lg bg-lcw-bg p-3 text-xs sm:grid-cols-2">
+              <div>
+                <p className="text-slate-500">Request ID</p>
+                <p className="font-bold text-lcw-navy">{selectedRequest.requestCode}</p>
+              </div>
+              <div>
+                <p className="text-slate-500">Current Status</p>
+                <div className="mt-0.5">
+                  <StatusBadge status={selectedRequest.status} />
+                </div>
+              </div>
+              <div>
+                <p className="text-slate-500">Mobile</p>
+                <p className="font-semibold text-lcw-navy">{selectedRequest.mobile}</p>
+              </div>
+              <div>
+                <p className="text-slate-500">Email</p>
+                <p className="font-semibold text-lcw-navy">{selectedRequest.email || '—'}</p>
+              </div>
+              <div>
+                <p className="text-slate-500">Emergency Contact</p>
+                <p className="font-semibold text-lcw-navy">
+                  {selectedRequest.emergencyContact || 'Not provided'}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Department &amp; Experience</p>
+                <p className="font-semibold text-lcw-navy">
+                  {selectedRequest.preferredDepartment} ({selectedRequest.experienceYears} yrs)
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-slate-500">Skills</p>
+                <p className="font-semibold text-lcw-navy">
+                  {(selectedRequest.skills || []).join(', ') || '—'}
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-slate-500">Address</p>
+                <p className="font-semibold text-lcw-navy">{selectedRequest.address}</p>
+              </div>
+            </div>
+
+            {selectedRequest.documents && selectedRequest.documents.length > 0 && (
+              <div className="rounded-lg border border-slate-200 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-lcw-navy">
+                      Uploaded Identity Proof — {selectedRequest.documents[0].documentType}
+                    </p>
+                    <p className="text-slate-500">
+                      {selectedRequest.documents[0].mimeType} •{' '}
+                      {Math.max(1, Math.round(selectedRequest.documents[0].sizeBytes / 1024))} KB
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleViewRegistrationDocument(selectedRequest)}
+                    className="rounded bg-lcw-navy px-3 py-1.5 text-xs font-semibold text-lcw-white"
+                  >
+                    View Proof
+                  </button>
+                </div>
+                {regDocPreview && (
+                  <div className="mt-3 rounded border border-slate-200 bg-lcw-bg p-2">
+                    {regDocPreview.contentType.startsWith('image/') ? (
+                      <img
+                        src={regDocPreview.url}
+                        alt={regDocPreview.documentType}
+                        className="max-h-64 w-auto rounded bg-lcw-white"
+                      />
+                    ) : (
+                      <a
+                        href={regDocPreview.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold text-lcw-blue underline"
+                      >
+                        Open {regDocPreview.documentType} document
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {canReviewRegistrationRequest(selectedRequest.status) && (
+              <div className="space-y-2 border-t pt-3">
+                <textarea
+                  rows={2}
+                  placeholder="Optional remarks for approval, or mandatory note (10+ chars) for Request Info / Reject..."
+                  value={requestNote}
+                  onChange={(e) => setRequestNote(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={submittingRequestAction}
+                    onClick={handleApproveRegistration}
+                    className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white disabled:opacity-60"
+                  >
+                    {submittingRequestAction ? 'Processing...' : 'Approve & Issue Invite'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submittingRequestAction}
+                    onClick={handleRequestRegistrationInfo}
+                    className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-lcw-navy disabled:opacity-60"
+                  >
+                    Request More Info
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submittingRequestAction}
+                    onClick={handleRejectRegistration}
+                    className="rounded-lg bg-lcw-navy px-4 py-2 text-xs font-bold text-lcw-white disabled:opacity-60"
+                  >
+                    Reject Request
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={Boolean(selected)}

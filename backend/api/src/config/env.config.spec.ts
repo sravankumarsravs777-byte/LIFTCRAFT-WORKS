@@ -20,12 +20,12 @@ describe('env.config validateEnv & getAppConfig', () => {
     expect(cfg.port).toBe(4000);
     expect(cfg.storageDriver).toBe('local');
     expect(cfg.corsOrigins).toContain(
-      'https://lcwcrm-production.up.railway.app',
+      'https://crm.liftcraftworks.in',
     );
     expect(cfg.corsOrigins).not.toContain('*');
   });
 
-  it('preserves explicit production CORS origins and includes the CRM origin', () => {
+  it('preserves explicit production CORS origins and includes the LCW Website and CRM origins', () => {
     const cfg = getAppConfig({
       ...validProd,
       CORS_ORIGINS: 'https://admin.example.test, https://crm.example.test',
@@ -33,7 +33,9 @@ describe('env.config validateEnv & getAppConfig', () => {
     expect(cfg.corsOrigins).toEqual([
       'https://admin.example.test',
       'https://crm.example.test',
-      'https://lcwcrm-production.up.railway.app',
+      'https://liftcraftworks.in',
+      'https://www.liftcraftworks.in',
+      'https://crm.liftcraftworks.in',
     ]);
   });
 
@@ -184,6 +186,41 @@ describe('env.config validateEnv & getAppConfig', () => {
       region: 'auto',
       accessKeyId: 'key-id',
       secretAccessKey: 'secret-key',
+    });
+  });
+
+  it('validates Supabase storage and staging secrets requirements cleanly', () => {
+    expect(() =>
+      validateEnv({
+        NODE_ENV: 'development',
+        MONGODB_URI: 'mongodb://localhost:27017/lcw-test',
+        STORAGE_DRIVER: 'supabase',
+      }),
+    ).toThrow('SUPABASE_URL');
+
+    expect(() =>
+      validateEnv({
+        NODE_ENV: 'staging',
+        MONGODB_URI: 'mongodb://localhost:27017/lcw-staging',
+      }),
+    ).toThrow('Missing required staging environment variable: JWT_ACCESS_SECRET');
+
+    const supaCfg = getAppConfig({
+      NODE_ENV: 'staging',
+      MONGODB_URI: 'mongodb://localhost:27017/lcw-staging',
+      JWT_ACCESS_SECRET: 'a'.repeat(32),
+      JWT_REFRESH_SECRET: 'b'.repeat(32),
+      KYC_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
+      STORAGE_DRIVER: 'supabase',
+      SUPABASE_URL: 'https://example.supabase.co/',
+      SUPABASE_SECRET_KEY: 'sb_secret_valid_staging_key_123456',
+    });
+    expect(supaCfg.storageDriver).toBe('supabase');
+    expect(supaCfg.supabase).toEqual({
+      url: 'https://example.supabase.co',
+      secretKey: 'sb_secret_valid_staging_key_123456',
+      publicBucket: 'lcw-public-media',
+      privateBucket: 'lcw-private-documents',
     });
   });
 });

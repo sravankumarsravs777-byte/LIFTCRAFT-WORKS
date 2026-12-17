@@ -12,6 +12,9 @@ export class Technician {
   @Prop({ type: Types.ObjectId, ref: 'User', required: true, unique: true })
   userId: Types.ObjectId;
 
+  @Prop({ type: String, trim: true })
+  fullName?: string;
+
   @Prop({ type: String, required: true, trim: true })
   firstName: string;
 
@@ -24,12 +27,45 @@ export class Technician {
   @Prop({ type: String, trim: true, lowercase: true })
   email?: string;
 
+  @Prop({ type: String, trim: true })
+  address?: string;
+
+  @Prop({ type: String, trim: true })
+  emergencyContact?: string;
+
+  @Prop({ type: String, trim: true })
+  joiningDate?: string;
+
+  @Prop({ type: String, trim: true })
+  department?: string;
+
+  @Prop({ type: String, trim: true })
+  designation?: string;
+
+  @Prop({ type: [String], default: [] })
+  serviceAreas?: string[];
+
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  reportingManagerId?: Types.ObjectId;
+
   @Prop({
     type: [String],
     enum: Object.values(BusinessDivision),
     default: [BusinessDivision.LIFTS_ELEVATORS],
   })
   specializations: BusinessDivision[];
+
+  @Prop({ type: Number })
+  experienceYears?: number;
+
+  @Prop({ type: [String], default: [] })
+  skills?: string[];
+
+  @Prop({ type: String, enum: ['MANUAL', 'REGISTRATION'], default: 'REGISTRATION' })
+  source?: 'MANUAL' | 'REGISTRATION';
+
+  @Prop({ type: String })
+  registrationRequestId?: string;
 
   @Prop({ type: String })
   profilePhotoStorageKey?: string;

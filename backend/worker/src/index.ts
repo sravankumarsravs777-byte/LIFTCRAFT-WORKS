@@ -1,21 +1,27 @@
-﻿import { Hono } from 'hono';
+import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { MongoPoolDO } from './do/mongo-pool.do';
 import { fail, HttpApiError } from './lib/http';
 import { authRoutes } from './routes/auth';
 import { cmsAdminRoutes } from './routes/cms-admin';
+import { commerceRoutes } from './routes/commerce';
 import { enquiriesRoutes } from './routes/enquiries';
 import { healthRoutes } from './routes/health';
+import { integrationsRoutes } from './routes/integrations';
 import { mediaRoutes } from './routes/media';
+import { operationsRoutes } from './routes/operations';
 import { publicCmsRoutes } from './routes/public-cms';
 import { parityRoutes } from './routes/parity';
+import { syncRoutes } from './routes/sync';
 import { technicianOnboardingRoutes } from './routes/technician-onboarding';
+import { verificationRoutes } from './routes/verification';
 import type { AppVariables, WorkerEnv } from './types';
 
 export { MongoPoolDO };
 
 const PRODUCTION_ORIGINS = [
   'https://liftcraftworks.in',
+  'https://www.liftcraftworks.in',
   'https://crm.liftcraftworks.in',
 ];
 
@@ -109,6 +115,11 @@ export function createApp() {
   v1.route('/', mediaRoutes);
   v1.route('/', enquiriesRoutes);
   v1.route('/', technicianOnboardingRoutes);
+  v1.route('/', verificationRoutes);
+  v1.route('/', syncRoutes);
+  v1.route('/', operationsRoutes);
+  v1.route('/', commerceRoutes);
+  v1.route('/', integrationsRoutes);
   v1.route('/', parityRoutes);
 
   app.route('/api/v1', v1);

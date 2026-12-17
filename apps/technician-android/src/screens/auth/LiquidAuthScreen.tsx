@@ -24,8 +24,11 @@ import {
 } from '../../components/LiquidAuthPanel';
 import { colors, useLcwResponsiveLayout } from '../../components/LcwUi';
 import {
+  canEditApiEndpoint,
   checkServerConnectivity,
   ConnectivityDiagnosticResult,
+  getAppEnvironment,
+  getDefaultMobileApiBaseUrl,
   getMobileApiBaseUrl,
   getSavedLoginPreference,
   PRODUCTION_API_URL,
@@ -172,7 +175,9 @@ export function LiquidAuthScreen({
   const { width, isTablet, isLandscape, safeInsets } = useLcwResponsiveLayout();
   const isTabletSplit = isTablet && (width >= 768 || isLandscape);
   const isCompactPhone = width < 360;
-  const isDevBuild = typeof __DEV__ !== 'undefined' && __DEV__;
+  const appEnvironment = getAppEnvironment();
+  const canConfigureServer = canEditApiEndpoint();
+  const defaultApiUrl = getDefaultMobileApiBaseUrl();
 
   const [mode, setMode] = useState<AuthPanelMode>(initialMode);
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -197,7 +202,7 @@ export function LiquidAuthScreen({
     useState<ConnectivityDiagnosticResult | null>(null);
   const [checkingConnectivity, setCheckingConnectivity] = useState(false);
   const [showServerConfig, setShowServerConfig] = useState(false);
-  const [apiUrl, setApiUrl] = useState(PRODUCTION_API_URL);
+  const [apiUrl, setApiUrl] = useState(defaultApiUrl);
   const [serverSaved, setServerSaved] = useState(false);
 
   // Create Account — Access Request vs Invitation Activation
@@ -338,7 +343,7 @@ export function LiquidAuthScreen({
   }, [mode, switchMode]);
 
   async function applyServerUrl(targetUrl: string) {
-    if (!isDevBuild) return;
+    if (!canConfigureServer) return;
     const clean = targetUrl.trim().replace(/\/+$/, '');
     if (!clean) return;
     try {
@@ -782,8 +787,8 @@ export function LiquidAuthScreen({
                       </Text>
                     </TouchableOpacity>
 
-                    {/* Collapsible API Endpoint Settings (Development builds only) */}
-                    {isDevBuild && (
+                    {/* Collapsible API Endpoint Settings (Development/testing builds only) */}
+                    {canConfigureServer && (
                       <>
                         <TouchableOpacity
                           onPress={() => setShowServerConfig((v) => !v)}
@@ -798,14 +803,16 @@ export function LiquidAuthScreen({
                         {showServerConfig && (
                           <View style={styles.serverBox}>
                             <View style={styles.presetRow}>
-                              <TouchableOpacity
-                                onPress={() => applyServerUrl(PRODUCTION_API_URL)}
-                                style={styles.presetBtn}
-                              >
-                                <Text style={styles.presetBtnText}>
-                                  {t('auth.login.useProduction')}
-                                </Text>
-                              </TouchableOpacity>
+                              {appEnvironment !== 'staging' && (
+                                <TouchableOpacity
+                                  onPress={() => applyServerUrl(PRODUCTION_API_URL)}
+                                  style={styles.presetBtn}
+                                >
+                                  <Text style={styles.presetBtnText}>
+                                    {t('auth.login.useProduction')}
+                                  </Text>
+                                </TouchableOpacity>
+                              )}
                               <TouchableOpacity
                                 onPress={() => applyServerUrl(STAGING_API_URL)}
                                 style={styles.presetBtn}
@@ -819,7 +826,7 @@ export function LiquidAuthScreen({
                               value={apiUrl}
                               onChangeText={setApiUrl}
                               autoCapitalize="none"
-                              placeholder={PRODUCTION_API_URL}
+                              placeholder={defaultApiUrl}
                               placeholderTextColor="#64748B"
                               accessibilityLabel="API Base URL"
                               style={styles.input}

@@ -10,9 +10,11 @@ import * as crypto from 'crypto';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { EncryptionService } from '../common/crypto/encryption.service';
-import { getAppConfig, S3StorageConfig } from '../config/env.config';
+import { getAppConfig, S3StorageConfig, SupabaseStorageConfig } from '../config/env.config';
 
 export type StorageBucket =
+  | 'lcw-private-documents'
+  | 'lcw-public-media'
   | 'lcw-private-kyc'
   | 'lcw-operations-media'
   | 'lcw-public-website';
@@ -29,14 +31,55 @@ export interface StoredFileResult {
 @Injectable()
 export class UploadsService {
   private readonly rootDir: string;
-  private readonly storageDriver: 'local' | 's3';
+  private readonly storageDriver: 'local' | 's3' | 'supabase';
   private readonly s3Config?: S3StorageConfig;
+  private readonly supabaseConfig?: SupabaseStorageConfig;
 
   constructor(private readonly encryptionService: EncryptionService) {
     const cfg = getAppConfig();
     this.storageDriver = cfg.storageDriver;
     this.s3Config = cfg.s3;
+    this.supabaseConfig = cfg.supabase;
     this.rootDir = path.resolve(cfg.localStorageRoot);
+  }
+
+  isPrivateBucket(bucket: string): boolean {
+    if (
+      bucket === 'lcw-public-website' ||
+      bucket === 'lcw-public-media' ||
+      bucket === this.supabaseConfig?.publicBucket
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  resolveSupabaseTarget(bucket: StorageBucket | string): {
+    bucketName: string;
+    isPublic: boolean;
+  } {
+    const publicBucket = this.supabaseConfig?.publicBucket || 'lcw-public-media';
+    const privateBucket =
+      this.supabaseConfig?.privateBucket || 'lcw-private-documents';
+    if (
+      bucket === 'lcw-public-website' ||
+      bucket === 'lcw-public-media' ||
+      bucket === publicBucket
+    ) {
+      return { bucketName: publicBucket, isPublic: true };
+    }
+    return { bucketName: privateBucket, isPublic: false };
+  }
+
+  private encodeKeyPath(storageKey: string): string {
+    const clean = storageKey.trim().replace(/^\/+/, '');
+    if (!clean || clean.includes('..') || clean.includes('\\')) {
+      throw new BadRequestException('Invalid storage key');
+    }
+    return clean
+      .split('/')
+      .map((s) => encodeURIComponent(s))
+      .join('/');
   }
 
   private signS3Request(params: {
@@ -251,7 +294,34 @@ export class UploadsService {
       ? this.encryptionService.encryptBuffer(file.buffer)
       : file.buffer;
 
-    if (this.storageDriver === 's3') {
+    let savedBucket: StorageBucket = options.bucket;
+
+    if (this.storageDriver === 'supabase') {
+      if (!this.supabaseConfig) {
+        throw new InternalServerErrorException('Supabase Storage is not configured');
+      }
+      const target = this.resolveSupabaseTarget(options.bucket);
+      savedBucket = target.bucketName as StorageBucket;
+      const encodedKey = this.encodeKeyPath(storageKey);
+      const uploadUrl = `${this.supabaseConfig.url}/storage/v1/object/${encodeURIComponent(target.bucketName)}/${encodedKey}`;
+      const res = await fetch(uploadUrl, {
+        method: 'POST',
+        headers: {
+          apikey: this.supabaseConfig.secretKey,
+          Authorization: `Bearer ${this.supabaseConfig.secretKey}`,
+          'Content-Type': options.encrypt ? 'application/octet-stream' : mimeType,
+          'x-upsert': 'false',
+          'cache-control': target.isPublic ? '3600' : 'no-store',
+        },
+        body: new Uint8Array(payloadToWrite),
+      });
+      if (!res.ok) {
+        const msg = await res.text().catch(() => '');
+        throw new InternalServerErrorException(
+          `Supabase Storage upload failed (${res.status})${msg ? `: ${msg.slice(0, 160)}` : ''}`,
+        );
+      }
+    } else if (this.storageDriver === 's3') {
       const signed = this.signS3Request({
         method: 'PUT',
         bucket: options.bucket,
@@ -276,7 +346,7 @@ export class UploadsService {
     }
 
     return {
-      bucket: options.bucket,
+      bucket: savedBucket,
       storageKey,
       mimeType,
       sizeBytes: file.buffer.length,
@@ -309,7 +379,35 @@ export class UploadsService {
     encrypted = false,
   ): Promise<Buffer> {
     let fileData: Buffer;
-    if (this.storageDriver === 's3') {
+    if (this.storageDriver === 'supabase') {
+      if (!this.supabaseConfig) {
+        throw new InternalServerErrorException('Supabase Storage is not configured');
+      }
+      const target = this.resolveSupabaseTarget(bucket);
+      const encodedKey = this.encodeKeyPath(storageKey);
+      const objectUrl = target.isPublic
+        ? `${this.supabaseConfig.url}/storage/v1/object/public/${encodeURIComponent(target.bucketName)}/${encodedKey}`
+        : `${this.supabaseConfig.url}/storage/v1/object/authenticated/${encodeURIComponent(target.bucketName)}/${encodedKey}`;
+      const res = await fetch(objectUrl, {
+        method: 'GET',
+        headers: {
+          apikey: this.supabaseConfig.secretKey,
+          Authorization: `Bearer ${this.supabaseConfig.secretKey}`,
+        },
+      });
+      if (res.status === 404 || res.status === 400) {
+        const text = await res.text().catch(() => '');
+        if (res.status === 404 || /not[_\s-]*found/i.test(text)) {
+          throw new NotFoundException('Stored document not found');
+        }
+      }
+      if (!res.ok) {
+        throw new InternalServerErrorException(
+          `Supabase Storage download failed (${res.status})`,
+        );
+      }
+      fileData = Buffer.from(await res.arrayBuffer());
+    } else if (this.storageDriver === 's3') {
       const signed = this.signS3Request({
         method: 'GET',
         bucket,
@@ -346,7 +444,13 @@ export class UploadsService {
       }
     }
 
-    return encrypted ? this.encryptionService.decryptBuffer(fileData) : fileData;
+    if (!encrypted) return fileData;
+    // Legacy compatibility: Worker-uploaded files in lcw-private-documents are stored unencrypted
+    // (raw magic bytes), while NestJS-uploaded KYC documents are AES-256-GCM encrypted.
+    if (this.detectMimeFromMagicBytes(fileData)) {
+      return fileData;
+    }
+    return this.encryptionService.decryptBuffer(fileData);
   }
 
   async readBySignedToken(token: string): Promise<{
@@ -372,6 +476,25 @@ export class UploadsService {
   }
 
   async deleteFile(bucket: StorageBucket, storageKey: string): Promise<void> {
+    if (this.storageDriver === 'supabase') {
+      if (!this.supabaseConfig) return;
+      const target = this.resolveSupabaseTarget(bucket);
+      const cleanKey = storageKey.trim().replace(/^\/+/, '');
+      if (!cleanKey || cleanKey.includes('..') || cleanKey.includes('\\')) return;
+      await fetch(
+        `${this.supabaseConfig.url}/storage/v1/object/${encodeURIComponent(target.bucketName)}`,
+        {
+          method: 'DELETE',
+          headers: {
+            apikey: this.supabaseConfig.secretKey,
+            Authorization: `Bearer ${this.supabaseConfig.secretKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ prefixes: [cleanKey] }),
+        },
+      ).catch(() => undefined);
+      return;
+    }
     if (this.storageDriver === 's3') {
       const signed = this.signS3Request({
         method: 'DELETE',
