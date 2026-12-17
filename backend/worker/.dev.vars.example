@@ -17,8 +17,6 @@ JWT_REFRESH_SECRET=replace-with-strong-64-char-random-refresh-secret
 # Application-level AES-256-GCM key for KYC & MFA secret decryption (64 hex chars)
 KYC_ENCRYPTION_KEY=replace-with-64-character-hexadecimal-aes-256-gcm-key
 
-# Optional R2 S3-API credentials (only needed if using signed HTTP S3 calls instead of Worker R2 bindings)
-# R2_ACCOUNT_ID=
-# R2_ACCESS_KEY_ID=
-# R2_SECRET_ACCESS_KEY=
-# R2_BUCKET_NAME=lcw-public-website
+# Supabase Storage — use the staging Supabase project and its server-side secret key only.
+SUPABASE_URL=https://YOUR_STAGING_PROJECT.supabase.co
+SUPABASE_SECRET_KEY=replace-with-staging-supabase-secret-key
