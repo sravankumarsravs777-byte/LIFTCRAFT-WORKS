@@ -34,6 +34,7 @@ const HEALTH_TIMEOUT_MS = 8_000;
 export const API_ERROR_MESSAGES = {
   noInternet: 'Unable to connect. Check your internet connection.',
   serverUnavailable: 'LCW server is temporarily unavailable. Please try again.',
+  rateLimited: 'Server request limit reached. Try again later (429).',
   invalidConfig: 'App configuration error. Contact LCW support.',
   authFailed: 'Invalid credentials. Please try again.',
   pendingApproval: 'Your account is awaiting administrator approval.',
@@ -44,6 +45,7 @@ export type ApiErrorKind =
   | 'OFFLINE'
   | 'TIMEOUT'
   | 'SERVER_UNAVAILABLE'
+  | 'RATE_LIMITED'
   | 'INVALID_CONFIG'
   | 'AUTH_FAILED'
   | 'PENDING_APPROVAL'
@@ -58,7 +60,7 @@ export type MobileApiError = Error & {
 
 export interface ConnectivityDiagnosticResult {
   ok: boolean;
-  kind: 'CONNECTED' | 'OFFLINE' | 'TIMEOUT' | 'SERVER_UNAVAILABLE' | 'INVALID_CONFIG';
+  kind: 'CONNECTED' | 'OFFLINE' | 'TIMEOUT' | 'SERVER_UNAVAILABLE' | 'RATE_LIMITED' | 'INVALID_CONFIG';
   url: string;
   message: string;
   statusCode?: number;
@@ -401,6 +403,12 @@ export async function checkServerConnectivity(
       HEALTH_TIMEOUT_MS,
     );
     const latencyMs = Date.now() - startedAt;
+    if (res.status === 429) {
+      return {
+        ok: false, kind: 'RATE_LIMITED', url: validated.url,
+        statusCode: 429, latencyMs, message: API_ERROR_MESSAGES.rateLimited,
+      };
+    }
     const json = (await res.json().catch(() => null)) as
       | { success?: boolean; data?: { status?: string } }
       | null;
@@ -520,6 +528,14 @@ export async function mobileApiFetch<T>(
     }
   }
 
+  // Cloudflare may return an HTML rate-limit page rather than JSON.
+  // Never retry quota exhaustion automatically.
+  if (res.status === 429) {
+    throw createApiError(API_ERROR_MESSAGES.rateLimited, {
+      statusCode: 429,
+      errorKind: 'RATE_LIMITED',
+    });
+  }
   const json = await res.json().catch(() => ({}));
   if (!res.ok || json.success === false) {
     if (res.status >= 500) {

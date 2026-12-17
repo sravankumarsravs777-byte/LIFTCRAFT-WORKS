@@ -40,11 +40,9 @@ import {
   activateTechnicianPasswordInvite,
   calculatePasswordStrength,
   checkTechnicianRegistrationStatus,
-  confirmTechnicianPasswordReset,
   formatTechnicianAccountStatusMessage,
   normalizeTypedMobileInput,
   parseLoginIdentifier,
-  requestTechnicianPasswordReset,
   submitTechnicianRegistrationRequest,
   TechnicianRegistrationRequestRecord,
   validateAccessRequestInput,
@@ -201,6 +199,7 @@ export function LiquidAuthScreen({
   const [connectivityStatus, setConnectivityStatus] =
     useState<ConnectivityDiagnosticResult | null>(null);
   const [checkingConnectivity, setCheckingConnectivity] = useState(false);
+  const checkingConnectivityRef = useRef(false);
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [apiUrl, setApiUrl] = useState(defaultApiUrl);
   const [serverSaved, setServerSaved] = useState(false);
@@ -211,7 +210,6 @@ export function LiquidAuthScreen({
   const [lastName, setLastName] = useState('');
   const [firstNameError, setFirstNameError] = useState<string | null>(null);
   const [lastNameError, setLastNameError] = useState<string | null>(null);
-  const [employeeRef, setEmployeeRef] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
   const [regMobile, setRegMobile] = useState('');
@@ -219,14 +217,9 @@ export function LiquidAuthScreen({
   const [emergencyContact, setEmergencyContact] = useState('');
   const [emergencyError, setEmergencyError] = useState<string | null>(null);
   const [address, setAddress] = useState('');
-  const [experienceYears, setExperienceYears] = useState('2');
+  const [experienceYears, setExperienceYears] = useState('');
   const [experienceError, setExperienceError] = useState<string | null>(null);
-  const [preferredDepartment, setPreferredDepartment] = useState(
-    DEPARTMENTS[0],
-  );
-  const [selectedSkills, setSelectedSkills] = useState<string[]>([
-    DEPARTMENTS[0],
-  ]);
+  const [preferredDepartment, setPreferredDepartment] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [showPolicyNote, setShowPolicyNote] = useState(false);
   const [regLoading, setRegLoading] = useState(false);
@@ -244,22 +237,15 @@ export function LiquidAuthScreen({
   const [showInviteConfirm, setShowInviteConfirm] = useState(false);
   const [inviteTermsAccepted, setInviteTermsAccepted] = useState(false);
 
-  // Forgot Password fields
-  const [resetMobile, setResetMobile] = useState('');
-  const [resetOtp, setResetOtp] = useState('');
-  const [resetNewPassword, setResetNewPassword] = useState('');
-  const [showResetPassword, setShowResetPassword] = useState(false);
-  const [resetStep, setResetStep] = useState<'request' | 'confirm' | 'unsupported'>('request');
-  const [resetMessage, setResetMessage] = useState<string | null>(null);
-  const [resetError, setResetError] = useState<string | null>(null);
-  const [resetLoading, setResetLoading] = useState(false);
-
   const runConnectivityCheck = useCallback(async (overrideUrl?: string) => {
+    if (checkingConnectivityRef.current) return;
+    checkingConnectivityRef.current = true;
     setCheckingConnectivity(true);
     try {
       const result = await checkServerConnectivity(overrideUrl);
       setConnectivityStatus(result);
     } finally {
+      checkingConnectivityRef.current = false;
       setCheckingConnectivity(false);
     }
   }, []);
@@ -274,8 +260,8 @@ export function LiquidAuthScreen({
         }
       })
       .catch(() => {});
-    runConnectivityCheck().catch(() => {});
-  }, [runConnectivityCheck]);
+    // Health diagnostics are only requested by an explicit user action.
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -300,7 +286,6 @@ export function LiquidAuthScreen({
       clearSessionNotice();
       setLoginError(null);
       setRegError(null);
-      setResetError(null);
       setMode(nextMode);
       scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion });
 
@@ -351,7 +336,7 @@ export function LiquidAuthScreen({
       setApiUrl(clean);
       setServerSaved(true);
       setTimeout(() => setServerSaved(false), 2000);
-      await runConnectivityCheck(clean);
+      setConnectivityStatus(null);
     } catch (err) {
       setLoginError(
         err instanceof Error ? err.message : 'App configuration error. Contact LCW support.',
@@ -425,7 +410,7 @@ export function LiquidAuthScreen({
 
   function selectDepartment(dept: string) {
     setPreferredDepartment(dept);
-    setSelectedSkills((prev) => (prev.includes(dept) ? prev : [dept, ...prev]));
+
   }
 
   async function handleRequestAccountSubmit() {
@@ -440,7 +425,7 @@ export function LiquidAuthScreen({
       emergencyContact,
       address,
       experienceYears,
-      skills: selectedSkills,
+      skills: preferredDepartment ? [preferredDepartment] : [],
       preferredDepartment,
       consentAccepted: termsAccepted,
     });
@@ -536,52 +521,6 @@ export function LiquidAuthScreen({
     }
   }
 
-  async function handleRequestResetSubmit() {
-    if (resetLoading) return;
-    setResetError(null);
-    setResetMessage(null);
-    setResetLoading(true);
-    try {
-      const result = await requestTechnicianPasswordReset(resetMobile);
-      setResetMessage(result.message);
-      setResetStep(result.supported ? 'confirm' : 'unsupported');
-    } catch (err) {
-      setResetError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to request password reset.',
-      );
-    } finally {
-      setResetLoading(false);
-    }
-  }
-
-  async function handleConfirmResetSubmit() {
-    if (resetLoading) return;
-    setResetError(null);
-    setResetLoading(true);
-    try {
-      await confirmTechnicianPasswordReset(
-        resetMobile,
-        resetOtp,
-        resetNewPassword,
-      );
-      setResetOtp('');
-      setResetNewPassword('');
-      setResetStep('request');
-      switchMode('login');
-      setLoginSuccess(
-        'Password updated successfully. Sign in with your registered mobile number.',
-      );
-    } catch (err) {
-      setResetError(
-        err instanceof Error ? err.message : 'Could not confirm password reset.',
-      );
-    } finally {
-      setResetLoading(false);
-    }
-  }
-
   const inviteStrength = calculatePasswordStrength(invitePassword, 12);
   const activeBanner = sessionNotice || loginError;
 
@@ -647,40 +586,32 @@ export function LiquidAuthScreen({
                   isCompactPhone && styles.cardCompact,
                 ]}
               >
-                <LanguageCompactStrip />
-                {connectivityStatus && !connectivityStatus.ok && (
-                  <View
-                    style={styles.connectivityWarnBox}
-                    accessibilityLiveRegion="polite"
+                <LanguageCompactStrip showHeading={false} />
+                <View style={styles.connectionRow} accessibilityLiveRegion="polite">
+                  {connectivityStatus && (
+                    <Text style={[styles.connectionText, connectivityStatus.ok && styles.connectionOk]}>
+                      {connectivityStatus.kind === 'RATE_LIMITED'
+                        ? t('auth.connection.rateLimited')
+                        : connectivityStatus.ok
+                          ? t('auth.connection.connected')
+                          : connectivityStatus.message}
+                    </Text>
+                  )}
+                  <TouchableOpacity
+                    onPress={() => runConnectivityCheck()}
+                    disabled={checkingConnectivity}
+                    accessibilityRole="button"
+                    accessibilityLabel="Check Server Connection"
+                    style={styles.connectionAction}
                   >
-                    <View style={styles.connectivityWarnCopy}>
-                      <Text style={styles.connectivityWarnTitle}>
-                        Connection Check
-                      </Text>
-                      <Text style={styles.connectivityWarnText}>
-                        {connectivityStatus.message}
-                      </Text>
-                    </View>
-                    <TouchableOpacity
-                      onPress={() => runConnectivityCheck()}
-                      disabled={checkingConnectivity}
-                      accessibilityRole="button"
-                      accessibilityLabel="Retry Server Connection"
-                      style={styles.retryPillBtn}
-                    >
-                      <Text style={styles.retryPillText}>
-                        {checkingConnectivity ? '...' : t('common.retry')}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
+                    <Text style={styles.connectionActionText}>
+                      {checkingConnectivity ? t('common.loading') : t('auth.connection.check')}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
                 {/* ================= LOGIN FORM ================= */}
                 {mode === 'login' && (
                   <View>
-                    <Text style={styles.formTitle}>{t('auth.login.title')}</Text>
-                    <Text style={styles.formSubtitle}>
-                      {t('auth.login.subtitle')}
-                    </Text>
 
                     {loginSuccess && (
                       <View style={styles.successBox} accessibilityLiveRegion="polite">
@@ -701,9 +632,8 @@ export function LiquidAuthScreen({
                         handleMobileTextChange(text, setIdentifier, setLoginMobileError);
                         if (loginError) setLoginError(null);
                       }}
-                      placeholder="9876543210"
+                      placeholder={t('auth.connection.mobilePlaceholder')}
                       error={loginMobileError}
-                      helperText={t('auth.login.identifierHelper')}
                       accessibilityLabel="Registered Mobile Number"
                       accessibilityHint={t('auth.login.identifierHelper')}
                     />
@@ -744,7 +674,6 @@ export function LiquidAuthScreen({
 
                       <TouchableOpacity
                         onPress={() => {
-                          setResetMobile(identifier.trim());
                           switchMode('forgot');
                         }}
                         accessibilityRole="button"
@@ -854,12 +783,6 @@ export function LiquidAuthScreen({
                 {/* ================= CREATE ACCOUNT / ONBOARDING ================= */}
                 {mode === 'register' && (
                   <View>
-                    <Text style={styles.formTitle}>
-                      {t('auth.register.titleRequest')}
-                    </Text>
-                    <Text style={styles.formSubtitle}>
-                      {t('auth.register.subtitleRequest')}
-                    </Text>
 
                     {/* Sub-mode Toggle: Request Account vs Activate Invite */}
                     <View
@@ -998,7 +921,6 @@ export function LiquidAuthScreen({
                                     }
                                     if (regError) setRegError(null);
                                   }}
-                                  placeholder={t('auth.register.firstNamePlaceholder')}
                                   placeholderTextColor="#64748B"
                                   maxLength={60}
                                   accessibilityLabel="First Name"
@@ -1027,7 +949,6 @@ export function LiquidAuthScreen({
                                     }
                                     if (regError) setRegError(null);
                                   }}
-                                  placeholder={t('auth.register.lastNamePlaceholder')}
                                   placeholderTextColor="#64748B"
                                   maxLength={60}
                                   accessibilityLabel="Last Name"
@@ -1042,21 +963,6 @@ export function LiquidAuthScreen({
                                   </Text>
                                 )}
                               </View>
-                            </View>
-
-                            <View style={styles.fieldGroup}>
-                              <Text style={styles.fieldLabel}>
-                                {t('auth.register.employeeIdLabel')}
-                              </Text>
-                              <TextInput
-                                value={employeeRef}
-                                onChangeText={setEmployeeRef}
-                                autoCapitalize="characters"
-                                placeholder={t('auth.register.employeeIdPlaceholder')}
-                                placeholderTextColor="#64748B"
-                                accessibilityLabel="Employee ID"
-                                style={styles.input}
-                              />
                             </View>
 
                             <View style={styles.fieldGroup}>
@@ -1078,7 +984,6 @@ export function LiquidAuthScreen({
                                 keyboardType="email-address"
                                 autoCapitalize="none"
                                 autoCorrect={false}
-                                placeholder={t('auth.register.emailPlaceholder')}
                                 placeholderTextColor="#64748B"
                                 accessibilityLabel="Email Address"
                                 style={[
@@ -1102,7 +1007,7 @@ export function LiquidAuthScreen({
                                 );
                                 if (regError) setRegError(null);
                               }}
-                              placeholder="9876543210"
+                              placeholder={t('auth.connection.mobilePlaceholder')}
                               error={regMobileError}
                               accessibilityLabel="Mobile Number"
                             />
@@ -1119,9 +1024,8 @@ export function LiquidAuthScreen({
                                 );
                                 if (regError) setRegError(null);
                               }}
-                              placeholder="9876543210"
+                              placeholder={t('auth.connection.mobilePlaceholder')}
                               error={emergencyError}
-                              helperText="Optional alternate contact number (10 digits starting with 6-9)."
                               accessibilityLabel="Emergency Contact Mobile"
                             />
 
@@ -1132,7 +1036,6 @@ export function LiquidAuthScreen({
                               <TextInput
                                 value={address}
                                 onChangeText={setAddress}
-                                placeholder={t('auth.register.addressPlaceholder')}
                                 placeholderTextColor="#64748B"
                                 accessibilityLabel="City or Residential Address"
                                 style={styles.input}
@@ -1194,7 +1097,6 @@ export function LiquidAuthScreen({
                                   }
                                 }}
                                 keyboardType="decimal-pad"
-                                placeholder={t('auth.register.experiencePlaceholder')}
                                 placeholderTextColor="#64748B"
                                 accessibilityLabel="Years of experience"
                                 style={[
@@ -1230,7 +1132,7 @@ export function LiquidAuthScreen({
                               </TouchableOpacity>
                               <View style={styles.consentCopyWrap}>
                                 <Text style={styles.consentText}>
-                                  I agree to LCW Terms &amp; Privacy Policy and authorize employment &amp; KYC verification prior to account activation.
+                                  {t('auth.register.requestConsent')}
                                 </Text>
                                 <View style={styles.policyLinkRow}>
                                   <TouchableOpacity
@@ -1243,7 +1145,7 @@ export function LiquidAuthScreen({
                                     style={styles.policyBtnTarget}
                                   >
                                     <Text style={styles.policyLinkText}>
-                                      Privacy Policy
+                                      {t('auth.register.privacyPolicy')}
                                     </Text>
                                   </TouchableOpacity>
                                   <TouchableOpacity
@@ -1253,8 +1155,8 @@ export function LiquidAuthScreen({
                                   >
                                     <Text style={styles.policyLinkText}>
                                       {showPolicyNote
-                                        ? 'Hide Summary'
-                                        : 'View Summary'}
+                                        ? t('auth.register.hideSummary')
+                                        : t('auth.register.viewSummary')}
                                     </Text>
                                   </TouchableOpacity>
                                 </View>
@@ -1264,7 +1166,7 @@ export function LiquidAuthScreen({
                             {showPolicyNote && (
                               <View style={styles.policyDrawer}>
                                 <Text style={styles.policyDrawerText}>
-                                  All personal details are transmitted via TLS HTTPS, stored securely, and used solely for authorized LCW technician onboarding (`https://liftcraftworks.in/privacy-policy`).
+                                  {t('auth.register.policySummary')}
                                 </Text>
                               </View>
                             )}
@@ -1423,143 +1325,25 @@ export function LiquidAuthScreen({
                   </View>
                 )}
 
-                {/* ================= FORGOT PASSWORD ================= */}
+                {/* A CRM administrator issues an authenticated password setup invitation.
+                    The current Worker does not deliver OTPs to devices. */}
                 {mode === 'forgot' && (
                   <View>
-                    <Text style={styles.formTitle}>{t('auth.forgot.title')}</Text>
-                    <Text style={styles.formSubtitle}>
-                      {t('auth.forgot.subtitle')}
-                    </Text>
-
-                    {resetError && (
-                      <View style={styles.errorBox} accessibilityLiveRegion="polite">
-                        <Text style={styles.errorText}>{resetError}</Text>
-                      </View>
-                    )}
-
-                    {resetMessage && (
-                      <View
-                        style={
-                          resetStep === 'unsupported'
-                            ? styles.warnBox
-                            : styles.successBox
-                        }
-                      >
-                        <Text
-                          style={
-                            resetStep === 'unsupported'
-                              ? styles.warnText
-                              : styles.successText
-                          }
-                        >
-                          {resetMessage}
-                        </Text>
-                      </View>
-                    )}
-
-                    {resetStep !== 'confirm' ? (
-                      <>
-                        <View style={styles.fieldGroup}>
-                          <Text style={styles.fieldLabel}>
-                            {t('auth.forgot.mobileLabel')}
-                          </Text>
-                          <TextInput
-                            value={resetMobile}
-                            onChangeText={setResetMobile}
-                            keyboardType="phone-pad"
-                            placeholder="+91 98765 43210"
-                            placeholderTextColor="#64748B"
-                            accessibilityLabel="Registered Mobile Number"
-                            style={styles.input}
-                          />
-                        </View>
-
-                        <TouchableOpacity
-                          onPress={handleRequestResetSubmit}
-                          disabled={resetLoading}
-                          accessibilityRole="button"
-                          style={[
-                            styles.primaryButton,
-                            resetLoading && styles.buttonDisabled,
-                          ]}
-                        >
-                          {resetLoading ? (
-                            <ActivityIndicator color={colors.WHITE} />
-                          ) : (
-                            <Text style={styles.primaryButtonText}>
-                              {t('auth.forgot.requestResetButton')}
-                            </Text>
-                          )}
-                        </TouchableOpacity>
-
-                        {resetStep === 'unsupported' && (
-                          <TouchableOpacity
-                            onPress={() => {
-                              setRegisterTab('invite');
-                              switchMode('register');
-                            }}
-                            style={[styles.secondaryOutlineBtn, styles.mt10]}
-                          >
-                            <Text style={styles.secondaryOutlineText}>
-                              {t('auth.register.inviteTab')}
-                            </Text>
-                          </TouchableOpacity>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <View style={styles.fieldGroup}>
-                          <Text style={styles.fieldLabel}>
-                            {t('auth.forgot.tokenLabel')}
-                          </Text>
-                          <TextInput
-                            value={resetOtp}
-                            onChangeText={setResetOtp}
-                            placeholder={t('auth.forgot.tokenPlaceholder')}
-                            placeholderTextColor="#64748B"
-                            accessibilityLabel="Reset Code"
-                            style={styles.input}
-                          />
-                        </View>
-
-                        <PasswordField
-                          label={t('auth.forgot.newPasswordLabel')}
-                          value={resetNewPassword}
-                          onChangeText={setResetNewPassword}
-                          placeholder={t('auth.forgot.newPasswordPlaceholder')}
-                          visible={showResetPassword}
-                          onToggleVisible={() => setShowResetPassword((v) => !v)}
-                          textContentType="newPassword"
-                        />
-
-                        <TouchableOpacity
-                          onPress={handleConfirmResetSubmit}
-                          disabled={resetLoading}
-                          accessibilityRole="button"
-                          style={[
-                            styles.primaryButton,
-                            resetLoading && styles.buttonDisabled,
-                          ]}
-                        >
-                          {resetLoading ? (
-                            <ActivityIndicator color={colors.WHITE} />
-                          ) : (
-                            <Text style={styles.primaryButtonText}>
-                              {t('auth.forgot.confirmResetButton')}
-                            </Text>
-                          )}
-                        </TouchableOpacity>
-                      </>
-                    )}
-
+                    <Text style={styles.formTitle}>{t('auth.forgot.recoveryTitle')}</Text>
+                    <Text style={styles.formSubtitle}>{t('auth.forgot.recoveryNote')}</Text>
                     <TouchableOpacity
-                      onPress={() => switchMode('login')}
+                      onPress={() => {
+                        setRegisterTab('invite');
+                        switchMode('register');
+                      }}
                       accessibilityRole="button"
-                      style={styles.bottomSwitchRow}
+                      style={styles.primaryButton}
                     >
-                      <Text style={styles.bottomBoldLink}>
-                        {t('auth.forgot.backToLogin')}
-                      </Text>
+                      <Text style={styles.primaryButtonText}>{t('auth.register.inviteTab')}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => switchMode('login')}
+                      accessibilityRole="button" style={styles.bottomSwitchRow}>
+                      <Text style={styles.bottomBoldLink}>{t('auth.forgot.backToLogin')}</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -1595,11 +1379,11 @@ const styles = StyleSheet.create({
   },
   formContainer: {
     paddingHorizontal: 16,
-    marginTop: -16,
+    marginTop: 12,
   },
   formContainerCompact: {
     paddingHorizontal: 10,
-    marginTop: -12,
+    marginTop: 10,
   },
   formContainerTablet: {
     marginTop: 0,
@@ -1610,15 +1394,15 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.WHITE,
-    borderRadius: 22,
-    padding: 20,
+    borderRadius: 16,
+    padding: 16,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     shadowColor: '#071A32',
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+    shadowOpacity: 0.04,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
   cardCompact: {
     padding: 14,
@@ -1638,7 +1422,7 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   fieldGroup: {
-    marginBottom: 14,
+    marginBottom: 12,
   },
   fieldLabel: {
     color: colors.PRIMARY_NAVY,
@@ -1712,48 +1496,21 @@ const styles = StyleSheet.create({
   nameCol: {
     flex: 1,
   },
-  connectivityWarnBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 14,
+  connectionRow: {
+    alignItems: 'flex-end', marginBottom: 8, gap: 2,
   },
-  connectivityWarnCopy: {
-    flex: 1,
+  connectionText: {
+    alignSelf: 'stretch', color: '#92400E', backgroundColor: '#FFFBEB',
+    borderRadius: 8, padding: 9, fontSize: 12, lineHeight: 17,
   },
-  connectivityWarnTitle: {
-    color: colors.PRIMARY_NAVY,
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'uppercase',
+  connectionOk: {
+    color: '#166534', backgroundColor: '#F0FDF4',
   },
-  connectivityWarnText: {
-    color: '#334155',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 2,
-    lineHeight: 16,
+  connectionAction: {
+    minHeight: 44, justifyContent: 'center', paddingHorizontal: 6,
   },
-  retryPillBtn: {
-    minWidth: 64,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: colors.PRIMARY_NAVY,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  retryPillText: {
-    color: colors.WHITE,
-    fontSize: 12,
-    fontWeight: '800',
+  connectionActionText: {
+    color: colors.SECONDARY_BLUE, fontSize: 12, fontWeight: '700',
   },
   passwordInputRow: {
     flexDirection: 'row',
@@ -1879,7 +1636,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     minHeight: 44,
-    marginTop: 14,
+    marginTop: 8,
   },
   bottomMutedText: {
     color: '#475569',
