@@ -70,6 +70,7 @@ export default function EmployeesPage() {
   });
   const rows = staffTable.rows;
   const setError = staffTable.setError;
+  const reloadStaff = staffTable.reload;
   const error = staffTable.error;
   const [attendanceRows, setAttendanceRows] = useState<AttendanceEntry[]>([]);
   const [leaveRows, setLeaveRows] = useState<LeaveEntry[]>([]);
@@ -107,8 +108,8 @@ export default function EmployeesPage() {
   const canWrite = hasPermission('employees.write');
 
   const loadData = useCallback(async () => {
-    staffTable.reload();
     if (loading || !user || !canReadEmployees) return;
+    reloadStaff();
     try {
       const [permRes, attRes, leaveRes] = await Promise.all([
         apiFetch<unknown>('/permissions'),
@@ -121,7 +122,7 @@ export default function EmployeesPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load employees');
     }
-  }, [canReadEmployees, loading, setError, staffTable, user]);
+  }, [canReadEmployees, loading, reloadStaff, setError, user]);
 
   useEffect(() => {
     if (!attUserId && rows[0]) {
