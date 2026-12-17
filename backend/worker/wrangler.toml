@@ -60,7 +60,7 @@ MONGODB_DB_NAME = "lcw_staging"
 CORS_ORIGINS = "https://staging.lcw-website.pages.dev,https://staging.lcw-crm.pages.dev,http://localhost:3001,http://localhost:3000"
 WEBSITE_URL = "https://staging.lcw-website.pages.dev"
 CRM_URL = "https://staging.lcw-crm.pages.dev"
-STORAGE_DRIVER = "r2"
+STORAGE_DRIVER = "supabase"
 JWT_ACCESS_EXPIRES_IN = "15m"
 JWT_REFRESH_EXPIRES_IN = "30d"
 
