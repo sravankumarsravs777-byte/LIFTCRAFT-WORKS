@@ -133,10 +133,15 @@ jobs:
           java-version: '17'
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:shared
-      - name: Set up Android SDK command-line tools
-        uses: android-actions/setup-android@v3
-      - name: Install pinned Android SDK packages
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+      - name: Install pinned Android SDK packages using runner SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDK_MANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
       - name: Generate temporary staging-only debug signing key
         working-directory: apps/technician-android/android
         run: |
