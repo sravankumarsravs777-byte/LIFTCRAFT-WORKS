@@ -95,7 +95,7 @@ export function ElevatorsScreen({ navigation }: { navigation: any }) {
           notes: `Elevator Asset ${row.asset_code} (${row.asset_type}, ${row.capacity_or_rating}, ${row.floors_or_channels}): ${row.notes || 'Recorded'}`,
         },
       });
-      await syncEngine.syncNow().catch(() => {});
+      await syncEngine.syncNow({ pull: false }).catch(() => {});
     }
 
     setAssetCode('');

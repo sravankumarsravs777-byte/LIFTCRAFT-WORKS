@@ -74,7 +74,7 @@ export function SiteReportScreen({
       await offlineDb.updateJobStatusLocally(jobId, JobStatus.COMPLETED);
     }
 
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false }).catch(() => {});
     setSaving(false);
     navigation.goBack();
   }

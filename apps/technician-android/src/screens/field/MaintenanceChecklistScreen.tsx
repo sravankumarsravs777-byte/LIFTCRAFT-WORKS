@@ -82,7 +82,7 @@ export function MaintenanceChecklistScreen({
         })),
       },
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false }).catch(() => {});
     setSaving(false);
     navigation.goBack();
   }

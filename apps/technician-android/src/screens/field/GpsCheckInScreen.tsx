@@ -36,7 +36,7 @@ export function GpsCheckInScreen({
           accuracyMeters: fix.accuracyMeters,
         },
       });
-      await syncEngine.syncNow().catch(() => {});
+      await syncEngine.syncNow({ pull: false }).catch(() => {});
       setStatusMsg(
         t('field.gps.checkInRecorded', {
           lat: fix.latitude.toFixed(5),
@@ -59,7 +59,7 @@ export function GpsCheckInScreen({
       entityType: 'GPS_FAILURE',
       payload: { jobId, failureReason },
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false }).catch(() => {});
     setBusy(false);
     navigation.goBack();
   }

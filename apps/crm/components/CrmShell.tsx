@@ -142,21 +142,33 @@ export function CrmShell({
     }
   }, [loading, user, router]);
 
-  useEffect(() => {
-    if (loading || !user) return;
-    apiFetch<{ unreadCount: number }>('/notifications?limit=1')
-      .then((res) => setUnreadCount(res.unreadCount || 0))
-      .catch(() => {});
+  const [refreshingIndicators, setRefreshingIndicators] = useState(false);
+  const [indicatorError, setIndicatorError] = useState(false);
 
-    if (hasPermission('dashboard.read') && pathname !== '/') {
-      apiFetch<{ newEnquiries?: number; assignedJobs?: number }>('/dashboard/summary')
-        .then((res) => {
-          setNewLeadsCount(res.newEnquiries || 0);
-          setOpenJobsCount(res.assignedJobs || 0);
-        })
-        .catch(() => {});
+  async function refreshIndicators() {
+    if (loading || !user || refreshingIndicators) return;
+    setRefreshingIndicators(true);
+    setIndicatorError(false);
+    try {
+      const requests: Promise<void>[] = [
+        apiFetch<{ unreadCount: number }>('/notifications?limit=1')
+          .then((res) => setUnreadCount(res.unreadCount || 0)),
+      ];
+      if (hasPermission('dashboard.read')) {
+        requests.push(
+          apiFetch<{ newEnquiries?: number; assignedJobs?: number }>('/dashboard/summary')
+            .then((res) => {
+              setNewLeadsCount(res.newEnquiries || 0);
+              setOpenJobsCount(res.assignedJobs || 0);
+            }),
+        );
+      }
+      const results = await Promise.allSettled(requests);
+      setIndicatorError(results.some((result) => result.status === 'rejected'));
+    } finally {
+      setRefreshingIndicators(false);
     }
-  }, [loading, user, pathname, hasPermission]);
+  }
 
   const visibleGroups = useMemo(() => {
     return SIDEBAR_GROUPS.map((group) => ({
@@ -367,6 +379,9 @@ export function CrmShell({
           onOpenMobileMenu={() => setSidebarOpen(true)}
           onToggleCollapse={toggleCollapsed}
           sidebarCollapsed={collapsed}
+          onRefreshIndicators={refreshIndicators}
+          refreshingIndicators={refreshingIndicators}
+          indicatorError={indicatorError}
         />
 
         <main className="relative flex-1 overflow-x-hidden p-4 pb-24 sm:p-6 md:pb-6">

@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import React from 'react';
-import { BlogViewBeacon } from '../../../components/BlogViewBeacon';
 import { Breadcrumbs } from '../../../components/Breadcrumbs';
 import { resolveWebsiteApiOrigin } from '../../../lib/api-base';
 import { getBlogCategoryByEnum } from '../../../lib/blog-categories';
@@ -167,7 +166,6 @@ export default async function BlogDetailPage({
 
   return (
     <main className="bg-lcw-bg text-lcw-navy">
-      <BlogViewBeacon slug={post.slug} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(articleSchema) }}

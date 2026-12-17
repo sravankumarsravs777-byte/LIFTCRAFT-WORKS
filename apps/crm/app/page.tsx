@@ -185,6 +185,7 @@ export default function CrmDashboardPage() {
   const [isOnline, setIsOnline] = useState(true);
   const [showOverviewKpis, setShowOverviewKpis] = useState(true);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -331,6 +332,7 @@ export default function CrmDashboardPage() {
     canTechnicians,
     canVerifyTech,
     canProjects,
+    refreshVersion,
   ]);
 
   const latestMonthInvoiced = useMemo(() => {
@@ -858,7 +860,7 @@ export default function CrmDashboardPage() {
               />
               <span>
                 {isOnline && !error
-                  ? 'Online Mode • Real-time API Connected'
+                  ? 'Online Mode • Manual refresh'
                   : 'Connection Warning • Check Network or API'}
               </span>
               {lastSyncedAt && (
@@ -867,6 +869,14 @@ export default function CrmDashboardPage() {
                 </span>
               )}
             </div>
+            <button
+              type="button"
+              disabled={loadingData}
+              onClick={() => setRefreshVersion((value) => value + 1)}
+              className="rounded-lg border border-current bg-white px-3 py-1 text-xs font-semibold disabled:opacity-50"
+            >
+              {loadingData ? 'Refreshing…' : 'Refresh dashboard'}
+            </button>
             <span
               className={`rounded-lg border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
                 isOnline && !error

@@ -108,7 +108,7 @@ export function CctvSecurityScreen({ navigation }: { navigation: any }) {
           notes: `Security Asset ${row.asset_code} (${row.asset_type}, ${row.floors_or_channels}): ${row.notes || 'Commissioned'}`,
         },
       });
-      await syncEngine.syncNow().catch(() => {});
+      await syncEngine.syncNow({ pull: false }).catch(() => {});
     }
 
     setAssetCode('');

@@ -134,19 +134,43 @@ export interface PublicSeoSetting {
   updatedAt?: string;
 }
 
-async function fetchPublicCms<T>(path: string, fallback: T): Promise<T> {
+// Reuse successful public CMS responses during client-side navigation.
+// A manual page reload resets this in-memory cache. Failures are never cached.
+const publicCmsCache = new Map<string, unknown>();
+const publicCmsInFlight = new Map<string, Promise<unknown>>();
+
+async function requestPublicCms(path: string): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
-    const res = await fetch(`${API_BASE}${path}`, {
+    const response = await fetch(`${API_BASE}${path}`, {
       ...(typeof window !== 'undefined' ? { cache: 'no-store' as RequestCache } : {}),
       signal: controller.signal,
     });
+    if (!response.ok) throw new Error('Public CMS request failed');
+    const json = await response.json();
+    if (!json?.success || json.data === undefined) throw new Error('Invalid CMS response');
+    return json.data;
+  } finally {
     clearTimeout(timer);
-    if (!res.ok) return fallback;
-    const json = await res.json();
-    if (!json?.success || json.data === undefined) return fallback;
-    return json.data as T;
+  }
+}
+
+async function fetchPublicCms<T>(path: string, fallback: T): Promise<T> {
+  try {
+    if (typeof window === 'undefined') return (await requestPublicCms(path)) as T;
+    if (publicCmsCache.has(path)) return publicCmsCache.get(path) as T;
+    let pending = publicCmsInFlight.get(path);
+    if (!pending) {
+      pending = requestPublicCms(path)
+        .then((data) => {
+          publicCmsCache.set(path, data);
+          return data;
+        })
+        .finally(() => publicCmsInFlight.delete(path));
+      publicCmsInFlight.set(path, pending);
+    }
+    return (await pending) as T;
   } catch {
     return fallback;
   }

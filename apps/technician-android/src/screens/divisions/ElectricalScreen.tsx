@@ -101,7 +101,7 @@ export function ElectricalScreen({ navigation }: { navigation: any }) {
           notes: `Electrical ${row.asset_code} (${row.asset_type}, ${row.capacity_or_rating}): LOTO & PPE confirmed. ${row.notes}`,
         },
       });
-      await syncEngine.syncNow().catch(() => {});
+      await syncEngine.syncNow({ pull: false }).catch(() => {});
     }
 
     setAssetCode('');

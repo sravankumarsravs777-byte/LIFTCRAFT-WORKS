@@ -36,6 +36,9 @@ interface TopNavHeaderProps {
   onOpenMobileMenu?: () => void;
   onToggleCollapse?: () => void;
   sidebarCollapsed?: boolean;
+  onRefreshIndicators?: () => void;
+  refreshingIndicators?: boolean;
+  indicatorError?: boolean;
 }
 
 function getInitials(fullName: string): string {
@@ -56,6 +59,9 @@ export function TopNavHeader({
   onOpenMobileMenu,
   onToggleCollapse,
   sidebarCollapsed = false,
+  onRefreshIndicators,
+  refreshingIndicators = false,
+  indicatorError = false,
 }: TopNavHeaderProps) {
   const router = useRouter();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -187,6 +193,19 @@ export function TopNavHeader({
                 </div>
               )}
             </div>
+          )}
+
+          {onRefreshIndicators && (
+            <button
+              type="button"
+              onClick={onRefreshIndicators}
+              disabled={refreshingIndicators}
+              aria-label="Refresh notification and sidebar counts"
+              title={indicatorError ? 'Refresh failed; try again' : 'Refresh notification and sidebar counts'}
+              className="inline-flex h-9 shrink-0 items-center rounded-xl border border-slate-200 bg-white px-2 text-xs font-semibold text-lcw-navy disabled:opacity-50"
+            >
+              {refreshingIndicators ? 'Refreshing…' : indicatorError ? 'Retry counts' : 'Refresh counts'}
+            </button>
           )}
 
           <NotificationPanel

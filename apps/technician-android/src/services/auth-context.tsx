@@ -23,6 +23,16 @@ interface LoginOptions {
   rememberMe?: boolean;
 }
 
+interface TechnicianVerificationDetails {
+  technicianCode: string;
+  verificationStatus: string;
+  isActive: boolean;
+  verificationRemarks?: string;
+  hasProfilePhoto: boolean;
+  hasIdentityProof: boolean;
+  hasAddressProof: boolean;
+}
+
 interface AuthContextValue {
   session: CachedSessionRecord | null;
   initializing: boolean;
@@ -42,7 +52,7 @@ interface AuthContextValue {
     specializations: BusinessDivision[];
     consentAccepted: boolean;
   }) => Promise<void>;
-  refreshSessionFromServer: () => Promise<void>;
+  refreshSessionFromServer: () => Promise<TechnicianVerificationDetails | null>;
   logout: () => Promise<void>;
 }
 
@@ -180,7 +190,6 @@ export function TechnicianAuthProvider({
       setSessionNotice(null);
       setSession(nextSession);
       await syncEngine.init();
-      await syncEngine.syncNow().catch(() => {});
     },
     [],
   );
@@ -234,11 +243,8 @@ export function TechnicianAuthProvider({
 
   const refreshSessionFromServer = useCallback(async () => {
     const current = await offlineDb.getSession();
-    if (!current) return;
-    const status = await mobileApiFetch<{
-      verificationStatus: string;
-      isActive: boolean;
-    }>('/verification/my-status');
+    if (!current) return null;
+    const status = await mobileApiFetch<TechnicianVerificationDetails>('/verification/my-status');
     const updated: CachedSessionRecord = {
       ...current,
       verificationStatus: status.verificationStatus,
@@ -246,9 +252,7 @@ export function TechnicianAuthProvider({
     };
     await offlineDb.saveSession(updated);
     setSession(updated);
-    if (updated.verificationStatus === 'VERIFIED' && updated.isActive) {
-      await syncEngine.syncNow().catch(() => {});
-    }
+    return status;
   }, []);
 
   const logout = useCallback(async () => {

@@ -77,7 +77,7 @@ export function JobDetailsScreen({
       payload: { jobId: job.id, decision: 'ACCEPT' },
     });
     await offlineDb.updateJobStatusLocally(job.id, JobStatus.IN_PROGRESS);
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false }).catch(() => {});
     setJob({ ...job, status: JobStatus.IN_PROGRESS });
   }
 
@@ -101,7 +101,7 @@ export function JobDetailsScreen({
                 reason: 'Declined from technician mobile app',
               },
             });
-            await syncEngine.syncNow().catch(() => {});
+            await syncEngine.syncNow({ pull: false }).catch(() => {});
             navigation.goBack();
           },
         },

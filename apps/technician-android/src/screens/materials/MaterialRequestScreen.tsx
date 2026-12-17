@@ -84,7 +84,7 @@ export function MaterialRequestScreen({
           ]
         : [],
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false }).catch(() => {});
     setMaterialName('');
     setQuantity('1');
     setDescription('');
@@ -102,7 +102,7 @@ export function MaterialRequestScreen({
         receivedQty: req.dispatched_qty,
       },
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false }).catch(() => {});
     await loadRequests();
   }
 
@@ -116,7 +116,7 @@ export function MaterialRequestScreen({
         usedQty: 1,
       },
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false }).catch(() => {});
     await loadRequests();
   }
 
