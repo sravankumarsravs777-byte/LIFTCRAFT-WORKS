@@ -10,11 +10,10 @@ export const PRODUCTION_API_URL = 'https://api.liftcraftworks.in/api/v1';
 export const STAGING_API_URL =
   'https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1';
 
-// Debug builds target the Android emulator host loopback; release builds default
-// to the HTTPS production API and can still be overridden in settings.
-const DEFAULT_API_BASE = __DEV__
-  ? 'http://10.0.2.2:4000/api/v1'
-  : PRODUCTION_API_URL;
+// Debug APKs must use the shared staging backend by default.
+// Production release builds use the production API; the endpoint can be
+// explicitly overridden in app settings for controlled testing.
+const DEFAULT_API_BASE = __DEV__ ? STAGING_API_URL : PRODUCTION_API_URL;
 
 let volatileTokens: { accessToken: string; refreshToken: string } | null = null;
 let shouldPersistTokens = true;
