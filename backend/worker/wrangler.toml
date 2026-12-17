@@ -18,7 +18,7 @@ MONGODB_DB_NAME = "lcw_production"
 CORS_ORIGINS = "https://liftcraftworks.in,https://crm.liftcraftworks.in"
 WEBSITE_URL = "https://liftcraftworks.in"
 CRM_URL = "https://crm.liftcraftworks.in"
-STORAGE_DRIVER = "r2"
+STORAGE_DRIVER = "supabase"
 JWT_ACCESS_EXPIRES_IN = "15m"
 JWT_REFRESH_EXPIRES_IN = "30d"
 
