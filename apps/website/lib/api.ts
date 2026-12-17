@@ -1,7 +1,7 @@
 import { ServiceCategory } from '@lcw/shared';
 
 const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+  process.env.NEXT_PUBLIC_API_BASE_URL || '';
 
 export interface UploadedImageRef {
   storageKey: string;
@@ -57,6 +57,7 @@ export async function uploadEnquiryImage(file: File): Promise<UploadedImageRef> 
   const formData = new FormData();
   formData.append('file', file);
 
+  if (!API_BASE) throw new Error('Website API is not configured. Please contact LCW support.');
   const res = await fetch(`${API_BASE}/public/uploads/enquiry-image`, {
     method: 'POST',
     body: formData,
@@ -74,6 +75,7 @@ export async function uploadEnquiryImage(file: File): Promise<UploadedImageRef> 
 export async function submitPublicEnquiry(
   payload: SubmitEnquiryPayload,
 ): Promise<SubmitEnquiryResponse> {
+  if (!API_BASE) throw new Error('Website API is not configured. Please contact LCW support.');
   const res = await fetch(`${API_BASE}/public/enquiries`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
