@@ -2,9 +2,14 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - deploy/crm-cloudflare-only
+      - 'fix/**'
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - deploy/crm-cloudflare-only
 
 jobs:
   verify:
