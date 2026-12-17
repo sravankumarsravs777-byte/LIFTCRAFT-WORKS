@@ -19,6 +19,8 @@ CORS_ORIGINS = "https://liftcraftworks.in,https://crm.liftcraftworks.in"
 WEBSITE_URL = "https://liftcraftworks.in"
 CRM_URL = "https://crm.liftcraftworks.in"
 STORAGE_DRIVER = "supabase"
+SUPABASE_PUBLIC_BUCKET = "lcw-public-media"
+SUPABASE_PRIVATE_BUCKET = "lcw-private-documents"
 JWT_ACCESS_EXPIRES_IN = "15m"
 JWT_REFRESH_EXPIRES_IN = "30d"
 
@@ -31,20 +33,8 @@ bindings = [
 tag = "v1"
 new_sqlite_classes = ["MongoPoolDO"]
 
-# Cloudflare R2 bucket bindings (₹0/month within Free Tier: 10 GB, 1M Class A, 10M Class B).
-# Note: Cloudflare requires a payment method on file before creating/attaching R2 buckets.
-# Uncomment these bindings once buckets exist in your Cloudflare dashboard:
-# [[r2_buckets]]
-# binding = "R2_PUBLIC"
-# bucket_name = "lcw-public-website"
 #
-# [[r2_buckets]]
-# binding = "R2_MEDIA"
-# bucket_name = "lcw-operations-media"
 #
-# [[r2_buckets]]
-# binding = "R2_KYC"
-# bucket_name = "lcw-private-kyc"
 
 # Custom domain route (uncomment when attaching api.liftcraftworks.in via Wrangler or Cloudflare Dashboard):
 # routes = [
