@@ -13,7 +13,7 @@ import {
   verifyJwtHs256,
   verifyShortLivedToken,
 } from '../src/lib/crypto';
-import { detectMimeFromMagicBytes, resolveR2Bucket } from '../src/lib/r2-storage';
+import { detectMimeFromMagicBytes } from '../src/lib/supabase-storage';
 import type { WorkerEnv } from '../src/types';
 
 function makeMockEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
@@ -111,14 +111,7 @@ describe('@lcw/worker core compatibility & security', () => {
     expect(digest).toHaveLength(64);
   });
 
-  it('does not resolve unknown R2 bucket names to the private KYC bucket', () => {
-    expect(() => resolveR2Bucket(makeMockEnv(), 'unexpected-bucket')).toThrow(
-      'Unsupported R2 bucket',
-    );
-  });
-
   it('never serves a private KYC object through the public media endpoint', async () => {
-    const privateBucket = { get: vi.fn() } as unknown as R2Bucket;
     const pool = {
       findOne: vi.fn().mockResolvedValue(
         JSON.stringify({
@@ -133,7 +126,6 @@ describe('@lcw/worker core compatibility & security', () => {
         idFromName: vi.fn(() => 'pool'),
         get: vi.fn(() => pool),
       } as unknown as WorkerEnv['MONGO_POOL'],
-      R2_KYC: privateBucket,
     });
 
     const response = await createApp().fetch(
@@ -142,7 +134,6 @@ describe('@lcw/worker core compatibility & security', () => {
     );
 
     expect(response.status).toBe(404);
-    expect(privateBucket.get).not.toHaveBeenCalled();
   });
 
   it('detects MIME types from magic bytes and rejects forged binary payloads', () => {
