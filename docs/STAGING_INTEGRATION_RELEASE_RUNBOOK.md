@@ -32,6 +32,8 @@ Read-only Cloudflare inspection found the staging Worker exists and is deployed,
 
 The live Worker settings also previously included localhost origins in staging CORS. The repository staging config has now been tightened to the two staging Pages origins only; this change takes effect only after the next successful Worker deployment.
 
+Cloudflare Pages inspection confirms both projects have production branch `main` and the custom production domains are attached. Recent automatic deployments from `fix/worker-deploy-pipeline` are preview deployments with unique hash URLs, not the stable `staging.lcw-website.pages.dev` / `staging.lcw-crm.pages.dev` aliases. Use the repository's manual staging deployment workflows to publish the tested build to branch `staging`; do not treat arbitrary PR preview URLs as the canonical staging environment because their origins are not in the staging Worker CORS allowlist.
+
 ## Environment isolation rules
 
 1. Website and CRM static builds must receive `NEXT_PUBLIC_API_BASE_URL` for the selected environment at build time. Staging builds use the staging Worker URL; production builds use `https://api.liftcraftworks.in/api/v1`.
