@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { CMS_TEMPLATES, CmsSection as WebsiteSection, makeCustomSection } from './content-templates';
-import { MediaFolder, WebsiteContentStatus } from '@lcw/shared';
+import { MediaFolder, WebsiteContentStatus, safeCmsUrl, youtubeVideoId } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
@@ -15,7 +15,15 @@ import { TableSearch } from '../../components/ui/TableSearch';
 import { useToast } from '../../components/ui/ToastProvider';
 import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
-import { apiFetch } from '../../modules/api-client';
+import { apiFetch, getApiBaseUrl } from '../../modules/api-client';
+
+function previewMedia(value?: string) {
+  const url = safeCmsUrl(value);
+  if (!url) return undefined;
+  if (url.startsWith('/api/')) return getApiBaseUrl().replace(/\/api\/v1\/?$/, '') + url;
+  if (url.startsWith('/')) return (typeof window !== 'undefined' && window.location.hostname.startsWith('staging.') ? 'https://staging.lcw-website.pages.dev' : 'https://liftcraftworks.in') + url;
+  return url;
+}
 
 
 interface WebsitePageRow {
@@ -72,6 +80,7 @@ export default function WebsiteCmsPage() {
   const [previewPage, setPreviewPage] = useState<WebsitePageRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WebsitePageRow | null>(null);
   const [sectionMediaIndex, setSectionMediaIndex] = useState<number | null>(null);
+  const [sectionMediaItemIndex, setSectionMediaItemIndex] = useState<number | null>(null);
 
   const [newSlug, setNewSlug] = useState('home');
   const [newTitle, setNewTitle] = useState('Home page');
@@ -422,14 +431,12 @@ export default function WebsiteCmsPage() {
               {['about','services','amc-services','products','contact'].includes(editing.slug) && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={editing.sections.some(s => s.key === 'layout' && s.body === 'replace')} onChange={e => setEditing({...editing, sections: [...editing.sections.filter(s => s.key !== 'layout'), ...(e.target.checked ? [{key:'layout',type:'CONTENT',body:'replace'}] : [])]})} /> Replace existing page layout (optional)</label>}
             </div>
             {editing.sections.map((sec, idx) => sec.key === 'layout' ? null : (
-              <div key={sec.key || idx} className="space-y-2 rounded-xl border border-slate-200 bg-lcw-bg p-3">
-                <p className="text-[11px] font-bold uppercase text-lcw-blue">
-                  {sec.heading || sec.key}
-                </p>
+              <details key={sec.key || idx} className="space-y-2 rounded-xl border border-slate-200 bg-lcw-bg p-3">
+                <summary className="cursor-pointer py-1 text-sm font-bold text-lcw-navy">{sec.heading || sec.key}</summary>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={idx === 0} onClick={() => {const next = [...editing.sections]; [next[idx-1],next[idx]] = [next[idx],next[idx-1]]; setEditing({...editing,sections:next});}} className="rounded border px-2 py-1 text-xs">↑ Move up</button>
                   <button type="button" disabled={idx === editing.sections.length-1} onClick={() => {const next = [...editing.sections]; [next[idx+1],next[idx]] = [next[idx],next[idx+1]]; setEditing({...editing,sections:next});}} className="rounded border px-2 py-1 text-xs">↓ Move down</button>
-                  <button type="button" onClick={() => setEditing({...editing,sections:editing.sections.filter((_,i)=>i!==idx)})} className="rounded border border-rose-200 px-2 py-1 text-xs text-rose-700">Remove section</button>
+                  <button type="button" onClick={() => setEditing({...editing,sections:editing.sections.filter((_,i)=>i!==idx)})} className="rounded border border-rose-200 px-2 py-1 text-xs text-rose-700">{sec.key.startsWith('custom-') ? 'Remove section' : 'Reset to default'}</button>
                 </div>
                 <input
                   value={sec.subheading || ''}
@@ -478,7 +485,7 @@ export default function WebsiteCmsPage() {
                   />
                   <button
                     type="button"
-                    onClick={() => setSectionMediaIndex(idx)}
+                    onClick={() => { setSectionMediaItemIndex(null); setSectionMediaIndex(idx); }}
                     className="shrink-0 rounded-lg bg-lcw-blue px-3 py-1.5 text-[11px] font-bold text-white"
                   >
                     Upload / Pick Media
@@ -486,12 +493,13 @@ export default function WebsiteCmsPage() {
                 </div>
                 {sec.items?.map((item, itemIndex) => (
                   <div key={itemIndex} className="space-y-1 rounded border bg-white p-2">
-                    {(['label','value','description','href'] as const).map(field => <input key={field} value={item[field] || ''} onChange={e => {const items = [...(sec.items || [])]; items[itemIndex] = {...item,[field]:e.target.value}; const next = [...editing.sections]; next[idx] = {...sec,items};setEditing({...editing,sections:next});}} placeholder={field === 'label' ? 'Item / question' : field === 'description' ? 'Description / answer' : field === 'href' ? 'Link' : 'Value'} className="w-full rounded border px-2 py-1 text-xs"/>)}
+                    {(['label','value','description','href'] as const).map(field => <input key={field} value={item[field] || ''} onChange={e => {const items = [...(sec.items || [])]; items[itemIndex] = {...item,[field]:e.target.value}; const next = [...editing.sections]; next[idx] = {...sec,items};setEditing({...editing,sections:next});}} placeholder={field === 'label' ? 'Item / question' : field === 'description' ? 'Description / answer' : field === 'href' ? sec.key === 'gallery' ? 'Image URL' : 'Link' : sec.key === 'gallery' ? 'Division (lifts/cctv/electrical)' : 'Value'} className="w-full rounded border px-2 py-1 text-xs"/>)}
+                    {sec.key === 'gallery' && <button type="button" className="mr-3 text-xs font-bold text-lcw-blue" onClick={() => {setSectionMediaItemIndex(itemIndex);setSectionMediaIndex(idx);}}>Upload / pick image</button>}
                     <button type="button" className="text-xs text-rose-700" onClick={() => {const next = [...editing.sections]; next[idx] = {...sec,items:sec.items?.filter((_,i)=>i!==itemIndex)};setEditing({...editing,sections:next});}}>Remove item</button>
                   </div>
                 ))}
                 <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => {const next=[...editing.sections];next[idx]={...sec,items:[...(sec.items || []),{label:''}]};setEditing({...editing,sections:next});}}>+ Add item</button>
-              </div>
+              </details>
             ))}
 
             {canPublish && (
@@ -519,7 +527,8 @@ export default function WebsiteCmsPage() {
               </div>
             )}
 
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setPreviewPage(editing)} className="rounded-xl border px-4 py-2 text-xs font-bold text-lcw-navy">Preview draft</button>
               {canPublish && (
                 <button
                   type="button"
@@ -554,18 +563,24 @@ export default function WebsiteCmsPage() {
 
       <MediaPickerModal
         open={sectionMediaIndex !== null}
-        onClose={() => setSectionMediaIndex(null)}
+        onClose={() => {setSectionMediaItemIndex(null); setSectionMediaIndex(null);}}
         defaultFolder={MediaFolder.GENERAL}
+        defaultMimeGroup={sectionMediaItemIndex !== null ? 'image' : undefined}
         title="Upload or Pick Section Photo / Video"
         onSelect={(asset) => {
           if (editing && sectionMediaIndex !== null) {
             const next = [...editing.sections];
-            next[sectionMediaIndex] = {
-              ...next[sectionMediaIndex],
-              mediaUrl: asset.publicUrl,
-            };
+            const sec = next[sectionMediaIndex];
+            if (sectionMediaItemIndex !== null && sec.items?.[sectionMediaItemIndex]) {
+              const items = [...sec.items];
+              items[sectionMediaItemIndex] = {...items[sectionMediaItemIndex],href:asset.publicUrl};
+              next[sectionMediaIndex] = {...sec,items};
+            } else {
+              next[sectionMediaIndex] = {...sec,mediaUrl:asset.publicUrl};
+            }
             setEditing({ ...editing, sections: next });
           }
+          setSectionMediaItemIndex(null);
           setSectionMediaIndex(null);
         }}
       />
@@ -583,7 +598,10 @@ export default function WebsiteCmsPage() {
               <div key={idx} className="rounded-xl border border-slate-200 p-4">
                 <p className="text-[10px] font-bold uppercase text-lcw-blue">{sec.type}</p>
                 <h4 className="mt-1 text-base font-bold text-lcw-navy">{sec.heading}</h4>
-                <p className="mt-1.5 text-xs text-slate-600">{sec.body}</p>
+                <p className="mt-1.5 text-xs text-slate-600 whitespace-pre-line">{sec.body}</p>
+                {previewMedia(sec.mediaUrl) && !youtubeVideoId(sec.mediaUrl) && !/\.(mp4|webm|mov)(?:[?#]|$)/i.test(sec.mediaUrl || '') && <img src={previewMedia(sec.mediaUrl)} alt={sec.mediaAlt || sec.heading || ''} className="mt-3 max-h-48 rounded-lg object-contain" loading="lazy" />}
+                {previewMedia(sec.videoUrl) && <a href={previewMedia(sec.videoUrl)} target="_blank" rel="noopener noreferrer" className="mt-3 block text-xs font-bold text-lcw-blue">Open video</a>}
+                {sec.items?.map((item,i) => <p key={i} className="mt-1 text-xs text-slate-600">{item.label}{item.description ? ': '+item.description : ''}</p>)}
                 {sec.ctaLabel && (
                   <span className="mt-2 inline-block rounded-full bg-lcw-blue px-3 py-1 text-[11px] font-bold text-white">
                     {sec.ctaLabel}

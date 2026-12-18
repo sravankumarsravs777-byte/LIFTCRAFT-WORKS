@@ -20,6 +20,7 @@ import {
   PublicTestimonial,
 } from '../lib/cms-api';
 import { LCW_CONTACT } from '../lib/contact-config';
+import type { GalleryMediaItem } from '../lib/gallery-data';
 import { SERVICE_PAGES } from '../lib/services-data';
 
 
@@ -177,6 +178,12 @@ export default function HomePage() {
   const capabilitySec = homeSections.get('capabilities');
   const workSteps = processSec?.items ? processSec.items.map((item,i) => ({step:String(i+1).padStart(2,'0'),title:item.label,description:item.description || ''})) : WORK_PROCESS_STEPS;
 
+  const referenceItems: GalleryMediaItem[] | undefined = gallerySec?.items?.flatMap((item,index) => {
+    const src = resolveCmsMediaUrl(item.href);
+    if (!src) return [];
+    const division: GalleryMediaItem['division'] = item.value === 'cctv' ? 'cctv' : item.value === 'electrical' ? 'electrical' : 'lifts';
+    return [{id:'reference-'+index,division,divisionLabel:division === 'cctv' ? 'CCTV Services' : division === 'electrical' ? 'Electrical Services' : 'Lift Services',category:'Reference visual',title:item.label,alt:item.label,caption:item.description || '',src,isActualProject:false}];
+  });
   const heroMedia = resolveCmsMediaUrl(heroSec?.mediaUrl);
   const heroBgMedia = heroMedia && !isVideoMediaUrl(heroMedia) ? heroMedia : '/images/hero-elevator.jpg';
   const heroVideo = resolveCmsMediaUrl(heroSec?.videoUrl) || (isVideoMediaUrl(heroMedia) ? heroMedia : undefined);
@@ -519,6 +526,7 @@ export default function HomePage() {
           heading={gallerySec?.heading || 'Engineering & Installation Gallery'}
           subtitle={gallerySec?.body}
           liveProjects={cmsPortfolio}
+          referenceItems={referenceItems}
         />
       </section>
 
@@ -534,7 +542,7 @@ export default function HomePage() {
         wrapSection
       />
 
-      <CmsSections sections={(homePage?.sections || []).filter(s => s.key.startsWith('custom-'))} />
+      <CmsSections sections={(homePage?.sections || []).filter(s => s.key.startsWith('custom-') || (s.key !== 'hero' && !s.key.startsWith('card-') && (s.videoUrl || (s.mediaUrl && s.key !== 'gallery')))).map(s => s.key.startsWith('custom-') ? s : {...s,body:undefined,items:undefined,ctaHref:undefined,ctaLabel:undefined})} />
       {/* Industries We Serve */}
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -676,7 +684,7 @@ export default function HomePage() {
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
             <Link
-              href="/quote"
+              href={safeCmsUrl(ctaSec?.ctaHref) || '/quote'}
               className="rounded-full bg-lcw-blue px-7 py-3.5 text-sm font-bold text-lcw-white shadow-lg transition-colors hover:bg-blue-700"
             >
               {ctaSec?.ctaLabel || 'Get a Free Quote'}

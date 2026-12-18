@@ -14,6 +14,7 @@ import {
   JsonLd,
 } from './JsonLd';
 import { QuoteEnquiryForm } from './QuoteEnquiryForm';
+import { CmsVideo } from './CmsVideo';
 import { CmsSections, usePublishedPage } from './CmsPageSections';
 import { resolveCmsMediaUrl } from '../lib/cms-api';
 import { VideoTestimonialsSection } from './VideoTestimonialsSection';
@@ -290,6 +291,7 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
           </div>
         </section>
 
+        {resolveCmsMediaUrl(hero?.videoUrl) && <CmsVideo key={hero?.videoUrl} src={resolveCmsMediaUrl(hero?.videoUrl)!} poster={service.image} title={service.title} className="mx-auto aspect-video w-full max-w-3xl rounded-xl" />}
         <CmsSections sections={(page?.sections || []).filter(s => s.key.startsWith('custom-'))} />
         {/* Verified Division Testimonials — renders only when published in CRM */}
         <VideoTestimonialsSection

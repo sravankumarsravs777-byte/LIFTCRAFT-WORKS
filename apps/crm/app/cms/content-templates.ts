@@ -1,3 +1,4 @@
+import { GALLERY_ITEMS } from '@lcw/shared/dist/content/gallery';
 import { SERVICE_PAGES } from '@lcw/shared/dist/content/services';
 
 export type CmsItem = { label: string; value?: string; href?: string; description?: string };
@@ -7,7 +8,7 @@ export const CMS_TEMPLATES: CmsTemplate[] = [
   { slug: 'home', title: 'Home page', pageType: 'HOME', sections: [
     { key: 'hero', type: 'HERO', heading: 'Moving People. Powering Buildings. Building Trust.', subheading: 'ENGINEERING • INSTALLATION • MAINTENANCE', body: 'Reliable elevator, security and electrical solutions engineered to make every building safer, smarter and more efficient.', mediaUrl: '/images/hero-elevator.jpg', ctaLabel: 'Explore Our Services', ctaHref: '#services' },
     { key: 'services', type: 'CONTENT', heading: 'Complete Building Solutions', subheading: 'Our Services', body: 'Six specialized engineering offerings across vertical mobility, intelligent surveillance, and electrical distribution — backed by turnkey installation and lifecycle AMC.' },
-    ...SERVICE_PAGES.map(s => ({key:'card-' + s.slug,type:'CONTENT',heading:s.shortTitle,body:s.summary,mediaUrl:s.image,mediaAlt:s.imageAlt})),
+    ...SERVICE_PAGES.filter(s => ['passenger-elevators','home-elevators','hospital-elevators','goods-elevators','cctv-security','electrical-services','elevator-installation','elevator-maintenance'].includes(s.slug)).map(s => ({key:'card-' + s.slug,type:'CONTENT',heading:s.shortTitle,body:s.summary,mediaUrl:s.image,mediaAlt:s.imageAlt})),
     { key: 'capabilities', type:'CONTENT', heading:'Capabilities', items:[
       {label:'Integrated Engineering',value:'3 Divisions',description:'Lifts & Elevators, CCTV & Security, and Electrical Services'},
       {label:'Turnkey Capabilities',value:'8 Solutions',description:'Passenger, Home, Hospital, Goods, Installation & AMC'},
@@ -24,7 +25,7 @@ export const CMS_TEMPLATES: CmsTemplate[] = [
     {key:'cta',type:'CONTENT',heading:'Have a Project in Mind?',subheading:'Start Your Project With LCW',body:"Let's discuss the right solution for your building.",ctaLabel:'Get a Free Quote',ctaHref:'/quote'},
     {key:'faqs',type:'CONTENT',heading:'FAQs'},
     { key: 'portfolio', type: 'CONTENT', heading: 'Engineering Projects That Matter', subheading: 'Portfolio' },
-    { key: 'gallery', type: 'CONTENT', heading: 'Engineering & Installation Gallery' },
+    { key: 'gallery', type: 'CONTENT', heading: 'Engineering & Installation Gallery', items:GALLERY_ITEMS.map(i=>({label:i.title,value:i.division,description:i.caption,href:i.src})) },
     { key: 'testimonials', type: 'CONTENT', heading: 'Customer Video Testimonials' },
     { key: 'sectors', type: 'CONTENT', heading: 'Industries We Serve Across Telangana, Andhra Pradesh & India', subheading: 'Sectors & Applications' },
     { key: 'about', type: 'CONTENT', heading: 'Engineering Reliable Building Solutions', subheading: 'About LIFTCRAFT WORKS', body: 'LIFTCRAFT WORKS (LCW) is an integrated building solutions company uniting Lifts & Elevators, CCTV & Security Systems, and Electrical Services under one disciplined field execution and operations team.' },
@@ -38,8 +39,15 @@ export const CMS_TEMPLATES: CmsTemplate[] = [
     { key: 'process', type: 'CONTENT', heading: 'Installation process', items: s.workProcess.map(i => ({label:i.title, description:i.detail})) },
     { key: 'faqs', type: 'CONTENT', heading: 'Frequently asked questions', items: s.faqs.map(i => ({label:i.question, description:i.answer})) },
   ]})),
+  {slug:'about',title:'About us',pageType:'ABOUT',sections:[
+    {key:'hero',type:'HERO',subheading:'Integrated Engineering Solutions',heading:'Integrated Engineering for Vertical Mobility, Security & Power',body:'One Team. Three Divisions. Complete Building Engineering Support. We bring elevator installation, electronic surveillance, and electrical infrastructure together under one accountable partner.',mediaUrl:'/images/hero-elevator.jpg',ctaLabel:'Explore Our Services',ctaHref:'/products'},
+    {key:'story',type:'CONTENT',heading:'Eliminating Fragmented Contracting Through One Accountable Partner',body:'LIFTCRAFT WORKS (LCW) was established with a clear objective: to simplify building engineering services through coordinated technical expertise and accountable project execution. LCW unites vertical mobility, electronic security, and electrical infrastructure under one engineering team from initial site inspection through installation, testing and ongoing AMC.',mediaUrl:'/images/svc-passenger.jpg'},
+    ...SERVICE_PAGES.filter(s=>['passenger-elevators','cctv-security','electrical-services'].includes(s.slug)).map(s=>({key:'division-'+s.slug,type:'CONTENT',heading:s.divisionLabel,body:s.summary,mediaUrl:s.image,ctaLabel:'Explore services',ctaHref:'/services/'+s.slug})),
+    {key:'why',type:'CONTENT',heading:'Why Choose LCW',items:[{label:'Integrated Engineering Expertise'},{label:'Safety-Conscious Execution'},{label:'Skilled Technical Workforce'},{label:'Transparent Project Execution'},{label:'Preventive Maintenance'},{label:'Long-Term Technical Support'}]},
+    {key:'team',type:'CONTENT',heading:'Our Technical Team',items:[{label:'Engineering & Site Planning'},{label:'Installation & Commissioning Crew'},{label:'Electrical & Security Specialists'},{label:'AMC & Field Support Force'}]},
+  ]},
   ...[
-    ['about', 'About us', 'ABOUT'], ['services', 'Services overview', 'SERVICE'],
+    ['services', 'Services overview', 'SERVICE'],
     ['amc-services', 'AMC services', 'SERVICE'], ['products', 'Products', 'LANDING'], ['contact', 'Contact us', 'CONTACT'],
   ].map(([slug, title, pageType]) => ({slug, title, pageType, sections: [
     { key: 'custom-intro', type: 'CONTENT', heading: title, body: '', ctaLabel: 'Request a Quote', ctaHref: '/quote' },

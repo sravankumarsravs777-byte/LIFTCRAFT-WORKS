@@ -11,17 +11,17 @@ import {
 } from '../lib/cms-api';
 import { LCW_CONTACT } from '../lib/contact-config';
 
-export default function BlogLiveIndex() {
+export default function BlogLiveIndex({initialCategory}: {initialCategory?: string}) {
   const [posts, setPosts] = useState<PublicBlogPost[]>([]);
   const [category, setCategory] = useState('');
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
-    const selected = new URLSearchParams(window.location.search).get('category') || '';
+    const selected = initialCategory || new URLSearchParams(window.location.search).get('category') || '';
     setCategory(selected);
     getPublishedBlogPosts(selected || undefined).then(rows => { if (active) { setPosts(rows); setLoading(false); } });
     return () => { active = false; };
-  }, []);
+  }, [initialCategory]);
   const categoryList = BLOG_CATEGORIES.map(c => ({ slug: c.slug, label: c.label, description: c.description }));
   for (const post of posts) if (post.categorySlug && !categoryList.some(c => c.slug === post.categorySlug)) categoryList.push({slug:post.categorySlug,label:post.categorySlug.replace(/-/g,' '),description:''});
   const selectCategory = async (slug: string) => {
