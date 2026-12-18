@@ -63,6 +63,7 @@ export default function SitesPage() {
   const [selected, setSelected] = useState<SiteRecord | null>(null);
   const [timeline, setTimeline] = useState<SiteTimeline | null>(null);
   const [progressInput, setProgressInput] = useState(0);
+  const [mapsInput, setMapsInput] = useState('');
   const [statusInput, setStatusInput] = useState<SiteStatus>(SiteStatus.NOT_STARTED);
   const error = sitesTable.error;
   const setError = sitesTable.setError;
@@ -94,6 +95,7 @@ export default function SitesPage() {
   async function openSiteDetail(site: SiteRecord) {
     setSelected(site);
     setProgressInput(site.progressPercent);
+    setMapsInput(site.googleMapsUrl || '');
     setStatusInput(site.status);
     try {
       const tl = await apiFetch<SiteTimeline>(`/sites/${site._id}/timeline`);
@@ -148,6 +150,7 @@ export default function SitesPage() {
         body: JSON.stringify({
           progressPercent: progressInput,
           status: statusInput,
+          googleMapsUrl: mapsInput.trim() || null,
         }),
       });
       setSelected(updated);
@@ -390,6 +393,7 @@ export default function SitesPage() {
                 onSubmit={handleUpdateProgress}
                 className="flex flex-wrap items-center gap-3 rounded-lg bg-lcw-bg p-3"
               >
+                <input type="url" value={mapsInput} onChange={e => setMapsInput(e.target.value)} aria-label="Google Maps share link" placeholder="Google Maps share link (optional)" className="w-full rounded border border-slate-300 px-2 py-1 text-xs" />
                 <label className="text-xs font-bold text-lcw-navy">
                   Progress %:
                 </label>

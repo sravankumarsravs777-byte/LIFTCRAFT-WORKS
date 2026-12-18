@@ -434,7 +434,7 @@ export async function submitTechnicianRegistrationRequest(
     for (const slot of ['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK'] as const) {
       const file = photos[slot]; fd.append(slot, { uri: file.uri, name: file.fileName, type: file.mimeType } as unknown as Blob);
     }
-    return mobileApiFetch<RegistrationRequestResponse>('/auth/technician/register', { method: 'POST', body: fd });
+    return mobileApiFetch<RegistrationRequestResponse>('/auth/technician/register', { method: 'POST', body: fd, timeoutMs: 60000 });
   }
   return mobileApiFetch<RegistrationRequestResponse>(
     '/auth/technician/register',

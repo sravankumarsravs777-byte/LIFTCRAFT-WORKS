@@ -40,6 +40,8 @@ export function MaterialRequestScreen({
   const [photo, setPhoto] = useState<PickedImageFile | null>(null);
   const [requests, setRequests] = useState<CachedMaterialRequestRow[]>([]);
   const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState('');
 
   const loadRequests = useCallback(async () => {
     const [reqs, cachedJobs] = await Promise.all([
@@ -48,17 +50,23 @@ export function MaterialRequestScreen({
     ]);
     setRequests(reqs);
     setJobs(cachedJobs);
-    if (cachedJobs.length > 0) {
-      setSelectedJobId((prev) => prev || cachedJobs[0].id);
-    }
+    setSelectedJobId(prev => cachedJobs.some(job => job.id === prev) ? prev : '');
   }, []);
 
   useEffect(() => {
     loadRequests();
   }, [loadRequests]);
 
+  async function refreshMaterials() {
+    if (refreshing) return;
+    setRefreshing(true); setRefreshError('');
+    try { const result = await syncEngine.syncNow({ scope: 'materials', push: false }); if (result.skippedOffline) setRefreshError('Offline. Showing saved requests.'); await loadRequests(); }
+    catch { setRefreshError('Unable to refresh material requests.'); }
+    finally { setRefreshing(false); }
+  }
+
   async function handleSubmit() {
-    if (!selectedJobId || !materialName.trim() || !unit.trim() || Number(quantity) <= 0) return;
+    if (!jobs.some(job => job.id === selectedJobId) || !materialName.trim() || !unit.trim() || Number(quantity) <= 0) return;
     setSaving(true);
     const opId = generateOperationId('mat');
     await offlineDb.enqueueOperation({
@@ -224,7 +232,8 @@ export function MaterialRequestScreen({
         />
       </LcwCard>
 
-      {requests.map((r) => (
+      <LcwCard><LcwButton title="Refresh material requests" onPress={refreshMaterials} loading={refreshing} variant="outline" />{refreshError ? <Text accessibilityRole="alert">{refreshError}</Text> : null}</LcwCard>
+      {requests.filter(r => !initialJobId || r.job_id === initialJobId).map((r) => (
         <LcwCard key={r.id}>
           <View style={styles.rowBetween}>
             <Text style={styles.code}>{r.request_code}</Text>

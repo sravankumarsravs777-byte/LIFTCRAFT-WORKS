@@ -28,6 +28,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
   const [mediaQueue, setMediaQueue] = useState<SyncMediaRow[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [lastResult, setLastResult] = useState<string | null>(null);
+  const [legacyDrafts, setLegacyDrafts] = useState(0);
 
   const loadQueue = useCallback(async () => {
     const [allOps, allMedia] = await Promise.all([
@@ -36,6 +37,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
     ]);
     setOps([...allOps].reverse());
     setMediaQueue(allMedia);
+    setLegacyDrafts(await offlineDb.getUnownedPendingCount());
   }, []);
 
   useEffect(() => {
@@ -93,6 +95,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
             <LcwOnlineStatusBanner pendingSyncCount={pendingOpsCount} />
             <LcwCard>
               <Text style={styles.title}>{t('account.sync.title')}</Text>
+              {legacyDrafts > 0 && <Text style={styles.sub}>{legacyDrafts} older drafts are preserved but need LCW recovery to confirm their owner.</Text>}
               <Text style={styles.sub}>
                 {t('account.sync.lastSynced', {
                   value: session?.lastSyncedAt

@@ -282,6 +282,15 @@ describe('technician onboarding routes', () => {
     env = makeEnv(pool);
   });
 
+  it('requires three photos for the new photo registration before creating any account/request', async () => {
+    const form = new FormData();
+    form.append('details', JSON.stringify(registrationPayload()));
+    form.append('identityType','AADHAAR');
+    const result=await createApp().fetch(new Request('https://api.example.com/api/v1/auth/technician/register',{method:'POST',body:form}),env);
+    expect(result.status).toBe(400);
+    expect(pool.collections.get('technicianRegistrationRequests') || []).toHaveLength(0);
+  });
+
   it('creates a pending registration request without creating a login account', async () => {
     const response = await createApp().fetch(
       new Request('https://api.example.com/api/v1/auth/technician/register', {

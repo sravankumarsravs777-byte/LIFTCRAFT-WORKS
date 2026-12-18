@@ -153,6 +153,7 @@ class SyncEngine {
               undefined,
               JSON.stringify(payload),
             );
+            for (const media of mediaItems) await offlineDb.releaseSyncedMedia?.(media.local_file_path);
             synced += 1;
           } else {
             await offlineDb.updateOperationStatus(
@@ -198,7 +199,7 @@ class SyncEngine {
           materialRequests?: Array<Record<string, unknown>>;
           notifications?: Array<Record<string, unknown>>;
         }>(`/sync/pull${qs}`);
-        await offlineDb.savePulledDelta(delta, scope === 'all');
+        await offlineDb.savePulledDelta(delta, scope === 'all', scope === 'jobs');
       } else {
         const verifyStatus = await mobileApiFetch<{
           verificationStatus: string;

@@ -555,9 +555,11 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     // Toggle password visibility on Login
     const inputsBefore = tree.root.findAllByType(TextInput);
     const pwdBefore = inputsBefore.find(
-      (i) => i.props.accessibilityLabel === 'Password',
+      (i) => i.props.accessibilityLabel === '6-digit PIN',
     );
     expect(pwdBefore?.props.secureTextEntry).toBe(true);
+    expect(pwdBefore?.props.keyboardType).toBe('number-pad');
+    expect(pwdBefore?.props.maxLength).toBe(6);
 
     const showBtn = findButtonByText(tree.root, 'Show');
     await ReactTestRenderer.act(async () => {
@@ -566,7 +568,7 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
 
     const pwdAfter = tree.root
       .findAllByType(TextInput)
-      .find((i) => i.props.accessibilityLabel === 'Password');
+      .find((i) => i.props.accessibilityLabel === '6-digit PIN');
     expect(pwdAfter?.props.secureTextEntry).toBe(false);
 
     // Switch to Create Account
@@ -590,6 +592,9 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     expect(allText).toContain('Lifts & Elevators');
     expect(allText).toContain('CCTV & Security');
     expect(allText).toContain('Electrical Services');
+    expect(allText).toContain('Profile photo');
+    expect(allText).toContain('ID front');
+    expect(allText).toContain('ID back');
 
     // Switch to Activate Invite sub-tab
     const inviteTab = findButtonByText(tree.root, 'Activate Invite');
@@ -599,6 +604,8 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     allText = collectText(tree.root);
     expect(allText).toContain('Invitation Setup Token');
     expect(allText).toContain('Activate Account');
+    expect(allText).toContain('Create six-digit PIN');
+    expect(allText).toContain('Confirm PIN');
 
     // Switch back to Sign In
     const backSignIn = findButtonByText(
@@ -670,6 +677,7 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
       await Promise.resolve();
     });
 
+    mockSecureMap.set('lcw_device_pin:' + await getMobileApiBaseUrl() + ':9876543210','test-device-secret-32-characters-long');
     const idInput = tree.root
       .findAllByType(TextInput)
       .find((i) =>
@@ -677,11 +685,11 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
       )!;
     const pwdInput = tree.root
       .findAllByType(TextInput)
-      .find((i) => i.props.accessibilityLabel === 'Password')!;
+      .find((i) => i.props.accessibilityLabel === '6-digit PIN')!;
 
     await ReactTestRenderer.act(async () => {
       idInput.props.onChangeText('9876543210');
-      pwdInput.props.onChangeText('wrongpass');
+      pwdInput.props.onChangeText('123abc456');
     });
 
     const signInBtn = tree.root
@@ -746,7 +754,7 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     });
 
     await ReactTestRenderer.act(async () => {
-      pwdInput.props.onChangeText('CorrectPass123!');
+      pwdInput.props.onChangeText('638407');
     });
     await ReactTestRenderer.act(async () => {
       await signInBtn.props.onPress();
