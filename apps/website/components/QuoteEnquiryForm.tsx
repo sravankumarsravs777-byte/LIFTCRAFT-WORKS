@@ -2,7 +2,7 @@
 
 import React, { useRef, useState } from 'react';
 import {
-  isValidIndianMobile,
+  normalizeEnquiryMobile,
   isValidOptionalEmail,
   ServiceCategory,
   UPLOAD_LIMITS,
@@ -10,6 +10,7 @@ import {
 import { submitPublicEnquiry, uploadEnquiryImage } from '../lib/api';
 import { captureWebsiteAttribution } from '../lib/attribution';
 import { LCWInlineLoader } from './loaders/LcwLoaders';
+import { EnquiryPhoneField } from './EnquiryPhoneField';
 
 interface QuoteEnquiryFormProps {
   defaultCategory?: ServiceCategory;
@@ -39,8 +40,8 @@ export function QuoteEnquiryForm({
   const [location, setLocation] = useState('');
   const [projectDescription, setProjectDescription] = useState('');
   const [websiteHoneypot, setWebsiteHoneypot] = useState('');
-  const [uploadedKeys, setUploadedKeys] = useState<
-    Array<{ storageKey: string; fileName: string }>
+  const [attachments, setAttachments] = useState<
+    Array<{ file: File; storageKey?: string }>
   >([]);
   const [uploadingImages, setUploadingImages] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -48,44 +49,28 @@ export function QuoteEnquiryForm({
   const [error, setError] = useState<string | null>(null);
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
 
-  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
-
+    e.target.value = '';
+    if (!files.length || submittingRef.current) return;
     setError(null);
-    if (uploadedKeys.length + files.length > UPLOAD_LIMITS.MAX_ENQUIRY_IMAGES) {
-      setError(
-        `You can attach up to ${UPLOAD_LIMITS.MAX_ENQUIRY_IMAGES} images.`,
-      );
+    if (attachments.length + files.length > UPLOAD_LIMITS.MAX_ENQUIRY_IMAGES) {
+      setError(`You can attach up to ${UPLOAD_LIMITS.MAX_ENQUIRY_IMAGES} images.`);
       return;
     }
-
-    setUploadingImages(true);
-    try {
-      const next: Array<{ storageKey: string; fileName: string }> = [];
-      for (const file of files) {
-        if (
-          !UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES.includes(
-            file.type as 'image/jpeg' | 'image/png' | 'image/webp',
-          )
-        ) {
-          throw new Error(
-            `${file.name}: Only JPEG, PNG, and WebP images are allowed.`,
-          );
-        }
-        if (file.size > UPLOAD_LIMITS.MAX_IMAGE_BYTES) {
-          throw new Error(`${file.name}: Image must be 5 MB or smaller.`);
-        }
-        const stored = await uploadEnquiryImage(file);
-        next.push({ storageKey: stored.storageKey, fileName: file.name });
+    for (const file of files) {
+      if (!UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES.includes(file.type as 'image/jpeg' | 'image/png' | 'image/webp')) {
+        setError(`${file.name}: Only JPEG, PNG, and WebP images are allowed.`);
+        return;
       }
-      setUploadedKeys((prev) => [...prev, ...next]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Image upload failed');
-    } finally {
-      setUploadingImages(false);
-      e.target.value = '';
+      if (file.size > UPLOAD_LIMITS.MAX_IMAGE_BYTES) {
+        setError(`${file.name}: Image must be 5 MB or smaller.`);
+        return;
+      }
     }
+    // Selecting an optional image is local only. Upload after form validation,
+    // on explicit submission, and retain successful upload keys on manual retry.
+    setAttachments((prev) => [...prev, ...files.map((file) => ({ file }))]);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -97,8 +82,9 @@ export function QuoteEnquiryForm({
       setError('Please enter your full name (at least 2 characters).');
       return;
     }
-    if (!isValidIndianMobile(mobile)) {
-      setError('Please enter a valid 10-digit Indian mobile number.');
+    const normalizedMobile = normalizeEnquiryMobile(mobile);
+    if (!normalizedMobile) {
+      setError(mobile.startsWith('+') ? 'Please enter a valid international number including the country code.' : 'Please enter a valid 10-digit Indian mobile number.');
       return;
     }
     if (!isValidOptionalEmail(email)) {
@@ -109,25 +95,32 @@ export function QuoteEnquiryForm({
       setError('Please specify the site city or location.');
       return;
     }
-    if (projectDescription.trim().length < 10) {
-      setError(
-        'Please describe your requirement (floors, capacity, cameras, or electrical scope) in at least 10 characters.',
-      );
-      return;
-    }
 
     submittingRef.current = true;
     setSubmitting(true);
     try {
+      const keys: string[] = [];
+      setUploadingImages(attachments.some((item) => !item.storageKey));
+      for (let i = 0; i < attachments.length; i++) {
+        const item = attachments[i];
+        if (item.storageKey) {
+          keys.push(item.storageKey);
+          continue;
+        }
+        const stored = await uploadEnquiryImage(item.file);
+        keys.push(stored.storageKey);
+        setAttachments((prev) => prev.map((entry, index) => index === i ? { ...entry, storageKey: stored.storageKey } : entry));
+      }
+      setUploadingImages(false);
       const attr = captureWebsiteAttribution('QuoteEnquiryForm');
       const res = await submitPublicEnquiry({
         customerName: customerName.trim(),
-        mobile: mobile.trim(),
+        mobile: normalizedMobile,
         email: email.trim() || undefined,
         serviceCategory,
         location: location.trim(),
-        projectDescription: projectDescription.trim(),
-        attachmentKeys: uploadedKeys.map((u) => u.storageKey),
+        projectDescription: projectDescription.trim() || undefined,
+        attachmentKeys: keys,
         sourcePage: attr.websitePage,
         ...attr,
         websiteHoneypot,
@@ -139,7 +132,7 @@ export function QuoteEnquiryForm({
       setEmail('');
       setLocation('');
       setProjectDescription('');
-      setUploadedKeys([]);
+      setAttachments([]);
     } catch (err) {
       setError(
         err instanceof Error
@@ -148,6 +141,7 @@ export function QuoteEnquiryForm({
       );
     } finally {
       submittingRef.current = false;
+      setUploadingImages(false);
       setSubmitting(false);
     }
   }
@@ -193,10 +187,7 @@ export function QuoteEnquiryForm({
       noValidate
     >
       <h3 className="text-xl font-bold text-lcw-navy">{heading}</h3>
-      <p className="mt-1 text-sm text-slate-600">
-        Share your site details for Lifts &amp; Elevators, CCTV &amp; Security,
-        or Electrical Services.
-      </p>
+      <p className="mt-1 text-sm text-slate-600">Share your site details for Lifts &amp; Elevators, CCTV &amp; Security, or Electrical Services.</p>
 
       {/* Honeypot anti-spam field hidden from human visitors */}
       <div className="hidden" aria-hidden="true">
@@ -230,9 +221,11 @@ export function QuoteEnquiryForm({
           </label>
           <input
             id="customerName"
+            disabled={submitting}
             name="customerName"
             type="text"
             required
+            maxLength={100}
             autoComplete="name"
             value={customerName}
             onChange={(e) => setCustomerName(e.target.value)}
@@ -241,26 +234,7 @@ export function QuoteEnquiryForm({
           />
         </div>
 
-        <div>
-          <label
-            htmlFor="mobile"
-            className="block text-xs font-semibold uppercase tracking-wider text-lcw-navy"
-          >
-            Mobile Number *
-          </label>
-          <input
-            id="mobile"
-            name="mobile"
-            type="tel"
-            inputMode="tel"
-            required
-            autoComplete="tel"
-            value={mobile}
-            onChange={(e) => setMobile(e.target.value)}
-            placeholder="+91 98765 43210"
-            className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-lcw-white px-3.5 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none"
-          />
-        </div>
+        <EnquiryPhoneField id="mobile" value={mobile} onChange={setMobile} disabled={submitting} />
 
         <div>
           <label
@@ -271,8 +245,10 @@ export function QuoteEnquiryForm({
           </label>
           <input
             id="email"
+            disabled={submitting}
             name="email"
             type="email"
+            maxLength={254}
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -290,6 +266,7 @@ export function QuoteEnquiryForm({
           </label>
           <select
             id="serviceCategory"
+            disabled={submitting}
             name="serviceCategory"
             value={serviceCategory}
             onChange={(e) =>
@@ -314,8 +291,10 @@ export function QuoteEnquiryForm({
           </label>
           <input
             id="location"
+            disabled={submitting}
             type="text"
             required
+            maxLength={200}
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder="City, Area, or Site Landmark"
@@ -328,12 +307,13 @@ export function QuoteEnquiryForm({
             htmlFor="projectDescription"
             className="block text-xs font-semibold uppercase tracking-wider text-lcw-navy"
           >
-            Project Description *
+            Project Description (Optional)
           </label>
           <textarea
             id="projectDescription"
-            rows={4}
-            required
+            disabled={submitting}
+            rows={3}
+            maxLength={2000}
             value={projectDescription}
             onChange={(e) => setProjectDescription(e.target.value)}
             placeholder="Number of floors, passenger/load capacity, CCTV camera count, or electrical panel requirements..."
@@ -354,7 +334,7 @@ export function QuoteEnquiryForm({
             multiple
             accept="image/jpeg,image/png,image/webp"
             onChange={handleFileSelect}
-            disabled={uploadingImages}
+            disabled={submitting}
             className="mt-1.5 block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-lcw-navy file:px-4 file:py-2 file:text-xs file:font-semibold file:text-lcw-white hover:file:opacity-90"
           />
           {uploadingImages && (
@@ -365,21 +345,18 @@ export function QuoteEnquiryForm({
               />
             </div>
           )}
-          {uploadedKeys.length > 0 && (
+          {attachments.length > 0 && (
             <ul className="mt-2 space-y-1">
-              {uploadedKeys.map((u) => (
+              {attachments.map((u, index) => (
                 <li
-                  key={u.storageKey}
+                  key={`${u.file.name}-${u.file.lastModified}-${index}`}
                   className="flex items-center justify-between rounded bg-lcw-bg px-3 py-1.5 text-xs text-lcw-navy"
                 >
-                  <span>{u.fileName}</span>
+                  <span>{u.file.name}</span>
                   <button
                     type="button"
-                    onClick={() =>
-                      setUploadedKeys((prev) =>
-                        prev.filter((item) => item.storageKey !== u.storageKey),
-                      )
-                    }
+                    disabled={submitting}
+                    onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== index))}
                     className="font-semibold text-lcw-blue hover:underline"
                   >
                     Remove
@@ -399,7 +376,7 @@ export function QuoteEnquiryForm({
         >
           {submitting ? 'Submitting Enquiry...' : 'Submit Quote Enquiry'}
         </button>
-        {submitting && (
+        {submitting && !uploadingImages && (
           <LCWInlineLoader size="xs" message="Sending enquiry..." />
         )}
       </div>
