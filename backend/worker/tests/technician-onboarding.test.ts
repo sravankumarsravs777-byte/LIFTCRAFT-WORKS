@@ -452,6 +452,35 @@ describe('technician onboarding routes', () => {
     expect(pool.collections.get('technicians')).toHaveLength(1);
   });
 
+  it('skips occupied technician codes and safely resumes an orphaned user tied to the same registration', async () => {
+    const app = createApp();
+    const token = await adminToken(pool);
+    const submit = await app.fetch(new Request('https://api.example.com/api/v1/auth/technician/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(registrationPayload()),
+    }), env);
+    expect(submit.status).toBe(201);
+    const request = pool.collections.get('technicianRegistrationRequests')![0];
+    const roleId = pool.collections.get('roles')!.find(r => r.name === UserRole.TECHNICIAN)!._id;
+    const orphanId = new ObjectId();
+    pool.collections.get('users')!.push({
+      _id: orphanId, userType: UserType.TECHNICIAN, status: UserStatus.ACTIVE, roleId,
+      mobile: request.mobile, email: request.email, registrationRequestId: String(request._id), passwordHash: 'unused',
+    });
+    const occupiedId = new ObjectId();
+    pool.collections.set('technicians', [{ _id: occupiedId, technicianCode: 'LCW-TECH-0001',
+      userId: new ObjectId(), mobile: '9000000001', email: 'other@example.com' }]);
+    const approved = await app.fetch(new Request(`https://api.example.com/api/v1/technician-registration-requests/${String(request._id)}/approve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}',
+    }), env);
+    expect(approved.status).toBe(201);
+    expect(pool.collections.get('users')!.filter(u => u.userType === UserType.TECHNICIAN)).toHaveLength(1);
+    const technicians = pool.collections.get('technicians')!;
+    expect(technicians).toHaveLength(2);
+    expect(String(technicians[0]._id)).toBe(String(occupiedId));
+    expect(technicians[1].technicianCode).toBe('LCW-TECH-0002');
+    expect(String(technicians[1].userId)).toBe(String(orphanId));
+  });
+
   it('rejects a request with a mandatory reason and prevents technician login', async () => {
     const app = createApp();
     const submit = await app.fetch(

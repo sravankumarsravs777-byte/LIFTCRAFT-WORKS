@@ -322,42 +322,69 @@ async function createTechnicianAccount(
     COLLECTIONS.TECHNICIANS,
     { $or: [{ mobile: input.mobile }, { email: input.email }] },
   );
-  if (existingUser || existingTechnician) {
-    throw new Error('DUPLICATE_TECHNICIAN');
-  }
-
   const role = await db.findOne<{ _id: unknown }>(COLLECTIONS.ROLES, {
     name: UserRole.TECHNICIAN,
   });
   if (!role) throw new Error('TECHNICIAN_ROLE_MISSING');
 
-  const now = new Date();
-  const randomPassword = randomSecret();
-  const passwordHash = await hashPasswordPbkdf2(randomPassword);
-  const userInsert = await db.insertOne(COLLECTIONS.USERS, {
-    fullName: input.fullName,
-    mobile: input.mobile,
-    email: input.email,
-    passwordHash,
-    userType: UserType.TECHNICIAN,
-    roleId: role._id,
-    department: input.department,
-    status: UserStatus.ACTIVE,
-    refreshTokenHashes: [],
-    createdAt: now,
-    updatedAt: now,
-  });
+  // Resume only an account explicitly tied to this same registration and identity.
+  // Never treat a mobile OR email match alone as authorization to reuse an account.
+  const resumableUser = existingUser && input.source === 'REGISTRATION' &&
+    Boolean(input.registrationRequestId) &&
+    existingUser.registrationRequestId === input.registrationRequestId &&
+    existingUser.mobile === input.mobile && existingUser.email === input.email &&
+    existingUser.userType === UserType.TECHNICIAN &&
+    String(existingUser.roleId) === String(role._id) &&
+    existingUser.status === UserStatus.ACTIVE;
+  if (existingTechnician) {
+    if (resumableUser && existingTechnician.registrationRequestId === input.registrationRequestId &&
+        existingTechnician.mobile === input.mobile && existingTechnician.email === input.email &&
+        String(existingTechnician.userId) === String(existingUser!._id)) {
+      return { userId: existingUser!._id, technicianId: existingTechnician._id, technicianCode: existingTechnician.technicianCode };
+    }
+    throw new Error('DUPLICATE_TECHNICIAN');
+  }
+  if (existingUser && !resumableUser) throw new Error('DUPLICATE_TECHNICIAN');
 
-  const technicianCode = await db.nextCode(
-    'TECH',
-    LCW_ID_PREFIXES.TECHNICIAN,
-  );
+  // Older imported data can have codes ahead of the counter. Skip occupied
+  // codes before inserting a login account; the database's unique index stays in place.
+  let technicianCode = '';
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const candidate = await db.nextCode('TECH', LCW_ID_PREFIXES.TECHNICIAN);
+    if (!(await db.findOne(COLLECTIONS.TECHNICIANS, { technicianCode: candidate }))) {
+      technicianCode = candidate;
+      break;
+    }
+  }
+  if (!technicianCode) throw new Error('TECHNICIAN_CODE_ALLOCATION_FAILED');
+
+  const now = new Date();
+  let userId: unknown = existingUser?._id;
+  if (!resumableUser) {
+    const passwordHash = await hashPasswordPbkdf2(randomSecret());
+    const userInsert = await db.insertOne(COLLECTIONS.USERS, {
+      fullName: input.fullName,
+      mobile: input.mobile,
+      email: input.email,
+      passwordHash,
+      userType: UserType.TECHNICIAN,
+      roleId: role._id,
+      department: input.department,
+      status: UserStatus.ACTIVE,
+      refreshTokenHashes: [],
+      ...(input.registrationRequestId ? { registrationRequestId: input.registrationRequestId } : {}),
+      createdAt: now,
+      updatedAt: now,
+    });
+    userId = userInsert.insertedId;
+  }
+
   const split = splitFullName(input.fullName);
   const firstName = input.firstName?.trim() || split.firstName;
   const lastName = input.lastName?.trim() || split.lastName;
   const technicianInsert = await db.insertOne(COLLECTIONS.TECHNICIANS, {
     technicianCode,
-    userId: userInsert.insertedId,
+    userId,
     firstName,
     lastName,
     fullName: input.fullName,
@@ -387,7 +414,7 @@ async function createTechnicianAccount(
   });
 
   return {
-    userId: userInsert.insertedId,
+    userId,
     technicianId: technicianInsert.insertedId,
     technicianCode,
   };
@@ -1211,11 +1238,13 @@ technicianOnboardingRoutes.post(
     if (!lock) return fail(c, 409, 'Registration request was already processed', 'ConflictException');
 
     if (await ensureNoDuplicateIdentity(db, request.mobile, request.email || '')) {
-      const existingTechnician = await db.findOne<TechnicianRecord>(
-        COLLECTIONS.TECHNICIANS,
-        { $or: [{ mobile: request.mobile }, { email: request.email }] },
-      );
-      if (!existingTechnician) {
+      const linkedUser = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
+        mobile: request.mobile,
+        email: request.email || '',
+        userType: UserType.TECHNICIAN,
+        registrationRequestId: String(id),
+      });
+      if (!linkedUser) {
         await db.updateOne(
           COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
           { _id: id },
@@ -1250,31 +1279,22 @@ technicianOnboardingRoutes.post(
         registrationRequestId: String(id),
       });
     } catch (err) {
-      if (err instanceof Error && err.message === 'DUPLICATE_TECHNICIAN') {
-        const existing = await db.findOne<TechnicianRecord>(
-          COLLECTIONS.TECHNICIANS,
-          { $or: [{ mobile: request.mobile }, { email: request.email }] },
-        );
-        if (!existing) throw err;
-        created = {
-          userId: existing.userId,
-          technicianId: existing._id,
-          technicianCode: existing.technicianCode,
-        };
-      } else if (isDuplicateKeyError(err)) {
-        const existing = await db.findOne<TechnicianRecord>(
-          COLLECTIONS.TECHNICIANS,
-          { $or: [{ mobile: request.mobile }, { email: request.email }] },
-        );
-        if (!existing) throw err;
-        created = {
-          userId: existing.userId,
-          technicianId: existing._id,
-          technicianCode: existing.technicianCode,
-        };
-      } else {
-        throw err;
-      }
+      // A competing attempt can only be recovered if both the account and technician
+      // were created explicitly for this registration. No cross-account linking.
+      if (!isDuplicateKeyError(err) && !(err instanceof Error && err.message === 'DUPLICATE_TECHNICIAN')) throw err;
+      const existing = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, {
+        mobile: request.mobile,
+        email: request.email || '',
+        registrationRequestId: String(id),
+      });
+      const linkedUser = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
+        mobile: request.mobile,
+        email: request.email || '',
+        userType: UserType.TECHNICIAN,
+        registrationRequestId: String(id),
+      });
+      if (!existing || !linkedUser || String(existing.userId) !== String(linkedUser._id)) throw err;
+      created = { userId: existing.userId, technicianId: existing._id, technicianCode: existing.technicianCode };
     }
 
     const invitation = await issuePasswordSetupInvitation(
