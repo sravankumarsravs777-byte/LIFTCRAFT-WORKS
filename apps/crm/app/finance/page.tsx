@@ -20,6 +20,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { TableFilters } from '../../components/ui/TableFilters';
 import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
+import { TechnicianPaymentSlips } from './TechnicianPaymentSlips';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
 
@@ -143,7 +144,7 @@ export default function FinancePage() {
   const canProjectsRead = hasPermission('projects.read');
   const canQuotationsRead = hasPermission('quotations.read');
   const [tab, setTab] = useState<
-    'invoices' | 'advances' | 'payments' | 'statement' | 'expenses' | 'gst'
+    'invoices' | 'advances' | 'payments' | 'statement' | 'expenses' | 'gst' | 'technician-slips'
   >('invoices');
   const [tabReady, setTabReady] = useState(false);
 
@@ -154,6 +155,7 @@ export default function FinancePage() {
       requested === 'invoices' ||
       requested === 'advances' ||
       requested === 'payments' ||
+      requested === 'technician-slips' ||
       requested === 'statement' ||
       requested === 'expenses' ||
       requested === 'gst'
@@ -927,6 +929,7 @@ export default function FinancePage() {
             ['invoices', 'Invoices'],
             ['advances', 'Advances'],
             ['payments', 'Receipts & Refunds'],
+            ['technician-slips', 'Technician Slips'],
             ['statement', 'Customer Statement'],
             ['expenses', 'Expenses'],
             ['gst', 'GST Report'],
@@ -946,6 +949,8 @@ export default function FinancePage() {
           </button>
         ))}
       </div>
+
+      {tab === 'technician-slips' && canFinanceRead && <TechnicianPaymentSlips canWrite={hasPermission('finance.write')} />}
 
       {tab === 'invoices' && (
         <DataTable

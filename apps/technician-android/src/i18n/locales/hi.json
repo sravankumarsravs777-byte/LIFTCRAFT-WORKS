@@ -80,7 +80,9 @@
     "offlineSyncStatus": "ऑफ़लाइन सिंक स्थिति",
     "languageSettings": "भाषा सेटिंग्स",
     "profileDetails": "प्रोफ़ाइल फ़ोटो और विवरण",
-    "documentUpload": "KYC दस्तावेज़ अपलोड"
+    "documentUpload": "KYC दस्तावेज़ अपलोड",
+    "payments": "भुगतान",
+    "paymentSlips": "भुगतान पर्चियाँ"
   },
   "syncBanner": {
     "online": "ऑनलाइन मोड • रीयल-टाइम CRM सिंक तैयार है",
@@ -126,7 +128,12 @@
       "installationsTitle": "इंस्टॉलेशन",
       "maintenanceTitle": "मेंटेनेंस कार्य",
       "breakdownTitle": "ब्रेकडाउन कॉल"
-    }
+    },
+    "manualRefresh": "कार्य रीफ़्रेश करें",
+    "refreshFailed": "रीफ़्रेश नहीं हो सका। फिर कोशिश करें।",
+    "workspace": "मेरा कार्यक्षेत्र",
+    "divisions": "सेवा विभाग",
+    "moreTools": "अन्य उपकरण"
   },
   "auth": {
     "splashSubtitle": "टेक्नीशियन फ़ील्ड ऑपरेशंस",
@@ -709,5 +716,31 @@
     "LIFTS_ELEVATORS": "लिफ़्ट और एलिवेटर",
     "CCTV_SECURITY": "CCTV और सुरक्षा",
     "ELECTRICAL": "इलेक्ट्रिकल"
+  },
+  "paymentSlips": {
+    "intro": "आपके प्रोजेक्ट भुगतान और PDF पर्चियाँ।",
+    "search": "प्रोजेक्ट या जॉब कोड",
+    "refresh": "पर्चियाँ रीफ़्रेश करें",
+    "load": "भुगतान पर्चियाँ लोड करें",
+    "loadFailed": "भुगतान पर्चियाँ लोड नहीं हुईं।",
+    "downloadUnavailable": "इस ऐप में PDF डाउनलोड उपलब्ध नहीं है।",
+    "downloadFailed": "PDF सहेज नहीं सके।",
+    "saved": "भुगतान पर्ची सहेजी गई।",
+    "empty": "कोई भुगतान पर्ची नहीं मिली।",
+    "reference": "संदर्भ",
+    "download": "PDF डाउनलोड",
+    "previous": "पिछला",
+    "next": "अगला",
+    "status": {
+      "ISSUED": "जारी",
+      "VOIDED": "रद्द"
+    },
+    "type": {
+      "ADVANCE": "अग्रिम",
+      "MILESTONE": "चरण",
+      "FINAL": "अंतिम",
+      "EXTRA": "अतिरिक्त कार्य",
+      "REIMBURSEMENT": "प्रतिपूर्ति"
+    }
   }
 }

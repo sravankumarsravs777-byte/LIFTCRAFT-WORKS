@@ -37,7 +37,7 @@ jobs:
   # Explicit commit marker + isolated branch: never deploy production from CI.
   staging_worker:
     needs: verify
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && (contains(github.event.head_commit.message, '[deploy-staging]') || contains(github.event.head_commit.message, '[deploy-staging-website]')) }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && (contains(github.event.head_commit.message, '[deploy-staging]') || contains(github.event.head_commit.message, '[deploy-staging-website]') || contains(github.event.head_commit.message, '[deploy-staging-technician]')) }}
     runs-on: ubuntu-latest
     environment: staging
     permissions:
@@ -65,7 +65,7 @@ jobs:
 
   staging_pages:
     needs: [verify, staging_worker]
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && (contains(github.event.head_commit.message, '[deploy-staging]') || contains(github.event.head_commit.message, '[deploy-staging-website]')) }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && (contains(github.event.head_commit.message, '[deploy-staging]') || contains(github.event.head_commit.message, '[deploy-staging-website]') || contains(github.event.head_commit.message, '[deploy-staging-technician]')) }}
     runs-on: ubuntu-latest
     environment: staging
     permissions:
@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ contains(github.event.head_commit.message, '[deploy-staging]') && fromJSON('["website","crm"]') || fromJSON('["website"]') }}
+        app: ${{ contains(github.event.head_commit.message, '[deploy-staging]') && fromJSON('["website","crm"]') || (contains(github.event.head_commit.message, '[deploy-staging-technician]') && fromJSON('["crm"]') || fromJSON('["website"]')) }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -159,7 +159,7 @@ jobs:
 
   staging_apk:
     needs: verify
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && (contains(github.event.head_commit.message, '[deploy-staging]') || contains(github.event.head_commit.message, '[build-staging-apk]')) }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && (contains(github.event.head_commit.message, '[deploy-staging]') || contains(github.event.head_commit.message, '[build-staging-apk]') || contains(github.event.head_commit.message, '[deploy-staging-technician]')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

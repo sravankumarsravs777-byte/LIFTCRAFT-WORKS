@@ -135,3 +135,11 @@ assert.equal(clientCalls, 4);
 mockToken = 'another-test-session';
 const newSessionRead = coalescedFetch('/example'); assert.equal(clientCalls, 5); finishGet({ok:true}); await newSessionRead;
 console.log('PASS concurrent same-session GET deduplication; later manual refresh and writes remain independent');
+
+const slipApp = fs.readFileSync(new URL('../apps/technician-android/src/screens/account/PaymentSlipsScreen.tsx', import.meta.url), 'utf8');
+const slipCrm = fs.readFileSync(new URL('../apps/crm/app/finance/TechnicianPaymentSlips.tsx', import.meta.url), 'utf8');
+assert(!/useEffect\s*\(|setInterval\s*\(|useFocusEffect\s*\(/.test(slipApp));
+assert(!/useEffect\s*\(|setInterval\s*\(/.test(slipCrm));
+assert(slipApp.includes("'/technician/payment-slips?page='") && slipApp.includes('savePdf('));
+assert(slipCrm.includes('Find assigned technicians') && slipCrm.includes('Load / Refresh'));
+console.log('PASS technician payment slips require explicit load, issue, refresh or download');

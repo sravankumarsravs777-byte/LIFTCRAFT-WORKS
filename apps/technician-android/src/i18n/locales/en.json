@@ -80,7 +80,9 @@
     "offlineSyncStatus": "Offline Sync Status",
     "languageSettings": "Language Settings",
     "profileDetails": "Profile Photo & Details",
-    "documentUpload": "KYC Document Upload"
+    "documentUpload": "KYC Document Upload",
+    "payments": "Payments",
+    "paymentSlips": "Payment slips"
   },
   "syncBanner": {
     "online": "Online Mode • Real-time CRM Sync Ready",
@@ -126,7 +128,12 @@
       "installationsTitle": "Installations",
       "maintenanceTitle": "Maintenance Jobs",
       "breakdownTitle": "Breakdown Calls"
-    }
+    },
+    "manualRefresh": "Refresh jobs",
+    "refreshFailed": "Could not refresh. Try again.",
+    "workspace": "My workspace",
+    "divisions": "Service divisions",
+    "moreTools": "More tools"
   },
   "auth": {
     "splashSubtitle": "Technician Field Operations",
@@ -709,5 +716,31 @@
     "LIFTS_ELEVATORS": "Lifts & Elevators",
     "CCTV_SECURITY": "CCTV & Security",
     "ELECTRICAL": "Electrical"
+  },
+  "paymentSlips": {
+    "intro": "Your project payment records and PDF slips.",
+    "search": "Project or job code",
+    "refresh": "Refresh payment slips",
+    "load": "Load payment slips",
+    "loadFailed": "Unable to load payment slips.",
+    "downloadUnavailable": "PDF download is unavailable in this app build.",
+    "downloadFailed": "Unable to save PDF.",
+    "saved": "Payment slip saved.",
+    "empty": "No payment slips found.",
+    "reference": "Reference",
+    "download": "Download PDF",
+    "previous": "Previous",
+    "next": "Next",
+    "status": {
+      "ISSUED": "ISSUED",
+      "VOIDED": "VOIDED"
+    },
+    "type": {
+      "ADVANCE": "Advance",
+      "MILESTONE": "Milestone",
+      "FINAL": "Final",
+      "EXTRA": "Extra work",
+      "REIMBURSEMENT": "Reimbursement"
+    }
   }
 }

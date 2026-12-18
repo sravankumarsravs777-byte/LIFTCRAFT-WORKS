@@ -36,6 +36,7 @@ import { LanguageSettingsScreen } from '../screens/account/LanguageSettingsScree
 import { NotificationsScreen } from '../screens/account/NotificationsScreen';
 import { OfflineSyncStatusScreen } from '../screens/account/OfflineSyncStatusScreen';
 import { ProfileScreen } from '../screens/account/ProfileScreen';
+import { PaymentSlipsScreen } from '../screens/account/PaymentSlipsScreen';
 import { SettingsScreen } from '../screens/account/SettingsScreen';
 
 const Stack = createNativeStackNavigator();
@@ -232,6 +233,7 @@ export function RootNavigator() {
               component={NotificationsScreen}
               options={{ title: t('nav.notifications') }}
             />
+            <Stack.Screen name="PaymentSlips" component={PaymentSlipsScreen as any} options={{ title: t('nav.paymentSlips') }} />
             <Stack.Screen
               name="Profile"
               component={ProfileScreen}

@@ -80,7 +80,9 @@
     "offlineSyncStatus": "ఆఫ్‌లైన్ సింక్ స్థితి",
     "languageSettings": "భాషా సెట్టింగ్స్",
     "profileDetails": "ప్రొఫైల్ ఫోటో & వివరాలు",
-    "documentUpload": "KYC డాక్యుమెంట్ అప్‌లోడ్"
+    "documentUpload": "KYC డాక్యుమెంట్ అప్‌లోడ్",
+    "payments": "చెల్లింపులు",
+    "paymentSlips": "చెల్లింపు స్లిప్‌లు"
   },
   "syncBanner": {
     "online": "ఆన్‌లైన్ మోడ్ • రియల్-టైమ్ CRM సింక్ సిద్ధంగా ఉంది",
@@ -126,7 +128,12 @@
       "installationsTitle": "ఇన్‌స్టాలేషన్లు",
       "maintenanceTitle": "మెయింటెనెన్స్ పనులు",
       "breakdownTitle": "బ్రేక్‌డౌన్ కాల్స్"
-    }
+    },
+    "manualRefresh": "పనులు రిఫ్రెష్ చేయండి",
+    "refreshFailed": "రిఫ్రెష్ కాలేదు. మళ్లీ ప్రయత్నించండి.",
+    "workspace": "నా పని",
+    "divisions": "సర్వీస్ విభాగాలు",
+    "moreTools": "ఇతర సాధనాలు"
   },
   "auth": {
     "splashSubtitle": "టెక్నీషియన్ ఫీల్డ్ ఆపరేషన్స్",
@@ -709,5 +716,31 @@
     "LIFTS_ELEVATORS": "లిఫ్ట్‌లు & ఎలివేటర్లు",
     "CCTV_SECURITY": "CCTV & సెక్యూరిటీ",
     "ELECTRICAL": "ఎలక్ట్రికల్"
+  },
+  "paymentSlips": {
+    "intro": "మీ ప్రాజెక్ట్ చెల్లింపులు మరియు PDF స్లిప్‌లు.",
+    "search": "ప్రాజెక్ట్ లేదా జాబ్ కోడ్",
+    "refresh": "స్లిప్‌లను రిఫ్రెష్ చేయండి",
+    "load": "చెల్లింపు స్లిప్‌లు చూడండి",
+    "loadFailed": "స్లిప్‌లు లోడ్ కాలేదు.",
+    "downloadUnavailable": "ఈ యాప్‌లో PDF డౌన్‌లోడ్ అందుబాటులో లేదు.",
+    "downloadFailed": "PDF సేవ్ కాలేదు.",
+    "saved": "చెల్లింపు స్లిప్ సేవ్ అయింది.",
+    "empty": "చెల్లింపు స్లిప్‌లు లేవు.",
+    "reference": "రిఫరెన్స్",
+    "download": "PDF డౌన్‌లోడ్",
+    "previous": "మునుపటి",
+    "next": "తదుపరి",
+    "status": {
+      "ISSUED": "జారీ",
+      "VOIDED": "రద్దు"
+    },
+    "type": {
+      "ADVANCE": "అడ్వాన్స్",
+      "MILESTONE": "మైలురాయి",
+      "FINAL": "ఫైనల్",
+      "EXTRA": "అదనపు పని",
+      "REIMBURSEMENT": "ఖర్చు తిరిగి చెల్లింపు"
+    }
   }
 }

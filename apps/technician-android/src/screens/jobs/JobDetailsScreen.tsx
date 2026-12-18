@@ -136,6 +136,8 @@ export function JobDetailsScreen({
         )}
       </LcwCard>
 
+      <LcwButton title={t('nav.paymentSlips')} variant="outline" onPress={() => navigation.navigate('PaymentSlips', { projectCode: job.project_code })} />
+
       {canRespond && (
         <LcwCard>
           <Text style={styles.gateTitle}>{t('jobs.details.step1Title')}</Text>

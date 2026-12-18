@@ -17,6 +17,7 @@ import {
   LcwCard,
   useLcwResponsiveLayout,
 } from '../../components/LcwUi';
+import { LcwTileIcon } from '../../components/LcwIcons';
 import { CachedJobRow, offlineDb } from '../../database/sqlite';
 import { formatStatusLabel } from '../../i18n';
 import {
@@ -189,9 +190,9 @@ export function MyAssignedJobsScreen({
                 navigation.navigate('JobDetails', { jobId: item.id })
               }
             >
-              <LcwCard>
+              <LcwCard style={styles.jobCard}>
                 <View style={styles.rowTop}>
-                  <Text style={styles.code}>{item.job_code}</Text>
+                  <View style={styles.jobCodeRow}><LcwTileIcon name={division === BusinessDivision.LIFTS_ELEVATORS ? 'elevators' : division === BusinessDivision.CCTV_SECURITY ? 'cctv' : 'electrical'} size={38} /><Text style={styles.code}>{item.job_code}</Text></View>
                   <LcwBadge text={item.priority} />
                 </View>
                 <Text style={styles.title}>{item.title}</Text>
@@ -247,7 +248,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   gridItem: { flex: 1 },
-  tabBtnActive: { backgroundColor: colors.PRIMARY_NAVY },
+  tabBtnActive: { backgroundColor: colors.SECONDARY_BLUE },
   tabBtnInactive: {
     backgroundColor: colors.WHITE,
     borderWidth: 1,
@@ -257,6 +258,8 @@ const styles = StyleSheet.create({
   tabLabelActive: { color: colors.WHITE },
   tabLabelInactive: { color: colors.PRIMARY_NAVY },
   list: { flexGrow: 1 },
+  jobCard: { borderRadius: 18 },
+  jobCodeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
   rowTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
