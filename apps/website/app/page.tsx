@@ -7,6 +7,7 @@ import { CmsVideo } from '../components/CmsVideo';
 import { CmsSections, usePublishedPage } from '../components/CmsPageSections';
 import { BrandWatermark } from '../components/BrandWatermark';
 import { FaqAccordion } from '../components/FaqAccordion';
+import { TechnicianShowcase } from '../components/TechnicianShowcase';
 import { HeroEnquiryCard } from '../components/HeroEnquiryCard';
 import { HomeLivePortfolio } from '../components/HomeLivePortfolio';
 import { ImageGallerySection } from '../components/ImageGallerySection';
@@ -460,6 +461,8 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <TechnicianShowcase section={homeSections.get('technician-app')} />
 
       {/* 5. Our Work Process Timeline */}
       <section
