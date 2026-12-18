@@ -1,6 +1,8 @@
 name: Deploy Website to Cloudflare Pages
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
@@ -14,8 +16,10 @@ on:
 
 jobs:
   build_and_deploy:
+    # One-time, explicitly approved website release; all normal main pushes skip this job.
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[lcw-website-cms-ui-release-158cdf2]')) }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'production' }}
     permissions:
       contents: read
       deployments: write
@@ -33,7 +37,7 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ "${{ inputs.environment }}" = "production" ] && [ "${{ github.ref }}" != "refs/heads/main" ]; then
+          if [ "${{ inputs.environment || 'production' }}" = "production" ] && [ "${{ github.ref }}" != "refs/heads/main" ]; then
             echo "Production deployments are blocked unless triggered from the main branch (current ref: ${{ github.ref }})."
             exit 1
           fi
@@ -61,7 +65,7 @@ jobs:
         run: pnpm run build:website
       - name: Verify static export and expected API URL in website output
         env:
-          TARGET_ENV: ${{ inputs.environment }}
+          TARGET_ENV: ${{ inputs.environment || 'production' }}
           EXPECTED_API_URL: ${{ inputs.environment == 'staging' && (vars.STAGING_API_BASE_URL || 'https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1') || 'https://api.liftcraftworks.in/api/v1' }}
         run: |
           if [ ! -f apps/website/out/index.html ]; then
@@ -89,4 +93,4 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy apps/website/out --project-name=lcw-website --branch=${{ inputs.environment == 'production' && 'main' || 'staging' }}
+          command: pages deploy apps/website/out --project-name=lcw-website --branch=${{ (inputs.environment || 'production') == 'production' && 'main' || 'staging' }}
