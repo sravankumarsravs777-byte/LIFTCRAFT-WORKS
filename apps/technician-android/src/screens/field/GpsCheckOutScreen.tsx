@@ -26,8 +26,9 @@ export function GpsCheckOutScreen({
 
     const fix = await captureSingleGpsFix();
     if (fix.ok) {
+      const opId = generateOperationId('gps-out');
       await offlineDb.enqueueOperation({
-        operationId: generateOperationId('gps-out'),
+        operationId: opId,
         entityType: 'GPS_CHECKOUT',
         payload: {
           jobId,
@@ -36,7 +37,7 @@ export function GpsCheckOutScreen({
           accuracyMeters: fix.accuracyMeters,
         },
       });
-      await syncEngine.syncNow({ pull: false }).catch(() => {});
+      await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
       setStatusMsg(
         t('field.gps.checkOutRecorded', {
           lat: fix.latitude.toFixed(5),
@@ -54,12 +55,13 @@ export function GpsCheckOutScreen({
   async function handleReportFailure() {
     if (!failureReason) return;
     setBusy(true);
+    const opId = generateOperationId('gps-fail');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('gps-fail'),
+      operationId: opId,
       entityType: 'GPS_FAILURE',
       payload: { jobId, failureReason },
     });
-    await syncEngine.syncNow({ pull: false }).catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     setBusy(false);
     navigation.goBack();
   }

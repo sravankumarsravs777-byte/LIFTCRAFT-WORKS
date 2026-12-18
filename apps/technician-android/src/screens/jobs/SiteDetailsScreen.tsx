@@ -5,6 +5,11 @@ import { colors, LcwBadge, LcwButton, LcwCard } from '../../components/LcwUi';
 import { LCWPageLoader } from '../../components/LcwLoaders';
 import { CachedSiteRow, offlineDb } from '../../database/sqlite';
 
+function isMapsLink(value: string): boolean {
+  // Same allowlist as the server; keep a fallback for old cached sites.
+  return /^https:\/\/(?:maps\.app\.goo\.gl\/|maps\.google\.com\/|goo\.gl\/maps\/|(?:www\.)?google\.com\/maps(?:[/?#]|$)|www\.google\.co\.in\/maps(?:[/?#]|$))/i.test(value);
+}
+
 export function SiteDetailsScreen({
   route,
 }: {
@@ -52,7 +57,9 @@ export function SiteDetailsScreen({
           title={t('siteDetails.navigateMaps')}
           onPress={() => {
             const url =
-              site.lat !== null && site.lng !== null
+              site.google_maps_url && isMapsLink(site.google_maps_url)
+                ? site.google_maps_url
+                : site.lat !== null && site.lng !== null
                 ? `geo:${site.lat},${site.lng}?q=${site.lat},${site.lng}(${encodeURIComponent(
                     site.site_name,
                   )})`

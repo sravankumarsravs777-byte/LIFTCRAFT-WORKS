@@ -1,4 +1,4 @@
-import { LCW_BRAND } from '@lcw/shared';
+import { BusinessDivision, LCW_BRAND } from '@lcw/shared';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -34,7 +34,7 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
     setRefreshing(true);
     setRefreshError(false);
     try {
-      const result = await syncEngine.syncNow();
+      const result = await syncEngine.syncNow({ scope: 'jobs', push: false });
       if (result.skippedOffline || result.failed > 0) setRefreshError(true);
       await loadCounts();
     } catch { setRefreshError(true); }
@@ -49,18 +49,17 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
     { key: 'payments', label: t('nav.paymentSlips'), icon: 'payments', route: 'PaymentSlips' },
     { key: 'reports', label: t('dashboard.tiles.reports'), icon: 'reports', route: 'Reports' },
   ];
-  const divisions: Tool[] = [
-    { key: 'elevators', label: t('dashboard.tiles.elevators'), icon: 'elevators', route: 'ElevatorsModule' },
-    { key: 'cctv', label: t('dashboard.tiles.cctvSecurity'), icon: 'cctv', route: 'CctvSecurityModule' },
-    { key: 'electrical', label: t('dashboard.tiles.electrical'), icon: 'electrical', route: 'ElectricalModule' },
+  const allowedDivisions = session?.specializations || [];
+  const divisionTools: Array<Tool & { division: BusinessDivision }> = [
+    { key: 'elevators', division: BusinessDivision.LIFTS_ELEVATORS, label: t('dashboard.tiles.elevators'), icon: 'elevators', route: 'ElevatorsModule' },
+    { key: 'cctv', division: BusinessDivision.CCTV_SECURITY, label: t('dashboard.tiles.cctvSecurity'), icon: 'cctv', route: 'CctvSecurityModule' },
+    { key: 'electrical', division: BusinessDivision.ELECTRICAL, label: t('dashboard.tiles.electrical'), icon: 'electrical', route: 'ElectricalModule' },
   ];
+  const divisions = divisionTools.filter(tool => allowedDivisions.includes(tool.division));
   const tools: Tool[] = [
     { key: 'installation', label: t('dashboard.tiles.installations'), icon: 'installations', route: 'MyAssignedJobs', params: { categoryFilter: 'INSTALLATION', screenTitle: t('dashboard.shortcuts.installationsTitle') } },
     { key: 'maintenance', label: t('dashboard.tiles.maintenance'), icon: 'maintenance', route: 'MyAssignedJobs', params: { categoryFilter: 'MAINTENANCE', screenTitle: t('dashboard.shortcuts.maintenanceTitle') } },
     { key: 'breakdown', label: t('dashboard.tiles.breakdownCalls'), icon: 'breakdown', route: 'MyAssignedJobs', params: { categoryFilter: 'BREAKDOWN', screenTitle: t('dashboard.shortcuts.breakdownTitle') } },
-    { key: 'customers', label: t('dashboard.tiles.customers'), icon: 'customers', route: 'CustomersDirectory' },
-    { key: 'materials', label: t('dashboard.tiles.materials'), icon: 'materials', route: 'MaterialRequest', params: { jobId: '', siteId: '' } },
-    { key: 'upload', label: t('dashboard.tiles.uploadDocs'), icon: 'upload', route: 'UploadHub' },
     { key: 'sync', label: t('dashboard.tiles.syncData'), icon: 'sync', route: 'OfflineSyncStatus' },
     { key: 'settings', label: t('dashboard.tiles.settings'), icon: 'settings', route: 'Settings' },
   ];
@@ -98,6 +97,7 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
               <View style={{ flex: 1 }}>
                 <Text style={styles.hello}>{t('dashboard.hi', { name: session?.firstName || t('common.technician') })}</Text>
                 <Text style={styles.employee}>{t('dashboard.employeeId', { code: session?.technicianCode || '—' })}</Text>
+                {divisions.length > 0 && <Text style={styles.employee}>{divisions.map(d => d.label).join(' · ')}</Text>}
               </View>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('dashboard.manualRefresh')} disabled={refreshing} onPress={refresh} style={styles.refresh}><LcwIcon name="sync" size={22} /></TouchableOpacity>
             </View>
@@ -116,12 +116,13 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
               </TouchableOpacity>
             ))}
           </View>
+          {divisions.length > 0 && <>
           <Text style={styles.section}>{t('dashboard.divisions')}</Text>
           <View style={styles.divisionRow}>{divisions.map(tool => (
             <TouchableOpacity key={tool.key} accessibilityRole="button" accessibilityLabel={tool.label} style={styles.divisionCard} onPress={() => open(tool)}>
               <LcwTileIcon name={tool.icon} size={43} /><Text style={styles.divisionLabel}>{tool.label}</Text>
             </TouchableOpacity>
-          ))}</View>
+          ))}</View></>}
           <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(v => !v)} style={styles.moreToggle}>
             <Text style={styles.sectionInline}>{t('dashboard.moreTools')}</Text><Text style={styles.arrow}>{more ? '−' : '+'}</Text>
           </TouchableOpacity>

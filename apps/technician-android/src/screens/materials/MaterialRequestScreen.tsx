@@ -84,7 +84,7 @@ export function MaterialRequestScreen({
           ]
         : [],
     });
-    await syncEngine.syncNow({ pull: false }).catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     setMaterialName('');
     setQuantity('1');
     setDescription('');
@@ -94,29 +94,31 @@ export function MaterialRequestScreen({
   }
 
   async function handleConfirmReceipt(req: CachedMaterialRequestRow) {
+    const opId = generateOperationId('mat-rec');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('mat-rec'),
+      operationId: opId,
       entityType: 'MATERIAL_RECEIPT',
       payload: {
         materialRequestId: req.id,
         receivedQty: req.dispatched_qty,
       },
     });
-    await syncEngine.syncNow({ pull: false }).catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     await loadRequests();
   }
 
   async function handleLogUsage(req: CachedMaterialRequestRow) {
     if (req.remaining_qty <= 0) return;
+    const opId = generateOperationId('mat-use');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('mat-use'),
+      operationId: opId,
       entityType: 'MATERIAL_USAGE',
       payload: {
         materialRequestId: req.id,
         usedQty: 1,
       },
     });
-    await syncEngine.syncNow({ pull: false }).catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     await loadRequests();
   }
 

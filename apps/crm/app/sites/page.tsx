@@ -18,6 +18,7 @@ interface SiteRecord {
   siteCode: string;
   siteName: string;
   registeredAddress: string;
+  googleMapsUrl?: string;
   registeredCoordinates?: { lat: number; lng: number };
   contactPersonName?: string;
   contactPersonMobile?: string;
@@ -71,6 +72,7 @@ export default function SitesPage() {
     projectId: '',
     siteName: '',
     registeredAddress: '',
+    googleMapsUrl: '',
     lat: '',
     lng: '',
     contactPersonName: '',
@@ -114,6 +116,7 @@ export default function SitesPage() {
         body: JSON.stringify({
           siteName: form.siteName,
           registeredAddress: form.registeredAddress,
+          googleMapsUrl: form.googleMapsUrl.trim() || undefined,
           registeredCoordinates: coords,
           contactPersonName: form.contactPersonName || undefined,
           contactPersonMobile: form.contactPersonMobile || undefined,
@@ -124,6 +127,7 @@ export default function SitesPage() {
         ...f,
         siteName: '',
         registeredAddress: '',
+    googleMapsUrl: '',
         lat: '',
         lng: '',
         contactPersonName: '',
@@ -318,6 +322,7 @@ export default function SitesPage() {
             }
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
+          <input type="url" placeholder="Google Maps share link (optional)" aria-label="Google Maps share link" value={form.googleMapsUrl} onChange={(e) => setForm(f => ({ ...f, googleMapsUrl: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           <div className="grid grid-cols-2 gap-3">
             <input
               type="number"
@@ -372,6 +377,7 @@ export default function SitesPage() {
       >
         {selected && (
           <div className="space-y-5">
+            {selected.googleMapsUrl && <p className="break-all text-sm text-slate-700">Google Maps: {selected.googleMapsUrl}</p>}
             <SiteMapView
               siteName={selected.siteName}
               registeredAddress={selected.registeredAddress}

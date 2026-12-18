@@ -7,6 +7,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
+import { technicianDivisions } from '../lib/technician-department';
 import {
   decryptTextCompat,
   hashPasswordPbkdf2,
@@ -91,6 +92,8 @@ const passwordResetConfirmSchema = z.object({
 });
 
 interface TechnicianProfileRecord {
+  department?: string;
+  specializations?: string[];
   _id: unknown;
   technicianCode: string;
   userId: unknown;
@@ -112,6 +115,7 @@ function buildTechnicianPayload(tech: TechnicianProfileRecord) {
     email: tech.email,
     verificationStatus: tech.verificationStatus,
     isActive: tech.isActive,
+    specializations: technicianDivisions(tech),
   };
 }
 

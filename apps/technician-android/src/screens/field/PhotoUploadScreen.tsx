@@ -51,7 +51,7 @@ export function PhotoUploadScreen({
         tag,
       })),
     });
-    await syncEngine.syncNow({ pull: false }).catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     setSaving(false);
     navigation.goBack();
   }

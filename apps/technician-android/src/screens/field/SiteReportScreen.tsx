@@ -57,8 +57,9 @@ export function SiteReportScreen({
         }`
       : customerSignatureNote.trim() || undefined;
 
+    const opId = generateOperationId('rep');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('rep'),
+      operationId: opId,
       entityType: 'SITE_REPORT',
       payload: {
         jobId,
@@ -74,7 +75,7 @@ export function SiteReportScreen({
       await offlineDb.updateJobStatusLocally(jobId, JobStatus.COMPLETED);
     }
 
-    await syncEngine.syncNow({ pull: false }).catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     setSaving(false);
     navigation.goBack();
   }

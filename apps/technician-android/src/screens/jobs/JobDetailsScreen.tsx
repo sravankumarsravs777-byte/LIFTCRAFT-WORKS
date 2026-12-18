@@ -71,13 +71,14 @@ export function JobDetailsScreen({
       );
       return;
     }
+    const opId = generateOperationId('resp');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('resp'),
+      operationId: opId,
       entityType: 'JOB_RESPONSE',
       payload: { jobId: job.id, decision: 'ACCEPT' },
     });
     await offlineDb.updateJobStatusLocally(job.id, JobStatus.IN_PROGRESS);
-    await syncEngine.syncNow({ pull: false }).catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     setJob({ ...job, status: JobStatus.IN_PROGRESS });
   }
 
@@ -92,8 +93,9 @@ export function JobDetailsScreen({
           text: t('jobs.details.declineConfirm'),
           style: 'destructive',
           onPress: async () => {
+            const opId = generateOperationId('resp');
             await offlineDb.enqueueOperation({
-              operationId: generateOperationId('resp'),
+              operationId: opId,
               entityType: 'JOB_RESPONSE',
               payload: {
                 jobId: job.id,
@@ -101,7 +103,7 @@ export function JobDetailsScreen({
                 reason: 'Declined from technician mobile app',
               },
             });
-            await syncEngine.syncNow({ pull: false }).catch(() => {});
+            await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
             navigation.goBack();
           },
         },

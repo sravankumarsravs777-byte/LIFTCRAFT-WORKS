@@ -22,6 +22,8 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
+import { isGoogleMapsUrl } from '../lib/google-maps-url';
+import { technicianDivisions } from '../lib/technician-department';
 import { hashPasswordPbkdf2, signShortLivedToken } from '../lib/crypto';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
 import { fail, getJwtAccessSecret, ok } from '../lib/http';
@@ -100,9 +102,12 @@ const createProjectSchema = z.object({
   targetEndDate: z.string().optional(),
 });
 
+const googleMapsUrlSchema = z.string().trim().max(2048).refine(isGoogleMapsUrl, 'Use a Google Maps HTTPS share link');
+
 const createSiteSchema = z.object({
   siteName: z.string().trim().min(2).max(150),
   registeredAddress: z.string().trim().min(4).max(500),
+  googleMapsUrl: googleMapsUrlSchema.optional(),
   registeredCoordinates: z
     .object({ lat: z.number().finite(), lng: z.number().finite() })
     .optional(),
@@ -111,6 +116,7 @@ const createSiteSchema = z.object({
 });
 
 const updateSiteSchema = z.object({
+  googleMapsUrl: googleMapsUrlSchema.nullable().optional(),
   progressPercent: z.number().min(0).max(100).optional(),
   status: z.nativeEnum(SiteStatus).optional(),
 });
@@ -1163,6 +1169,7 @@ operationsRoutes.post(
       ...(project.customerId ? { customerId: project.customerId } : {}),
       siteName: dto.siteName,
       registeredAddress: dto.registeredAddress,
+      ...(dto.googleMapsUrl ? { googleMapsUrl: dto.googleMapsUrl } : {}),
       ...(dto.registeredCoordinates ? { registeredCoordinates: dto.registeredCoordinates } : {}),
       ...(dto.contactPersonName ? { contactPersonName: dto.contactPersonName } : {}),
       ...(dto.contactPersonMobile ? { contactPersonMobile: dto.contactPersonMobile } : {}),
@@ -1203,6 +1210,7 @@ operationsRoutes.patch(
       $set.progressPercent = parsed.data.progressPercent;
     }
     if (parsed.data.status) $set.status = parsed.data.status;
+    if (parsed.data.googleMapsUrl !== undefined) $set.googleMapsUrl = parsed.data.googleMapsUrl;
 
     const db = new WorkerDb(c.env);
     const updated = await db.findOneAndUpdate<Record<string, unknown>>(
@@ -1558,6 +1566,7 @@ operationsRoutes.post(
       return fail(c, 400, 'One or more technicians not found', 'BadRequestException');
     }
     for (const tech of techs) {
+      if (typeof job.division === 'string' && !technicianDivisions({ department: tech.department, specializations: tech.specializations }).includes(job.division as BusinessDivision)) return fail(c, 400, `Technician ${String(tech.technicianCode)} is not assigned to this department`, 'BadRequestException');
       if (tech.verificationStatus !== VerificationStatus.VERIFIED || !tech.isActive) {
         return fail(
           c,
@@ -1687,6 +1696,7 @@ operationsRoutes.post(
     if (!newTech) {
       return fail(c, 404, 'Replacement technician not found', 'NotFoundException');
     }
+    if (typeof job.division === 'string' && !technicianDivisions({ department: newTech.department, specializations: newTech.specializations }).includes(job.division as BusinessDivision)) return fail(c, 400, 'Replacement technician is not assigned to this department', 'BadRequestException');
     if (
       newTech.verificationStatus !== VerificationStatus.VERIFIED ||
       !newTech.isActive

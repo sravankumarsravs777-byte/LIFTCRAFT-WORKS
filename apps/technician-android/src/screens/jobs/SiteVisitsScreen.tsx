@@ -32,7 +32,7 @@ export function SiteVisitsScreen({ navigation }: { navigation: any }) {
 
   async function onRefresh() {
     setRefreshing(true);
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ scope: 'jobs', push: false }).catch(() => {});
     await load();
     setRefreshing(false);
   }

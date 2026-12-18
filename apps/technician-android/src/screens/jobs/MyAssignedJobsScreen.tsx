@@ -170,7 +170,7 @@ export function MyAssignedJobsScreen({
             refreshing={refreshing}
             onRefresh={async () => {
               setRefreshing(true);
-              await syncEngine.syncNow().catch(() => {});
+              await syncEngine.syncNow({ scope: 'jobs', push: false }).catch(() => {});
               await loadJobs();
               setRefreshing(false);
             }}

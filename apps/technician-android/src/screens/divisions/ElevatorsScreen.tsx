@@ -30,6 +30,7 @@ export function ElevatorsScreen({ navigation }: { navigation: any }) {
   const [jobs, setJobs] = useState<CachedJobRow[]>([]);
   const [assets, setAssets] = useState<CachedAssetRow[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const [selectedJobId, setSelectedJobId] = useState('');
 
   const [assetCode, setAssetCode] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -68,16 +69,18 @@ export function ElevatorsScreen({ navigation }: { navigation: any }) {
       return;
     }
 
+    const selectedJob = jobs.find(job => job.id === selectedJobId);
+    if (!selectedJob) { setNotice('Select an assigned job first.'); return; }
     const row: CachedAssetRow = {
-      id: `asset-${assetCode.trim().toUpperCase()}`,
+      id: `asset-${selectedJob.id}-${assetCode.trim().toUpperCase()}`,
       asset_code: assetCode.trim().toUpperCase(),
       division: BusinessDivision.LIFTS_ELEVATORS,
       customer_name: customerName.trim(),
-      site_id: jobs[0]?.site_id || '',
+      site_id: selectedJob.site_id,
       site_address: siteAddress.trim(),
       asset_type: liftType,
-      capacity_or_rating: capacity.trim() || 'Standard',
-      floors_or_channels: floors.trim() || 'G+4',
+      capacity_or_rating: capacity.trim() || 'Not recorded',
+      floors_or_channels: floors.trim() || 'Not recorded',
       installation_date: installDate.trim(),
       maintenance_schedule: maintSchedule.trim(),
       notes: notes.trim(),
@@ -85,19 +88,21 @@ export function ElevatorsScreen({ navigation }: { navigation: any }) {
     };
 
     await offlineDb.saveLocalAsset(row);
-    if (jobs[0]) {
+    if (selectedJob) {
+      const opId = generateOperationId('elv-asset');
       await offlineDb.enqueueOperation({
-        operationId: generateOperationId('elv-asset'),
+        operationId: opId,
         entityType: 'SITE_PROGRESS',
         payload: {
-          jobId: jobs[0].id,
+          jobId: selectedJob.id,
           progressStatus: 'WORK_IN_PROGRESS',
           notes: `Elevator Asset ${row.asset_code} (${row.asset_type}, ${row.capacity_or_rating}, ${row.floors_or_channels}): ${row.notes || 'Recorded'}`,
         },
       });
-      await syncEngine.syncNow({ pull: false }).catch(() => {});
+      await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     }
 
+    setSelectedJobId('');
     setAssetCode('');
     setCustomerName('');
     setSiteAddress('');
@@ -184,6 +189,9 @@ export function ElevatorsScreen({ navigation }: { navigation: any }) {
 
       {showForm && (
         <LcwCard>
+          <Text style={styles.sectionHeading}>Assigned job</Text>
+          {jobs.length === 0 && <Text style={styles.sub}>Refresh My Jobs to load assignments.</Text>}
+          {jobs.map(job => <TouchableOpacity key={job.id} accessibilityRole="radio" accessibilityState={{ checked: selectedJobId === job.id }} onPress={() => setSelectedJobId(job.id)} style={{ padding: 10, marginBottom: 6, borderWidth: 1, borderRadius: 8, borderColor: selectedJobId === job.id ? colors.SECONDARY_BLUE : '#CBD5E1' }}><Text style={{ color: colors.PRIMARY_NAVY }}>{job.job_code} · {job.title}</Text></TouchableOpacity>)}
           <Text style={styles.sectionHeading}>
             {t('divisions.elevators.formTitle')}
           </Text>

@@ -44,7 +44,7 @@ export function ReportsScreen({ navigation }: { navigation: any }) {
 
   async function handleRetry(operationId: string) {
     await offlineDb.retryOperation(operationId);
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ scope: 'jobs', push: false }).catch(() => {});
     await load();
   }
 

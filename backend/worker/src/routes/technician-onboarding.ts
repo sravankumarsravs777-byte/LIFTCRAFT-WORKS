@@ -13,6 +13,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
+import { registrationDivision } from '../lib/technician-department';
 import { hashPasswordPbkdf2, sha256Hex } from '../lib/crypto';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
 import { fail, ok } from '../lib/http';
@@ -147,7 +148,7 @@ const registrationSchema = z
     emergencyContact: optionalEmergencyContactSchema,
     experienceYears: z.number().finite().min(0).max(60),
     skills: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
-    preferredDepartment: z.string().trim().min(2).max(100),
+    preferredDepartment: z.string().trim().min(2).max(100).refine(v => Boolean(registrationDivision(v)), 'Select a valid department'),
     consentAccepted: z.literal(true),
   })
   .refine(
@@ -1212,6 +1213,8 @@ technicianOnboardingRoutes.post(
     ) {
       return fail(c, 409, 'Registration request cannot be approved', 'ConflictException');
     }
+    const division = registrationDivision(request.preferredDepartment);
+    if (!division) return fail(c, 400, 'Registration department is invalid; request corrected information', 'BadRequestException');
     const actor = c.get('user')!;
     const lock = await db.findOneAndUpdate<RegistrationRequestRecord>(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
@@ -1272,7 +1275,7 @@ technicianOnboardingRoutes.post(
         emergencyContact: request.emergencyContact,
         department: request.preferredDepartment,
         designation: 'Technician',
-        specializations: [BusinessDivision.LIFTS_ELEVATORS],
+        specializations: [division],
         experienceYears: request.experienceYears,
         skills: request.skills,
         source: 'REGISTRATION',

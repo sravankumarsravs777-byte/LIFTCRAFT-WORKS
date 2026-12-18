@@ -21,6 +21,7 @@ export interface CachedSessionRecord {
   verificationStatus: string;
   isActive: boolean;
   preferredLanguage?: string;
+  specializations?: string[];
   lastSyncedAt?: string;
 }
 
@@ -54,6 +55,7 @@ export interface CachedJobRow {
   site_id: string;
   project_id: string;
   project_code: string;
+  division?: string;
   title: string;
   description: string;
   priority: string;
@@ -67,6 +69,7 @@ export interface CachedSiteRow {
   site_code: string;
   site_name: string;
   registered_address: string;
+  google_maps_url?: string | null;
   lat: number | null;
   lng: number | null;
   contact_name: string | null;
@@ -147,6 +150,7 @@ class OfflineDatabase {
         verification_status TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 0,
         preferred_language TEXT,
+        specializations_json TEXT,
         last_synced_at TEXT
       );`,
       `CREATE TABLE IF NOT EXISTS cached_sites (
@@ -244,14 +248,17 @@ class OfflineDatabase {
     } catch {
       // Column already exists on initialized databases
     }
+    try { await this.exec(`ALTER TABLE cached_session ADD COLUMN specializations_json TEXT;`); } catch { /* existing column */ }
+    try { await this.exec(`ALTER TABLE cached_sites ADD COLUMN google_maps_url TEXT;`); } catch { /* existing column */ }
+    try { await this.exec(`ALTER TABLE cached_jobs ADD COLUMN division TEXT;`); } catch { /* existing column */ }
   }
 
   async saveSession(session: CachedSessionRecord): Promise<void> {
     await this.ensureReady();
     await this.exec(
       `INSERT OR REPLACE INTO cached_session
-        (id, user_id, technician_id, technician_code, first_name, last_name, mobile, email, verification_status, is_active, preferred_language, last_synced_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        (id, user_id, technician_id, technician_code, first_name, last_name, mobile, email, verification_status, is_active, preferred_language, specializations_json, last_synced_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       [
         session.userId,
         session.technicianId,
@@ -263,6 +270,7 @@ class OfflineDatabase {
         session.verificationStatus,
         session.isActive ? 1 : 0,
         session.preferredLanguage || null,
+        JSON.stringify(session.specializations || []),
         session.lastSyncedAt || null,
       ],
     );
@@ -288,6 +296,7 @@ class OfflineDatabase {
       preferredLanguage: row.preferred_language
         ? String(row.preferred_language)
         : undefined,
+      specializations: (() => { try { const value = JSON.parse(String(row.specializations_json || '[]')); return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []; } catch { return []; } })(),
       lastSyncedAt: row.last_synced_at ? String(row.last_synced_at) : undefined,
     };
   }
@@ -307,20 +316,23 @@ class OfflineDatabase {
       verificationStatus: string;
       isActive: boolean;
       preferredLanguage?: string;
+      specializations?: string[];
     };
     jobs?: Array<Record<string, unknown>>;
     materialRequests?: Array<Record<string, unknown>>;
     notifications?: Array<Record<string, unknown>>;
-  }): Promise<void> {
+  }, updateWatermark = true): Promise<void> {
     await this.ensureReady();
 
     if (delta.technician) {
       await this.exec(
-        `UPDATE cached_session SET verification_status = ?, is_active = ?, preferred_language = COALESCE(?, preferred_language), last_synced_at = ? WHERE id = 1;`,
+        `UPDATE cached_session SET verification_status = ?, is_active = ?, preferred_language = COALESCE(?, preferred_language), specializations_json = COALESCE(?, specializations_json), last_synced_at = CASE WHEN ? = 1 THEN ? ELSE last_synced_at END WHERE id = 1;`,
         [
           delta.technician.verificationStatus,
           delta.technician.isActive ? 1 : 0,
           delta.technician.preferredLanguage || null,
+          delta.technician.specializations ? JSON.stringify(delta.technician.specializations) : null,
+          updateWatermark ? 1 : 0,
           delta.serverTimestamp,
         ],
       );
@@ -336,13 +348,14 @@ class OfflineDatabase {
       if (site._id) {
         await this.exec(
           `INSERT OR REPLACE INTO cached_sites
-            (id, site_code, site_name, registered_address, lat, lng, contact_name, contact_mobile, progress_percent, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+            (id, site_code, site_name, registered_address, google_maps_url, lat, lng, contact_name, contact_mobile, progress_percent, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
           [
             String(site._id),
             String(site.siteCode || ''),
             String(site.siteName || ''),
             String(site.registeredAddress || ''),
+            typeof site.googleMapsUrl === 'string' ? site.googleMapsUrl : null,
             typeof coords.lat === 'number' ? coords.lat : null,
             typeof coords.lng === 'number' ? coords.lng : null,
             (site.contactPersonName as string) || null,
@@ -355,14 +368,15 @@ class OfflineDatabase {
 
       await this.exec(
         `INSERT OR REPLACE INTO cached_jobs
-          (id, job_code, site_id, project_id, project_code, title, description, priority, status, checklist_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          (id, job_code, site_id, project_id, project_code, division, title, description, priority, status, checklist_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           String(j._id),
           String(j.jobCode || ''),
           String(site._id || j.siteId || ''),
           String(proj._id || j.projectId || ''),
           String(proj.projectCode || ''),
+          typeof j.division === 'string' ? j.division : null,
           String(j.title || ''),
           String(j.description || ''),
           String(j.priority || 'MEDIUM'),

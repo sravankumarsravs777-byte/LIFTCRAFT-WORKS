@@ -128,6 +128,7 @@ export function TechnicianAuthProvider({
           verificationStatus: string;
           isActive: boolean;
           preferredLanguage?: string;
+          specializations?: string[];
         };
       }>('/auth/technician/login', {
         method: 'POST',
@@ -185,6 +186,7 @@ export function TechnicianAuthProvider({
         verificationStatus: res.technician.verificationStatus,
         isActive: res.technician.isActive,
         preferredLanguage: profilePreferredLanguage,
+        specializations: res.technician.specializations || [],
       };
       await offlineDb.saveSession(nextSession);
       setSessionNotice(null);

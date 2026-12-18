@@ -66,7 +66,7 @@ class SyncEngine {
     await workManager?.cancelScheduledSync?.().catch(() => {});
   }
 
-  async syncNow(options: { pull?: boolean } = {}): Promise<{
+  async syncNow(options: { pull?: boolean; push?: boolean; operationIds?: readonly string[]; scope?: 'all' | 'jobs' | 'materials' | 'notifications' } = {}): Promise<{
     synced: number;
     failed: number;
     skippedOffline: boolean;
@@ -92,9 +92,10 @@ class SyncEngine {
         return { synced: 0, failed: 0, skippedOffline: false };
       }
 
-      const allOps = await offlineDb.getAllSyncOperations();
+      const allOps = options.push === false ? [] : await offlineDb.getAllSyncOperations();
       const pendingOps = allOps.filter((op) =>
-        [SyncStatus.PENDING, SyncStatus.FAILED].includes(op.sync_status),
+        [SyncStatus.PENDING, SyncStatus.FAILED].includes(op.sync_status) &&
+        (!options.operationIds || options.operationIds.includes(op.operation_id)),
       );
 
       for (const op of pendingOps) {
@@ -181,7 +182,8 @@ class SyncEngine {
 
       // Pull fresh assignments/materials/notifications on manual refresh.
       if (session.verificationStatus === 'VERIFIED' && session.isActive) {
-        const qs = session.lastSyncedAt
+        const scope = options.scope || 'all';
+        const qs = scope !== 'all' ? `?scope=${scope}` : session.lastSyncedAt
           ? `?since=${encodeURIComponent(session.lastSyncedAt)}`
           : '';
         const delta = await mobileApiFetch<{
@@ -190,12 +192,13 @@ class SyncEngine {
             verificationStatus: string;
             isActive: boolean;
             preferredLanguage?: string;
+            specializations?: string[];
           };
           jobs?: Array<Record<string, unknown>>;
           materialRequests?: Array<Record<string, unknown>>;
           notifications?: Array<Record<string, unknown>>;
         }>(`/sync/pull${qs}`);
-        await offlineDb.savePulledDelta(delta);
+        await offlineDb.savePulledDelta(delta, scope === 'all');
       } else {
         const verifyStatus = await mobileApiFetch<{
           verificationStatus: string;

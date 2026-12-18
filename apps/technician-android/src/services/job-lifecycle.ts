@@ -78,7 +78,9 @@ export function detectJobDivision(job: {
   title?: string;
   description?: string;
   project_code?: string;
+  division?: string;
 }): BusinessDivision {
+  if (Object.values(BusinessDivision).includes(job.division as BusinessDivision)) return job.division as BusinessDivision;
   const haystack = `${job.title || ''} ${job.description || ''} ${job.project_code || ''}`.toLowerCase();
   if (
     /\b(cctv|camera|dvr|nvr|biometric|access\s*control|surveillance|security)\b/.test(

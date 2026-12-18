@@ -14,6 +14,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
+import { technicianDivisions } from '../lib/technician-department';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
 import { fail, HttpApiError, ok } from '../lib/http';
 import { notifyCrmAdmins } from '../lib/notifications';
@@ -1084,6 +1085,8 @@ syncRoutes.get('/sync/pull', async (c) => {
   const actor = c.get('user')!;
   const techOid = toObjectId(actor.technicianId!)!;
   const userOid = toObjectId(actor.userId)!;
+  const scope = c.req.query('scope') || 'all';
+  if (!['all', 'jobs', 'materials', 'notifications'].includes(scope)) return fail(c, 400, 'Invalid sync scope', 'BadRequestException');
   const sinceRaw = c.req.query('since');
   const sinceDate = sinceRaw ? new Date(sinceRaw) : undefined;
   const updatedFilter =
@@ -1094,28 +1097,33 @@ syncRoutes.get('/sync/pull', async (c) => {
   const db = new WorkerDb(c.env);
   const [technician, jobs, materialRequests, notifications] = await Promise.all([
     db.findOne<Record<string, unknown>>(COLLECTIONS.TECHNICIANS, { _id: techOid }),
-    db.find<JobDoc>(COLLECTIONS.JOBS, {
+    (scope === 'all' || scope === 'jobs') ? db.find<JobDoc>(COLLECTIONS.JOBS, {
       activeTechnicianIds: techOid,
       ...updatedFilter,
-    }),
-    db.find<Record<string, unknown>>(COLLECTIONS.MATERIAL_REQUESTS, {
+    }) : Promise.resolve([]),
+    (scope === 'all' || scope === 'materials') ? db.find<Record<string, unknown>>(COLLECTIONS.MATERIAL_REQUESTS, {
       requestedByTechnicianId: techOid,
       ...updatedFilter,
-    }),
-    db.find<Record<string, unknown>>(
+    }) : Promise.resolve([]),
+    (scope === 'all' || scope === 'notifications') ? db.find<Record<string, unknown>>(
       COLLECTIONS.NOTIFICATIONS,
       { recipientUserId: userOid },
       { sort: { createdAt: -1 }, limit: 30 },
-    ),
+    ) : Promise.resolve([]),
   ]);
 
   const populatedJobs = await populateJobsForMobile(db, jobs);
 
   return ok(c, {
     serverTimestamp: new Date().toISOString(),
-    technician: technician ? serializeDoc(technician) : undefined,
-    jobs: populatedJobs,
-    materialRequests: materialRequests.map(serializeDoc),
-    notifications: notifications.map(serializeDoc),
+    technician: technician ? {
+      verificationStatus: technician.verificationStatus,
+      isActive: technician.isActive,
+      preferredLanguage: technician.preferredLanguage,
+      specializations: technicianDivisions({ department: technician.department, specializations: technician.specializations }),
+    } : undefined,
+    ...(scope === 'all' || scope === 'jobs' ? { jobs: populatedJobs } : {}),
+    ...(scope === 'all' || scope === 'materials' ? { materialRequests: materialRequests.map(serializeDoc) } : {}),
+    ...(scope === 'all' || scope === 'notifications' ? { notifications: notifications.map(serializeDoc) } : {}),
   });
 });
