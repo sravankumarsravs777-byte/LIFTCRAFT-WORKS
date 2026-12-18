@@ -511,7 +511,7 @@ export default function TechniciansPage() {
       )}
 
       <div className="mb-4 flex flex-wrap gap-2">
-        <button type="button" onClick={() => void loadData()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Refresh current tab</button>
+        {tab === 'pending' && <button type="button" onClick={() => void loadPending()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Refresh pending</button>}
         {canVerify && (
           <button
             type="button"

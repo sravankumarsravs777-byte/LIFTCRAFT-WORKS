@@ -221,7 +221,7 @@ export async function authorizedFetch(
   return res;
 }
 
-export async function apiFetch<T>(
+async function apiFetchOnce<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
@@ -238,6 +238,23 @@ export async function apiFetch<T>(
     throw new ApiError(message, res.status);
   }
   return json.data as T;
+}
+
+// Only concurrent identical authenticated, ordinary GETs are shared. Never cache
+// completed data, mix sessions, merge mutations or suppress explicit retries.
+const inFlightReads = new Map<string, Promise<unknown>>();
+
+export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const { accessToken } = getStoredTokens();
+  const ordinaryGet = Object.keys(options).every((key) => key === 'method') && (!options.method || options.method.toUpperCase() === 'GET');
+  const key = ordinaryGet && accessToken ? accessToken + '\n' + path : null;
+  if (!key) return apiFetchOnce<T>(path, options);
+  const existing = inFlightReads.get(key);
+  if (existing) return existing as Promise<T>;
+  const request = apiFetchOnce<T>(path, options);
+  inFlightReads.set(key, request);
+  try { return await request; }
+  finally { if (inFlightReads.get(key) === request) inFlightReads.delete(key); }
 }
 
 export async function fetchPaginated<T>(

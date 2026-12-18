@@ -702,6 +702,7 @@ export default function EnquiriesPage() {
       )}
 
       <DataTable
+          onRefresh={() => void loadEnquiries()}
         columns={columns}
         rows={rows}
         rowKey={(r) => r._id}

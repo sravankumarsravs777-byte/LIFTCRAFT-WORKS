@@ -106,3 +106,27 @@ assert(materials.includes("enabled: tab === 'requests'"));
 assert(materials.includes("enabled: tab === 'transactions'"));
 assert(!materials.includes('loadData();\n  }, [loadData])'));
 console.log('PASS targeted dashboard one-endpoint refresh, selected-record search, department tab isolation');
+
+// Execute the actual authenticated GET coalescer with mock sessions and transport.
+const clientCode = fs.readFileSync(new URL('../apps/crm/modules/api-client.ts', import.meta.url), 'utf8');
+const coalescer = clientCode.slice(clientCode.indexOf('const inFlightReads ='), clientCode.indexOf('export async function fetchPaginated'));
+let clientCalls = 0, finishGet, mockToken = 'test-session';
+const {apiFetch: coalescedFetch} = load(coalescer, ['apiFetch'], {
+  getStoredTokens: () => ({accessToken: mockToken}),
+  apiFetchOnce: async (path, options) => {
+    clientCalls++;
+    if (options.method === 'POST') return {ok: true};
+    return new Promise(resolve => { finishGet = resolve; });
+  },
+});
+const firstRead = coalescedFetch('/example');
+const secondRead = coalescedFetch('/example');
+assert.equal(clientCalls, 1);
+finishGet({ok:true}); await Promise.all([firstRead, secondRead]);
+const manualRead = coalescedFetch('/example'); assert.equal(clientCalls, 2);
+finishGet({ok:true}); await manualRead;
+await Promise.all([coalescedFetch('/example', {method:'POST'}), coalescedFetch('/example', {method:'POST'})]);
+assert.equal(clientCalls, 4);
+mockToken = 'another-test-session';
+const newSessionRead = coalescedFetch('/example'); assert.equal(clientCalls, 5); finishGet({ok:true}); await newSessionRead;
+console.log('PASS concurrent same-session GET deduplication; later manual refresh and writes remain independent');

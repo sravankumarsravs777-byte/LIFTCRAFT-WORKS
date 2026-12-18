@@ -414,7 +414,7 @@ export default function MaterialsPage() {
         </div>
       )}
 
-      <div className="mb-3 flex flex-wrap gap-2"><button type="button" onClick={() => void loadData()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Refresh current tab</button><button type="button" onClick={() => void refreshLowStock()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load low stock</button></div>
+      <div className="mb-3 flex flex-wrap gap-2"><button type="button" onClick={() => void refreshLowStock()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load low stock</button></div>
       {lowStockItems.length > 0 && (
         <div className="mb-4 rounded-xl border border-lcw-navy/25 bg-lcw-white p-4 text-xs text-lcw-navy">
           <strong>Low Stock Alert ({lowStockItems.length}):</strong>{' '}

@@ -243,6 +243,7 @@ export default function CustomersPage() {
       )}
 
       <DataTable
+          onRefresh={() => void loadCustomers()}
         columns={columns}
         rows={rows}
         rowKey={(r) => r._id}

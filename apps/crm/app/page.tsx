@@ -175,8 +175,8 @@ type DashboardSectionState = 'loading' | 'ready' | 'error';
 
 export default function CrmDashboardPage() {
   const { user, loading, hasPermission, isSuperAdmin } = useAuth();
-  const { workspace } = useWorkspace();
-  const isOverview = workspace === 'overview';
+  const { workspace, choices } = useWorkspace();
+  const isOverview = workspace === 'overview' && choices.includes('overview');
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [financeExtra, setFinanceExtra] = useState<FinanceExtraSummary | null>(null);
   const [enquiries, setEnquiries] = useState<EnquirySummaryRow[]>([]);
@@ -206,7 +206,7 @@ export default function CrmDashboardPage() {
     };
   }, []);
 
-  const canDashboard = isOverview && hasPermission('dashboard.read');
+  const canDashboard = isOverview && choices.includes('overview') && hasPermission('dashboard.read');
   const canEnquiries = workspace === 'sales' && hasPermission('enquiries.read');
   const canQuotations = workspace === 'sales' && hasPermission('quotations.read');
   const canFinance = (isOverview || workspace === 'finance') && hasPermission('finance.read');

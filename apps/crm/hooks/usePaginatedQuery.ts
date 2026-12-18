@@ -300,6 +300,7 @@ export function useServerTable<
     hasNextPage: meta.hasNextPage,
     hasPreviousPage: meta.hasPreviousPage,
     tableProps: {
+      onRefresh: reload,
       rows,
       loading,
       error,

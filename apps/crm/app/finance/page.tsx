@@ -898,7 +898,7 @@ export default function FinancePage() {
 
       <div className="mb-3 flex flex-wrap gap-2">
         <button type="button" disabled={summaryLoading} onClick={() => void refreshSummary()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue disabled:opacity-50">{summaryLoading ? 'Loading…' : 'Load finance totals'}</button>
-        <button type="button" disabled={gstLoading || statementLoading} onClick={() => void loadFinance()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue disabled:opacity-50">Refresh current tab</button>
+        {tab === 'gst' && <button type="button" disabled={gstLoading} onClick={() => void refreshGst()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue disabled:opacity-50">Refresh GST report</button>}
       </div>
       {summary && (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

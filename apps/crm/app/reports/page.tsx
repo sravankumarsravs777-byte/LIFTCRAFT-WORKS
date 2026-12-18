@@ -84,7 +84,6 @@ export default function ReportsPage() {
     <CrmShell
       title="Operational Reports"
       subtitle="Select a report to load only that report."
-      actions={<button type="button" className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue" onClick={() => ({ sites: siteTable, technicians: techTable, jobs: jobTable, materials: matTable, amc: amcTable })[tab].reload()}>Refresh</button>}
     >
       {error && (
         <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">

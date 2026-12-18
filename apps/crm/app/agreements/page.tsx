@@ -631,6 +631,7 @@ export default function AgreementsPage() {
 
       {/* Agreements Table */}
       <DataTable
+          onRefresh={() => void loadAgreements()}
         rows={rows}
         columns={columns}
         rowKey={(r) => r._id}
