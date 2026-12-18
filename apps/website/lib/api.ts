@@ -1,7 +1,7 @@
 import { ServiceCategory } from '@lcw/shared';
+import { resolveWebsiteApiBaseUrl } from './api-base';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+const API_BASE = resolveWebsiteApiBaseUrl();
 
 export interface UploadedImageRef {
   storageKey: string;
@@ -15,7 +15,7 @@ export interface SubmitEnquiryPayload {
   email?: string;
   serviceCategory: ServiceCategory;
   location: string;
-  projectDescription: string;
+  projectDescription?: string;
   attachmentKeys?: string[];
   sourcePage?: string;
   websitePage?: string;
@@ -53,20 +53,32 @@ async function safeParseJson(res: Response): Promise<{
   }
 }
 
+// No health probe, background retry or fallback to another environment.
+async function requestEnquiry(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new Error('Unable to connect right now. Your details are still here. Please try again or contact us directly.');
+  }
+}
+
+function responseError(res: Response, fallback: string, json: Awaited<ReturnType<typeof safeParseJson>>): string {
+  if (res.status === 429) return 'Too many requests. Please wait a minute and try again.';
+  if (res.status >= 500) return 'Our enquiry service is temporarily unavailable. Your details are still here. Please try again or contact us directly.';
+  return Array.isArray(json?.message) ? json.message.join(', ') : json?.message || fallback;
+}
+
 export async function uploadEnquiryImage(file: File): Promise<UploadedImageRef> {
   const formData = new FormData();
   formData.append('file', file);
 
-  const res = await fetch(`${API_BASE}/public/uploads/enquiry-image`, {
+  const res = await requestEnquiry(`${API_BASE}/public/uploads/enquiry-image`, {
     method: 'POST',
     body: formData,
   });
   const json = await safeParseJson(res);
   if (!res.ok || !json?.success) {
-    const msg = Array.isArray(json?.message)
-      ? json.message.join(', ')
-      : json?.message || `Image upload failed (HTTP ${res.status})`;
-    throw new Error(msg);
+    throw new Error(responseError(res, `Image upload failed (HTTP ${res.status})`, json));
   }
   return json.data as UploadedImageRef;
 }
@@ -74,18 +86,16 @@ export async function uploadEnquiryImage(file: File): Promise<UploadedImageRef> 
 export async function submitPublicEnquiry(
   payload: SubmitEnquiryPayload,
 ): Promise<SubmitEnquiryResponse> {
-  const res = await fetch(`${API_BASE}/public/enquiries`, {
+  const res = await requestEnquiry(`${API_BASE}/public/enquiries`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
   const json = await safeParseJson(res);
   if (!res.ok || !json?.success) {
-    const msg = Array.isArray(json?.message)
-      ? json.message.join(', ')
-      : json?.message ||
-        `Unable to submit enquiry (HTTP ${res.status}). Please check your details.`;
-    throw new Error(msg);
+    throw new Error(responseError(res, `Unable to submit enquiry (HTTP ${res.status}). Please check your details.`, json));
   }
-  return json.data as SubmitEnquiryResponse;
+  const data = json.data as SubmitEnquiryResponse | undefined;
+  if (!data?.enquiryCode) throw new Error('Submission could not be confirmed. Please contact us before trying again.');
+  return data;
 }

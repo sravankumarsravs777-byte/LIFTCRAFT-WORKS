@@ -16,8 +16,15 @@ jobs:
           version: 12.26.0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
+      - name: Guard against tracked environment or secret files
+        run: |
+          TRACKED_SECRETS=$(git ls-files | grep -E '(^|/)(\.dev\.vars(\..+)?|\.env(\..+)?)$' | grep -vE '\.(example|sample|template)$' || true)
+          if [ -n "$TRACKED_SECRETS" ]; then
+            echo "Stop: tracked secret or environment files detected."
+            exit 1
+          fi
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
       - run: pnpm run typecheck
