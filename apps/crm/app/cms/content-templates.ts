@@ -1,4 +1,4 @@
-import { SERVICE_PAGES } from '@lcw/shared';
+import { SERVICE_PAGES } from '@lcw/shared/dist/content/services';
 
 export type CmsItem = { label: string; value?: string; href?: string; description?: string };
 export type CmsSection = { key: string; type: string; heading?: string; subheading?: string; body?: string; ctaLabel?: string; ctaHref?: string; mediaUrl?: string; mediaAlt?: string; videoUrl?: string; items?: CmsItem[] };

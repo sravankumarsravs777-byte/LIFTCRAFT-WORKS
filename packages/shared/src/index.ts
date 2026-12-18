@@ -8,4 +8,3 @@ export * from './validation';
 
 export * from './utils/cms-media';
 
-export * from './content/services';
