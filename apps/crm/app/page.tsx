@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BusinessDivision,
   InvoiceStatus,
@@ -14,10 +14,8 @@ import { CrmIcon, CrmIconName } from '../components/CrmIcons';
 import { CrmShell } from '../components/CrmShell';
 import {
   FunnelStage,
-  LeadConversionChart,
   MonthlyRevenueChart,
   PipelineStage,
-  SalesPipelineCard,
 } from '../components/DashboardCharts';
 import { StatusBadge } from '../components/StatusBadge';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -25,6 +23,8 @@ import { LoadingSkeleton } from '../components/ui/LoadingSkeleton';
 import { StatCard } from '../components/ui/StatCard';
 import { LCWPageLoader, LCWSyncLoader } from '../components/loaders/LcwLoaders';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../hooks/useWorkspace';
+import { isWorkspaceHref, WORKSPACES } from '../modules/workspaces';
 import { apiFetch } from '../modules/api-client';
 
 interface ActiveProjectSummary {
@@ -170,8 +170,13 @@ interface ModuleTileItem {
   iconStyle: string;
 }
 
+type DashboardSection = 'summary' | 'enquiries' | 'quotations' | 'finance' | 'invoices' | 'technicians' | 'approvals' | 'amc';
+type DashboardSectionState = 'loading' | 'ready' | 'error';
+
 export default function CrmDashboardPage() {
   const { user, loading, hasPermission, isSuperAdmin } = useAuth();
+  const { workspace } = useWorkspace();
+  const isOverview = workspace === 'overview';
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [financeExtra, setFinanceExtra] = useState<FinanceExtraSummary | null>(null);
   const [enquiries, setEnquiries] = useState<EnquirySummaryRow[]>([]);
@@ -180,12 +185,13 @@ export default function CrmDashboardPage() {
   const [technicians, setTechnicians] = useState<TechnicianSummaryRow[]>([]);
   const [pendingTechRequests, setPendingTechRequests] = useState<number>(0);
   const [expiringAmcs, setExpiringAmcs] = useState<AmcExpiringRow[]>([]);
-  const [loadingData, setLoadingData] = useState(true);
+  const [sectionStates, setSectionStates] = useState<Partial<Record<DashboardSection, DashboardSectionState>>>({});
+  const requestsInFlight = useRef(new Set<DashboardSection>());
+  const loadingData = sectionStates.summary === 'loading';
   const [error, setError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [showOverviewKpis, setShowOverviewKpis] = useState(true);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
-  const [refreshVersion, setRefreshVersion] = useState(0);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -200,140 +206,86 @@ export default function CrmDashboardPage() {
     };
   }, []);
 
-  const canDashboard = hasPermission('dashboard.read');
-  const canEnquiries = hasPermission('enquiries.read');
-  const canQuotations = hasPermission('quotations.read');
-  const canFinance = hasPermission('finance.read');
-  const canTechnicians = hasPermission('technicians.read');
-  const canVerifyTech = hasPermission('technicians.verify');
-  const canProjects = hasPermission('projects.read');
+  const canDashboard = isOverview && hasPermission('dashboard.read');
+  const canEnquiries = workspace === 'sales' && hasPermission('enquiries.read');
+  const canQuotations = workspace === 'sales' && hasPermission('quotations.read');
+  const canFinance = (isOverview || workspace === 'finance') && hasPermission('finance.read');
+  const canTechnicians = workspace === 'people' && hasPermission('technicians.read');
+  const canVerifyTech = workspace === 'people' && hasPermission('technicians.verify');
+  const canProjects = workspace === 'operations' && hasPermission('projects.read');
 
-  useEffect(() => {
-    if (loading || !user) return;
-    let active = true;
-    setLoadingData(true);
-    setError(null);
-
-    const requests: Promise<void>[] = [];
-
-    if (canDashboard) {
-      requests.push(
-        apiFetch<DashboardSummary>('/dashboard/summary')
-          .then((res) => {
-            if (active) {
-              setSummary(res);
-              setLastSyncedAt(new Date().toLocaleTimeString('en-IN', {
-                hour: '2-digit',
-                minute: '2-digit',
-              }));
-            }
-          })
-          .catch((err) => {
-            if (active) {
-              setError(
-                err instanceof Error ? err.message : 'Failed to load dashboard',
-              );
-            }
-          }),
-      );
-    }
-
-    if (canEnquiries) {
-      requests.push(
-        apiFetch<{ items: EnquirySummaryRow[] }>('/enquiries?limit=100')
-          .then((res) => {
-            if (active) setEnquiries(res.items || []);
-          })
-          .catch(() => {}),
-      );
-    }
-
-    if (canQuotations) {
-      requests.push(
-        apiFetch<{ items: QuotationSummaryRow[] }>('/quotations?limit=100')
-          .then((res) => {
-            if (active) setQuotations(res.items || []);
-          })
-          .catch(() => {}),
-      );
-    }
-
-    if (canFinance) {
-      requests.push(
-        apiFetch<FinanceExtraSummary>('/finance/summary')
-          .then((res) => {
-            if (active) setFinanceExtra(res);
-          })
-          .catch(() => {}),
-      );
-      requests.push(
-        apiFetch<{ items: InvoiceSummaryRow[] }>('/finance/invoices?limit=50')
-          .then((res) => {
-            if (active) setInvoices(res.items || []);
-          })
-          .catch(() => {}),
-      );
-    }
-
-    if (canTechnicians) {
-      requests.push(
-        apiFetch<{ items: TechnicianSummaryRow[] }>('/technicians?limit=100')
-          .then((res) => {
-            if (active) setTechnicians(res.items || []);
-          })
-          .catch(() => {}),
-      );
-    }
-
-    if (canVerifyTech) {
-      requests.push(
-        apiFetch<{ items?: unknown[]; total?: number }>(
-          '/technician-registration-requests?status=PENDING_APPROVAL',
-        )
-          .then((res) => {
-            if (active) {
-              setPendingTechRequests(
-                typeof res.total === 'number'
-                  ? res.total
-                  : Array.isArray(res.items)
-                    ? res.items.length
-                    : 0,
-              );
-            }
-          })
-          .catch(() => {}),
-      );
-    }
-
-    if (canProjects) {
-      requests.push(
-        apiFetch<AmcExpiringRow[]>('/amc/expiring')
-          .then((res) => {
-            if (active) setExpiringAmcs(Array.isArray(res) ? res : []);
-          })
-          .catch(() => {}),
-      );
-    }
-
-    Promise.all(requests).finally(() => {
-      if (active) setLoadingData(false);
-    });
-
-    return () => {
-      active = false;
+  // No dashboard data loads on mount, focus, reconnect or navigation. A button
+  // loads exactly its own section; the summary does not download full lists.
+  async function refreshSection(section: DashboardSection) {
+    const allowed: Record<DashboardSection, boolean> = {
+      summary: canDashboard, enquiries: canEnquiries, quotations: canQuotations,
+      finance: workspace === 'finance' && canFinance, invoices: workspace === 'finance' && canFinance, technicians: canTechnicians,
+      approvals: canVerifyTech, amc: canProjects,
     };
-  }, [
-    loading,
-    user,
-    canDashboard,
-    canEnquiries,
-    canQuotations,
-    canFinance,
-    canTechnicians,
-    canVerifyTech,
-    canProjects,
-    refreshVersion,
-  ]);
+    if (loading || !user || !allowed[section] || requestsInFlight.current.has(section)) return;
+    requestsInFlight.current.add(section);
+    setSectionStates((prev) => ({ ...prev, [section]: 'loading' }));
+    setError(null);
+    try {
+      switch (section) {
+        case 'summary': {
+          const data = await apiFetch<DashboardSummary>('/dashboard/summary');
+          setSummary(data);
+          setLastSyncedAt(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
+          break;
+        }
+        case 'enquiries': {
+          const data = await apiFetch<{ items: EnquirySummaryRow[] }>('/enquiries?limit=100');
+          setEnquiries(data.items || []);
+          break;
+        }
+        case 'quotations': {
+          const data = await apiFetch<{ items: QuotationSummaryRow[] }>('/quotations?limit=100');
+          setQuotations(data.items || []);
+          break;
+        }
+        case 'finance':
+          setFinanceExtra(await apiFetch<FinanceExtraSummary>('/finance/summary'));
+          break;
+        case 'invoices': {
+          const data = await apiFetch<{ items: InvoiceSummaryRow[] }>('/finance/invoices?limit=50');
+          setInvoices(data.items || []);
+          break;
+        }
+        case 'technicians': {
+          const data = await apiFetch<{ items: TechnicianSummaryRow[] }>('/technicians?limit=100');
+          setTechnicians(data.items || []);
+          break;
+        }
+        case 'approvals': {
+          const data = await apiFetch<{ items?: unknown[]; total?: number }>('/technician-registration-requests?status=PENDING_APPROVAL');
+          setPendingTechRequests(typeof data.total === 'number' ? data.total : data.items?.length || 0);
+          break;
+        }
+        case 'amc': {
+          const data = await apiFetch<AmcExpiringRow[]>('/amc/expiring');
+          setExpiringAmcs(Array.isArray(data) ? data : []);
+          break;
+        }
+      }
+      setSectionStates((prev) => ({ ...prev, [section]: 'ready' }));
+    } catch (err) {
+      setSectionStates((prev) => ({ ...prev, [section]: 'error' }));
+      setError(err instanceof Error ? err.message : 'Request failed. Select refresh to retry.');
+    } finally {
+      requestsInFlight.current.delete(section);
+    }
+  }
+
+  const detailSections: Array<{ key: DashboardSection; label: string; allowed: boolean }> = [
+    { key: 'enquiries', label: 'Lead metrics', allowed: canEnquiries },
+    { key: 'quotations', label: 'Quotation metrics', allowed: canQuotations },
+    { key: 'finance', label: 'Overdue invoices', allowed: workspace === 'finance' && canFinance },
+    { key: 'invoices', label: 'Invoice balances', allowed: workspace === 'finance' && canFinance },
+    { key: 'technicians', label: 'Technician KYC', allowed: canTechnicians },
+    { key: 'approvals', label: 'Registration approvals', allowed: canVerifyTech },
+    { key: 'amc', label: 'AMC visits', allowed: canProjects },
+  ];
 
   const latestMonthInvoiced = useMemo(() => {
     const list = summary?.monthlyAnalytics;
@@ -481,7 +433,7 @@ export default function CrmDashboardPage() {
 
   const alerts = useMemo(() => {
     const list: Array<{ label: string; href: string; tone: 'error' | 'warning' }> = [];
-    const newLeadsWaiting = enquiries.filter(
+    const newLeadsWaiting = summary?.newEnquiries ?? enquiries.filter(
       (e) => e.leadStatus === LeadStatus.NEW,
     ).length;
     if (newLeadsWaiting > 0) {
@@ -491,7 +443,7 @@ export default function CrmDashboardPage() {
         tone: 'warning',
       });
     }
-    const awaitingQuotes = quotations.filter(
+    const awaitingQuotes = summary?.pendingQuotations ?? quotations.filter(
       (q) =>
         q.status === QuotationStatus.DRAFT ||
         q.status === QuotationStatus.SENT ||
@@ -731,6 +683,16 @@ export default function CrmDashboardPage() {
         permission: 'settings.payment.manage',
         iconStyle: 'bg-slate-100 text-lcw-navy',
       },
+      { key: 'sites', label: 'Sites', icon: 'sites', href: '/sites', permission: 'sites.read', iconStyle: 'bg-slate-100 text-lcw-navy' },
+      { key: 'documents', label: 'Documents', icon: 'documents', href: '/documents', permission: 'projects.read', iconStyle: 'bg-slate-100 text-lcw-navy' },
+      { key: 'attendance', label: 'Attendance', icon: 'attendance', href: '/employees?tab=attendance', permission: 'employees.read', iconStyle: 'bg-slate-100 text-lcw-navy' },
+      { key: 'audit', label: 'Audit Logs', icon: 'audit', href: '/audit-logs', permission: 'audit.read', iconStyle: 'bg-slate-100 text-lcw-navy' },
+      { key: 'integrations', label: 'Integrations', icon: 'cms', href: '/settings/integrations', permission: 'settings.payment.manage', superAdminOnly: true, iconStyle: 'bg-slate-100 text-lcw-navy' },
+      { key: 'portfolio', label: 'Portfolio', icon: 'projects', href: '/portfolio', permission: 'portfolio.read', superAdminOnly: true, iconStyle: 'bg-slate-100 text-lcw-navy' },
+      { key: 'testimonials', label: 'Testimonials', icon: 'customers', href: '/testimonials-cms', permission: 'testimonials.read', superAdminOnly: true, iconStyle: 'bg-slate-100 text-lcw-navy' },
+      { key: 'media', label: 'Media', icon: 'media', href: '/media-library', permission: 'media.read', superAdminOnly: true, iconStyle: 'bg-slate-100 text-lcw-navy' },
+      { key: 'blog', label: 'Blog', icon: 'blog', href: '/blog-cms', permission: 'blog.read', superAdminOnly: true, iconStyle: 'bg-slate-100 text-lcw-navy' },
+      { key: 'seo', label: 'SEO', icon: 'seo', href: '/seo', permission: 'seo.read', superAdminOnly: true, iconStyle: 'bg-slate-100 text-lcw-navy' },
       ...(isSuperAdmin
         ? [
             {
@@ -757,6 +719,7 @@ export default function CrmDashboardPage() {
 
   const visibleTiles = moduleTiles.filter(
     (tile) =>
+      (tile.href ? isWorkspaceHref(workspace, tile.href) : isOverview) &&
       (!tile.superAdminOnly || isSuperAdmin) &&
       (!tile.permission || hasPermission(tile.permission)),
   );
@@ -779,11 +742,6 @@ export default function CrmDashboardPage() {
             <LoadingSkeleton variant="panel" count={5} />
           </div>
         </div>
-      ) : !canDashboard ? (
-        <EmptyState
-          title="Role Workspace Ready"
-          description="Use the left sidebar, mobile navigation, or Global Search (Ctrl+K) to access your assigned CRM modules."
-        />
       ) : (
         <div className="space-y-5">
           {/* Screenshot-Reference Navy Hero Band + Floating Welcome User Card */}
@@ -793,7 +751,7 @@ export default function CrmDashboardPage() {
                 <div className="flex items-center gap-3">
                   <BrandLogo tone="dark" compact />
                   <span className="hidden rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-200 sm:inline-block">
-                    Enterprise CRM
+                    {WORKSPACES.find((w) => w.id === workspace)?.label || 'CRM'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -803,8 +761,8 @@ export default function CrmDashboardPage() {
                       message="Syncing..."
                     />
                   )}
-                  {isSuperAdmin && (
-                    <Link
+                  {isSuperAdmin && workspace === 'website' && (
+                    <Link prefetch={false}
                       href="/cms"
                       className="rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-white/20"
                     >
@@ -844,8 +802,8 @@ export default function CrmDashboardPage() {
             </div>
           </section>
 
-          {/* System / API / Sync Status Banner */}
-          <div
+          {/* The organization-wide summary is only requested from the executive workspace. */}
+          {canDashboard && <div
             className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs font-semibold ${
               isOnline && !error
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
@@ -872,7 +830,7 @@ export default function CrmDashboardPage() {
             <button
               type="button"
               disabled={loadingData}
-              onClick={() => setRefreshVersion((value) => value + 1)}
+              onClick={() => void refreshSection('summary')}
               className="rounded-lg border border-current bg-white px-3 py-1 text-xs font-semibold disabled:opacity-50"
             >
               {loadingData ? 'Refreshing…' : 'Refresh dashboard'}
@@ -884,13 +842,13 @@ export default function CrmDashboardPage() {
                   : 'border-amber-300 bg-white text-amber-700'
               }`}
             >
-              {isOnline && !error ? 'SYNCED' : 'RETRY'}
+              {!isOnline || error ? 'RETRY' : lastSyncedAt ? 'SYNCED' : 'NOT LOADED'}
             </span>
-          </div>
+          </div>}
 
           {/* Quick Actions Bar + Enterprise CRM Application Launcher */}
           <section aria-label="CRM Quick Actions and Applications" className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-lcw-white px-4 py-3 shadow-sm">
+            {quickActions.some((qa) => hasPermission(qa.permission) && isWorkspaceHref(workspace, qa.href)) && <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-lcw-white px-4 py-3 shadow-sm">
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-lcw-blue" />
                 <span className="text-xs font-extrabold uppercase tracking-wider text-lcw-navy">
@@ -899,9 +857,9 @@ export default function CrmDashboardPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {quickActions
-                  .filter((qa) => hasPermission(qa.permission))
+                  .filter((qa) => hasPermission(qa.permission) && isWorkspaceHref(workspace, qa.href))
                   .map((qa) => (
-                    <Link
+                    <Link prefetch={false}
                       key={qa.href}
                       href={qa.href}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F5F6F8] px-3 py-1.5 text-xs font-bold text-lcw-navy transition-colors hover:border-lcw-blue hover:bg-blue-50 hover:text-lcw-blue"
@@ -911,7 +869,7 @@ export default function CrmDashboardPage() {
                     </Link>
                   ))}
               </div>
-            </div>
+            </div>}
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
               {visibleTiles.map((tile) => {
@@ -956,7 +914,7 @@ export default function CrmDashboardPage() {
                 }
 
                 return (
-                  <Link
+                  <Link prefetch={false}
                     key={tile.key}
                     href={tile.href || '/'}
                     className="block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue"
@@ -968,11 +926,36 @@ export default function CrmDashboardPage() {
             </div>
           </section>
 
+          {canDashboard && !summary && !loadingData && (
+            <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">Select Refresh dashboard to load live totals.</p>
+          )}
+          {detailSections.some((item) => item.allowed) && <details className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+            <summary className="cursor-pointer text-xs font-bold text-lcw-navy">Optional detailed metrics</summary>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {detailSections.filter((item) => item.allowed).map((item) => (
+                <button key={item.key} type="button" disabled={sectionStates[item.key] === 'loading'}
+                  onClick={() => void refreshSection(item.key)}
+                  className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-semibold text-lcw-blue disabled:opacity-50">
+                  {sectionStates[item.key] === 'loading' ? 'Loading…' : sectionStates[item.key] === 'ready' ? 'Refresh' : 'Load'} {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 space-y-1 text-xs text-slate-600">
+              {workspace === 'sales' && sectionStates.enquiries === 'ready' && <p>Lead conversion: {leadFunnelData.conversionRate}% ({leadFunnelData.convertedCount}/{leadFunnelData.totalLeads} loaded)</p>}
+              {workspace === 'sales' && sectionStates.quotations === 'ready' && <p>Quotation success: {pipelineData.successRate}% (loaded quotations)</p>}
+              {workspace === 'finance' && sectionStates.finance === 'ready' && <p>Overdue invoices: {financeExtra?.overdueInvoicesCount ?? 0}</p>}
+              {workspace === 'finance' && sectionStates.invoices === 'ready' && <p>Outstanding invoices: {invoices.filter((inv) => inv.balanceDue > 0).length} in loaded records</p>}
+              {workspace === 'people' && sectionStates.technicians === 'ready' && <p>Verified active: {technicianBreakdown.verifiedActive} · Pending KYC: {technicianBreakdown.pendingKyc}</p>}
+              {workspace === 'people' && sectionStates.approvals === 'ready' && <p>Pending registration approvals: {pendingTechRequests}</p>}
+              {workspace === 'operations' && sectionStates.amc === 'ready' && <p>Expiring AMC visits: {expiringAmcs.length}</p>}
+            </div>
+          </details>}
+
           {/* Important Action Alerts */}
-          {alerts.length > 0 && (
+          {isOverview && alerts.length > 0 && (
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {alerts.map((al, i) => (
-                <Link
+                <Link prefetch={false}
                   key={i}
                   href={al.href}
                   className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition-colors ${
@@ -989,7 +972,7 @@ export default function CrmDashboardPage() {
           )}
 
           {/* 8 Live Business KPI Cards */}
-          {showOverviewKpis && (
+          {isOverview && showOverviewKpis && summary && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <StatCard
                 label="New Enquiries"
@@ -1038,7 +1021,7 @@ export default function CrmDashboardPage() {
               <StatCard
                 label="Active Technicians"
                 value={summary ? summary.activeTechnicians : 0}
-                hint={`${technicianBreakdown.verifiedActive} KYC verified`}
+                hint={sectionStates.technicians === 'ready' ? `${technicianBreakdown.verifiedActive} KYC verified` : 'Active technician count'}
                 icon="technicians"
                 accent="emerald"
                 href="/technicians"
@@ -1063,57 +1046,33 @@ export default function CrmDashboardPage() {
           )}
 
           {/* Row 2: Business Performance + Priorities + Sales Pipeline */}
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-            <div className="space-y-4 xl:col-span-5">
+          {isOverview && summary && <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            <div className="space-y-4 xl:col-span-7">
               {canFinance && summary ? (
                 <>
                   <MonthlyRevenueChart data={summary.monthlyAnalytics || []} />
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-sm">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        Lead Conversion Rate
-                      </p>
-                      <p className="mt-1 text-xl font-extrabold text-lcw-navy">
-                        {leadFunnelData.conversionRate}%
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {leadFunnelData.convertedCount} of {leadFunnelData.totalLeads} leads converted
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-sm">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        Quotation Success Rate
-                      </p>
-                      <p className="mt-1 text-xl font-extrabold text-lcw-success">
-                        {pipelineData.successRate}%
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        Accepted vs closed proposals
-                      </p>
-                    </div>
-                  </div>
                 </>
               ) : (
                 <EmptyState
                   icon="finance"
                   title="Business Performance"
-                  description="Revenue analytics display for roles with Finance read access."
+                  description={canFinance ? 'Refresh dashboard to view revenue analytics.' : 'Requires Finance read permission.'}
                 />
               )}
             </div>
 
             {/* Today's Priority Tasks */}
-            <section className="rounded-xl border border-slate-200/90 bg-lcw-white p-5 shadow-sm xl:col-span-4">
+            <section className="rounded-xl border border-slate-200/90 bg-lcw-white p-5 shadow-sm xl:col-span-5">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
                   <h2 className="text-sm font-bold text-lcw-navy sm:text-base">
                     Today&apos;s Priorities ({priorityTasks.length})
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Open service jobs, lead follow-ups &amp; AMC visits
+                    Service jobs scheduled for today
                   </p>
                 </div>
-                <Link
+                <Link prefetch={false}
                   href="/jobs"
                   className="text-xs font-semibold text-lcw-blue hover:underline"
                 >
@@ -1122,7 +1081,7 @@ export default function CrmDashboardPage() {
               </div>
               {priorityTasks.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500">
-                  No open service tasks, scheduled follow-ups, or AMC visits pending right now.
+                  {summary ? 'No service jobs in the loaded summary.' : 'Refresh dashboard to load service jobs.'}
                 </div>
               ) : (
                 <ul className="mt-3 divide-y divide-slate-100">
@@ -1130,7 +1089,7 @@ export default function CrmDashboardPage() {
                     <li key={task.id} className="py-3 text-xs">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <Link
+                          <Link prefetch={false}
                             href={task.href}
                             className="block truncate font-bold text-lcw-navy hover:text-lcw-blue"
                           >
@@ -1153,33 +1112,12 @@ export default function CrmDashboardPage() {
               )}
             </section>
 
-            {/* Sales Pipeline Snapshot */}
-            <div className="space-y-4 xl:col-span-3">
-              {canQuotations ? (
-                <SalesPipelineCard
-                  stages={pipelineData.stages}
-                  totalValue={pipelineData.totalValue}
-                />
-              ) : canEnquiries ? (
-                <LeadConversionChart
-                  stages={leadFunnelData.stages}
-                  totalLeads={leadFunnelData.totalLeads}
-                  convertedCount={leadFunnelData.convertedCount}
-                />
-              ) : (
-                <EmptyState
-                  icon="quotations"
-                  title="Sales Pipeline"
-                  description="Pipeline metrics require Quotation or Enquiry read permission."
-                />
-              )}
-            </div>
-          </div>
+          </div>}
 
           {/* Row 3: Active Projects Table + Recent Activity + Quick Actions */}
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          {isOverview && summary && <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
             {/* Active Projects Progress Table */}
-            <section className="rounded-xl border border-slate-200/90 bg-lcw-white p-5 shadow-sm xl:col-span-5">
+            <section className="rounded-xl border border-slate-200/90 bg-lcw-white p-5 shadow-sm xl:col-span-7">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
                   <h2 className="text-sm font-bold text-lcw-navy sm:text-base">
@@ -1190,7 +1128,7 @@ export default function CrmDashboardPage() {
                   </p>
                 </div>
                 {canProjects && (
-                  <Link
+                  <Link prefetch={false}
                     href="/projects"
                     className="text-xs font-semibold text-lcw-blue hover:underline"
                   >
@@ -1208,7 +1146,7 @@ export default function CrmDashboardPage() {
                   {/* Mobile cards */}
                   <div className="mt-3 space-y-2.5 md:hidden">
                     {(summary?.activeProjectsList || []).map((proj) => (
-                      <Link
+                      <Link prefetch={false}
                         key={proj._id}
                         href="/projects"
                         className="block rounded-xl border border-slate-200/90 bg-slate-50/50 p-3 transition-colors hover:border-lcw-blue hover:bg-lcw-light/30"
@@ -1283,7 +1221,7 @@ export default function CrmDashboardPage() {
                                   className="h-9 w-12 shrink-0 rounded-lg border border-slate-200 object-cover"
                                 />
                                 <div className="min-w-0">
-                                  <Link
+                                  <Link prefetch={false}
                                     href="/projects"
                                     className="block truncate font-bold text-lcw-navy hover:text-lcw-blue"
                                   >
@@ -1332,7 +1270,7 @@ export default function CrmDashboardPage() {
             </section>
 
             {/* Recent Activity Timeline */}
-            <section className="rounded-xl border border-slate-200/90 bg-lcw-white p-5 shadow-sm xl:col-span-4">
+            <section className="rounded-xl border border-slate-200/90 bg-lcw-white p-5 shadow-sm xl:col-span-5">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
                   <h2 className="text-sm font-bold text-lcw-navy sm:text-base">
@@ -1343,7 +1281,7 @@ export default function CrmDashboardPage() {
                   </p>
                 </div>
                 {hasPermission('audit.read') && (
-                  <Link
+                  <Link prefetch={false}
                     href="/audit-logs"
                     className="text-xs font-semibold text-lcw-blue hover:underline"
                   >
@@ -1375,35 +1313,12 @@ export default function CrmDashboardPage() {
                 </ul>
               ) : (
                 <div className="py-8 text-center text-xs text-slate-500">
-                  No recent activity logged yet.
+                  {summary ? 'No recent activity logged yet.' : 'Refresh dashboard to load activity.'}
                 </div>
               )}
             </section>
 
-            {/* Quick Actions Grid */}
-            <section className="rounded-xl border border-slate-200/90 bg-lcw-white p-5 shadow-sm xl:col-span-3">
-              <h2 className="text-sm font-bold text-lcw-navy sm:text-base">
-                Quick Actions
-              </h2>
-              <p className="text-xs text-slate-500">
-                Common CRM &amp; workflow tasks
-              </p>
-              <div className="mt-4 grid grid-cols-2 gap-2.5">
-                {quickActions
-                  .filter((qa) => hasPermission(qa.permission))
-                  .map((qa) => (
-                    <Link
-                      key={qa.href}
-                      href={qa.href}
-                      className="flex flex-col items-center justify-center gap-2 rounded-xl border border-slate-200/90 bg-lcw-bg/60 p-3.5 text-center text-xs font-bold text-lcw-navy transition-all hover:border-lcw-blue hover:bg-lcw-light hover:text-lcw-blue"
-                    >
-                      <CrmIcon name={qa.icon} className="h-5 w-5 text-lcw-blue" />
-                      <span>{qa.label}</span>
-                    </Link>
-                  ))}
-              </div>
-            </section>
-          </div>
+          </div>}
         </div>
       )}
     </CrmShell>

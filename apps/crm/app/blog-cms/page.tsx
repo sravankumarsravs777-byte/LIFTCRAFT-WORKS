@@ -211,7 +211,7 @@ export default function BlogCmsPage() {
       header: 'Article',
       render: (r) => (
         <div>
-          <Link
+          <Link prefetch={false}
             href={`/blog-cms/editor?id=${r._id}`}
             className="font-bold text-lcw-navy hover:text-lcw-blue"
           >
@@ -249,7 +249,7 @@ export default function BlogCmsPage() {
       render: (r) => (
         <div className="flex flex-wrap items-center gap-1.5">
           {canWrite && (
-            <Link
+            <Link prefetch={false}
               href={`/blog-cms/editor?id=${r._id}`}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-lcw-navy hover:border-lcw-blue"
             >
@@ -305,7 +305,7 @@ export default function BlogCmsPage() {
             </button>
           )}
           {canWrite && (
-            <Link
+            <Link prefetch={false}
               href="/blog-cms/editor"
               className="rounded-xl bg-lcw-blue px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
             >

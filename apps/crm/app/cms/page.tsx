@@ -87,8 +87,8 @@ export default function WebsiteCmsPage() {
   const [ctaHref, setCtaHref] = useState('/quote');
   const [scheduleDate, setScheduleDate] = useState('');
 
-  const loadCms = useCallback(async () => {
-    pagesTable.reload();
+  const loadCms = pagesTable.reload;
+  const loadCmsStats = useCallback(async () => {
     try {
       const cmsStats = await apiFetch<CmsStats>('/cms/stats');
       setStats(cmsStats);
@@ -101,9 +101,6 @@ export default function WebsiteCmsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showToast]);
 
-  useEffect(() => {
-    loadCms();
-  }, [loadCms]);
 
   async function handleCreatePage(e: React.FormEvent) {
     e.preventDefault();
@@ -313,6 +310,7 @@ export default function WebsiteCmsPage() {
         )
       }
     >
+      <button type="button" onClick={() => void loadCmsStats()} className="mb-3 rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load CMS totals</button>
       {stats && (
         <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <StatCard

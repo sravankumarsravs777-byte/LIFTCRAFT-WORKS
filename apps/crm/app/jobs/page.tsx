@@ -92,30 +92,23 @@ export default function JobsPage() {
   });
 
   useEffect(() => {
-    Promise.all([
-      fetchPaginated<{ _id: string; siteCode: string; siteName: string }>('/sites', {
-        page: 1,
-        limit: 100,
-      }),
-      fetchPaginated<TechRef>('/technicians', {
-        page: 1,
-        limit: 100,
-        filters: { verificationStatus: 'VERIFIED', isActive: 'true' },
-      }),
-    ])
-      .then(([sitesRes, techRes]) => {
-        setSites(sitesRes.data);
-        setVerifiedTechs(techRes.data);
-        if (sitesRes.data[0]) {
-          setForm((f) => ({ ...f, siteId: f.siteId || sitesRes.data[0]._id }));
-        }
+    if (!createOpen) return;
+    fetchPaginated<{ _id: string; siteCode: string; siteName: string }>('/sites', { page: 1, limit: 100 })
+      .then((res) => {
+        setSites(res.data);
+        if (res.data[0]) setForm((f) => ({ ...f, siteId: f.siteId || res.data[0]._id }));
       })
-      .catch(() => {});
-  }, []);
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load sites'));
+  }, [createOpen, setError]);
 
   async function openManage(job: JobRecord) {
     setSelectedJob(job);
     setAssignTechIds([]);
+    if (hasPermission('technicians.read')) {
+      void fetchPaginated<TechRef>('/technicians', { page: 1, limit: 100, filters: { verificationStatus: 'VERIFIED', isActive: 'true' } })
+        .then((res) => setVerifiedTechs(res.data))
+        .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load technicians'));
+    }
     setReassignForm({
       previousTechnicianId: job.activeTechnicianIds[0]?._id || '',
       newTechnicianId: '',

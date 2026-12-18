@@ -105,7 +105,7 @@ export function NotificationPanel({
                 {unreadCount} unread alert{unreadCount === 1 ? '' : 's'}
               </p>
             </div>
-            <Link
+            <Link prefetch={false}
               href="/notifications"
               onClick={() => setOpen(false)}
               className="text-xs font-semibold text-lcw-blue hover:underline"

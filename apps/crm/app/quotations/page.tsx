@@ -143,6 +143,7 @@ export default function QuotationsPage() {
   ]);
 
   useEffect(() => {
+    if (!createOpen) return;
     Promise.all([
       fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 }),
       fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 }),
@@ -155,7 +156,7 @@ export default function QuotationsPage() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [createOpen]);
 
   const draftSubtotal = items.reduce(
     (acc, item) => acc + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),

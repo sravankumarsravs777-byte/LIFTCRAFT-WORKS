@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CrmUserProfile } from '../modules/api-client';
+import { useWorkspace } from '../hooks/useWorkspace';
+import { isWorkspaceHref } from '../modules/workspaces';
 import { CrmIcon, CrmIconName } from './CrmIcons';
 import { GlobalSearch, SearchableModule } from './GlobalSearch';
 import { Breadcrumb } from './ui/Breadcrumb';
@@ -64,6 +66,7 @@ export function TopNavHeader({
   indicatorError = false,
 }: TopNavHeaderProps) {
   const router = useRouter();
+  const { workspace } = useWorkspace();
   const [profileOpen, setProfileOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -99,8 +102,8 @@ export function TopNavHeader({
   }, []);
 
   const visibleQuickAdds = useMemo(
-    () => QUICK_ADD_ACTIONS.filter((a) => hasPermission(a.permission)),
-    [hasPermission],
+    () => QUICK_ADD_ACTIONS.filter((a) => hasPermission(a.permission) && isWorkspaceHref(workspace, a.href)),
+    [hasPermission, workspace],
   );
 
   const roleLabel = user.role.replace(/_/g, ' ');
@@ -267,7 +270,7 @@ export function TopNavHeader({
                 </div>
 
                 <div className="my-1.5 space-y-0.5">
-                  <Link
+                  <Link prefetch={false}
                     href="/"
                     onClick={() => setProfileOpen(false)}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-lcw-navy hover:bg-lcw-bg"
@@ -275,7 +278,7 @@ export function TopNavHeader({
                     <CrmIcon name="dashboard" className="h-4 w-4 text-lcw-navy" />
                     <span>Dashboard</span>
                   </Link>
-                  <Link
+                  <Link prefetch={false}
                     href="/notifications"
                     onClick={() => setProfileOpen(false)}
                     className="flex items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold text-lcw-navy hover:bg-lcw-bg"
@@ -290,8 +293,8 @@ export function TopNavHeader({
                       </span>
                     )}
                   </Link>
-                  {hasPermission('settings.payment.manage') && (
-                    <Link
+                  {workspace === 'administration' && hasPermission('settings.payment.manage') && (
+                    <Link prefetch={false}
                       href="/settings/payment"
                       onClick={() => setProfileOpen(false)}
                       className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-lcw-navy hover:bg-lcw-bg"

@@ -90,6 +90,7 @@ export default function ProjectsPage() {
   });
 
   useEffect(() => {
+    if (!createOpen) return;
     fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 })
       .then((custRes) => {
         setCustomers(custRes.data);
@@ -98,7 +99,7 @@ export default function ProjectsPage() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [createOpen]);
 
   const [docName, setDocName] = useState('');
   const [uploading, setUploading] = useState(false);

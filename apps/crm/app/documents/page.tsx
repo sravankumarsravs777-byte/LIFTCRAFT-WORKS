@@ -89,7 +89,7 @@ export default function DocumentsRepositoryPage() {
     { category: string; customerId: string }
   >({
     endpoint: '/documents',
-    enabled: !loading && Boolean(user) && canReadProjects,
+    enabled: tab === 'repository' && !loading && Boolean(user) && canReadProjects,
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
     initialFilters: { category: '', customerId: '' },
@@ -171,34 +171,37 @@ export default function DocumentsRepositoryPage() {
   const [busy, setBusy] = useState(false);
 
   const reloadDocuments = docsTable.reload;
-  const loadData = useCallback(async (reloadTable = true) => {
+  const loadFormOptions = useCallback(async (includeTerms: boolean) => {
     if (loading || !user || !canReadProjects) return;
     setError(null);
-    if (reloadTable) reloadDocuments();
     try {
       const [cRes, pRes, tRes] = await Promise.all([
         canReadCustomers
           ? fetchPaginated<OptionItem>('/customers', { page: 1, limit: 100 }).catch(() => ({ data: [] as OptionItem[] }))
           : Promise.resolve({ data: [] as OptionItem[] }),
         fetchPaginated<OptionItem>('/projects', { page: 1, limit: 100 }).catch(() => ({ data: [] as OptionItem[] })),
-        canReadDashboard
+        canReadDashboard && includeTerms
           ? apiFetch<TermsTemplates>('/settings/terms-templates').catch(() => null)
           : Promise.resolve(null),
       ]);
       setCustomers(cRes.data);
       setProjects(pRes.data);
-      setTermsTemplates(tRes);
+      if (tRes) setTermsTemplates(tRes);
       if (cRes.data.length > 0) setStudioCustomerId((prev) => prev || cRes.data[0]._id);
       if (tRes?.invoiceTerms) setTermsText((prev) => prev || tRes.invoiceTerms.join('\n'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load documents');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, user, canReadProjects, canReadCustomers, canReadDashboard, reloadDocuments, setError]);
+  }, [loading, user, canReadProjects, canReadCustomers, canReadDashboard, setError]);
 
   useEffect(() => {
-    void loadData(false);
-  }, [loadData]);
+    if (uploadOpen) void loadFormOptions(tab === 'studio');
+  }, [uploadOpen, tab, loadFormOptions]);
+
+  async function loadData() {
+    if (tab === 'repository') reloadDocuments();
+  }
 
   function handleKindChange(next: typeof docKind) {
     setDocKind(next);
@@ -580,6 +583,7 @@ export default function DocumentsRepositoryPage() {
         </button>
       </div>
 
+      {tab === 'studio' && <button type="button" onClick={() => void loadFormOptions(true)} className="mb-4 rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load customer, project & terms options</button>}
       {tab === 'studio' ? (
         <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="grid gap-3 sm:grid-cols-3">

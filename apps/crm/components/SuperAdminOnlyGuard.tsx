@@ -21,7 +21,7 @@ export function SuperAdminOnlyGuard({
         {moduleName} controls public website publishing and is restricted strictly to LIFTCRAFT WORKS Super Admin accounts.
       </p>
       <div className="mt-5 flex justify-center gap-3">
-        <Link
+        <Link prefetch={false}
           href="/"
           className="inline-flex items-center gap-2 rounded-xl bg-lcw-blue px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
         >

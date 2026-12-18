@@ -54,21 +54,20 @@ export function SeoAnalyticsPanel({
     'Read technical specifications and safety guidance from LIFTCRAFT WORKS.';
   const effectiveSlug = seo.slug.trim() || 'article-slug';
 
-  useEffect(() => {
+  const [checkedSlug, setCheckedSlug] = useState('');
+  async function checkSlug() {
     const clean = seo.slug.trim();
-    if (!clean) {
-      setSlugDuplicate(false);
-      return;
-    }
-    const timer = setTimeout(() => {
+    if (!clean) return;
+    try {
       const qs = new URLSearchParams({ slug: clean });
       if (articleId) qs.set('excludeId', articleId);
-      apiFetch<{ available: boolean }>(`/cms/blog/check-slug?${qs.toString()}`)
-        .then((res) => setSlugDuplicate(!res.available))
-        .catch(() => {});
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [seo.slug, articleId]);
+      const result = await apiFetch<{ available: boolean }>(`/cms/blog/check-slug?${qs.toString()}`);
+      setSlugDuplicate(!result.available);
+      setCheckedSlug(clean);
+    } catch {
+      setCheckedSlug('');
+    }
+  }
 
   const titleLen = effectiveTitle.length;
   const descLen = effectiveDesc.length;
@@ -102,8 +101,8 @@ export function SeoAnalyticsPanel({
           : `${missingInlineAltCount} inline image(s) missing alt text`,
     },
     {
-      ok: !slugDuplicate,
-      label: slugDuplicate ? 'Duplicate URL slug detected' : 'URL slug is unique',
+      ok: checkedSlug === seo.slug.trim() && !slugDuplicate,
+      label: checkedSlug !== seo.slug.trim() ? 'URL slug not checked' : slugDuplicate ? 'Duplicate URL slug detected' : 'URL slug is unique',
     },
     {
       ok: !kwLower || effectiveTitle.toLowerCase().includes(kwLower),
@@ -192,6 +191,7 @@ export function SeoAnalyticsPanel({
                 slugDuplicate ? 'border-red-400 bg-red-50' : 'border-slate-200'
               }`}
             />
+            <button type="button" onClick={() => void checkSlug()} className="mt-1 rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Check URL slug</button>
           </div>
 
           <div>

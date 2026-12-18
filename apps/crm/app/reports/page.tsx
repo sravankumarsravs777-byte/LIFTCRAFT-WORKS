@@ -64,12 +64,12 @@ interface AmcExpiryReportRow {
 
 export default function ReportsPage() {
   const [tab, setTab] = useState<'sites' | 'technicians' | 'jobs' | 'materials' | 'amc'>('sites');
-  const siteTable = useServerTable<SiteReportRow>({ endpoint: '/reports/sites', urlPrefix: 'rs' });
-  const techTable = useServerTable<TechReportRow>({ endpoint: '/reports/technicians', urlPrefix: 'rt' });
-  const jobTable = useServerTable<JobReportRow>({ endpoint: '/reports/jobs', urlPrefix: 'rj' });
-  const matTable = useServerTable<MaterialReportRow>({ endpoint: '/reports/materials', urlPrefix: 'rm' });
+  const siteTable = useServerTable<SiteReportRow>({ endpoint: '/reports/sites', enabled: tab === 'sites', urlPrefix: 'rs' });
+  const techTable = useServerTable<TechReportRow>({ endpoint: '/reports/technicians', enabled: tab === 'technicians', urlPrefix: 'rt' });
+  const jobTable = useServerTable<JobReportRow>({ endpoint: '/reports/jobs', enabled: tab === 'jobs', urlPrefix: 'rj' });
+  const matTable = useServerTable<MaterialReportRow>({ endpoint: '/reports/materials', enabled: tab === 'materials', urlPrefix: 'rm' });
   const amcTable = useServerTable<AmcExpiryReportRow>({
-    endpoint: '/reports/amc-expiry',
+    endpoint: '/reports/amc-expiry', enabled: tab === 'amc',
     urlPrefix: 'ra',
     initialFilters: { days: '60' },
   });
@@ -83,7 +83,8 @@ export default function ReportsPage() {
   return (
     <CrmShell
       title="Operational Reports"
-      subtitle="Site reports, technician activity, job completion metrics, and material consumption"
+      subtitle="Select a report to load only that report."
+      actions={<button type="button" className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue" onClick={() => ({ sites: siteTable, technicians: techTable, jobs: jobTable, materials: matTable, amc: amcTable })[tab].reload()}>Refresh</button>}
     >
       {error && (
         <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">

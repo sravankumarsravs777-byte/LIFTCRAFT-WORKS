@@ -62,7 +62,7 @@ export default function TechniciansPage() {
     { status: string }
   >({
     endpoint: '/technician-registration-requests',
-    enabled: authReady && canVerify,
+    enabled: authReady && canVerify && tab === 'requests',
     urlPrefix: 'reg',
     initialSortBy: 'submittedAt',
     initialSortOrder: 'desc',
@@ -73,7 +73,7 @@ export default function TechniciansPage() {
     { verificationStatus: string }
   >({
     endpoint: '/technicians',
-    enabled: authReady && canRead,
+    enabled: authReady && canRead && (tab === 'all' || !canVerify),
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
     initialFilters: { verificationStatus: '' },
@@ -116,12 +116,8 @@ export default function TechniciansPage() {
   const loadPending = useCallback(async () => {
     if (!authReady || !canVerify) return;
     try {
-      const [regPendingCount, pendRes] = await Promise.all([
-        fetchPendingRegistrationCount(),
-        apiFetch<unknown>('/verification/pending?limit=100'),
-      ]);
+      const pendRes = await apiFetch<unknown>('/verification/pending?limit=100');
       const normalized = normalizePaginatedPayload<TechnicianRecord>(pendRes);
-      setPendingRegTotal(regPendingCount);
       setPendingRows(normalized.data);
       setPendingTotal(normalized.totalRecords);
     } catch (err) {
@@ -131,15 +127,15 @@ export default function TechniciansPage() {
     }
   }, [authReady, canVerify]);
 
-  const loadData = useCallback(async () => {
-    if (canVerify) requestsTable.reload();
-    if (canRead) allTechTable.reload();
-    await loadPending();
-  }, [allTechTable, canRead, canVerify, loadPending, requestsTable]);
+  async function loadData() {
+    if (canVerify && tab === 'requests') requestsTable.reload();
+    else if (canVerify && tab === 'pending') await loadPending();
+    else if (canRead) allTechTable.reload();
+  }
 
   useEffect(() => {
-    loadPending();
-  }, [loadPending]);
+    if (tab === 'pending') void loadPending();
+  }, [tab, loadPending]);
 
   useEffect(() => {
     if (
@@ -515,6 +511,7 @@ export default function TechniciansPage() {
       )}
 
       <div className="mb-4 flex flex-wrap gap-2">
+        <button type="button" onClick={() => void loadData()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Refresh current tab</button>
         {canVerify && (
           <button
             type="button"

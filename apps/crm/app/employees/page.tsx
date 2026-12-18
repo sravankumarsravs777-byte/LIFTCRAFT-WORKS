@@ -54,19 +54,22 @@ export default function EmployeesPage() {
   const { user, loading, hasPermission } = useAuth();
   const canReadEmployees = hasPermission('employees.read');
   const [tab, setTab] = useState<'staff' | 'attendance' | 'leaves'>('staff');
+  const [tabReady, setTabReady] = useState(false);
+  const [attModalOpen, setAttModalOpen] = useState(false);
 
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get('tab');
     if (requested === 'attendance' || requested === 'leaves' || requested === 'staff') {
       setTab(requested);
     }
+    setTabReady(true);
   }, []);
   const staffTable = useServerTable<
     EmployeeRecord,
     { status: string }
   >({
     endpoint: '/employees',
-    enabled: !loading && Boolean(user) && canReadEmployees,
+    enabled: tabReady && !loading && Boolean(user) && canReadEmployees && (tab === 'staff' || attModalOpen),
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
     initialFilters: { status: '' },
@@ -80,7 +83,6 @@ export default function EmployeesPage() {
     PermissionCatalogItem[]
   >([]);
   const [createOpen, setCreateOpen] = useState(false);
-  const [attModalOpen, setAttModalOpen] = useState(false);
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
   const [attUserId, setAttUserId] = useState('');
   const [attDate, setAttDate] = useState(new Date().toISOString().slice(0, 10));

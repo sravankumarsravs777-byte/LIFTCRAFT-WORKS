@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { apiFetch } from '../modules/api-client';
+import { useWorkspace } from '../hooks/useWorkspace';
+import { isWorkspaceHref, WORKSPACES, Workspace } from '../modules/workspaces';
 import { canAccessCrmNavItem } from '../modules/rbac';
 import { LCW_BRAND } from '@lcw/shared';
 import { BrandLogo } from './BrandLogo';
@@ -122,11 +123,10 @@ export function CrmShell({
   const pathname = usePathname();
   const router = useRouter();
   const { user, loading, logout, hasPermission, isSuperAdmin } = useAuth();
+  const { workspace, choices, selectWorkspace } = useWorkspace();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [newLeadsCount, setNewLeadsCount] = useState(0);
-  const [openJobsCount, setOpenJobsCount] = useState(0);
   const [currentSearch, setCurrentSearch] = useState('');
 
   useEffect(() => {
@@ -142,42 +142,14 @@ export function CrmShell({
     }
   }, [loading, user, router]);
 
-  const [refreshingIndicators, setRefreshingIndicators] = useState(false);
-  const [indicatorError, setIndicatorError] = useState(false);
-
-  async function refreshIndicators() {
-    if (loading || !user || refreshingIndicators) return;
-    setRefreshingIndicators(true);
-    setIndicatorError(false);
-    try {
-      const requests: Promise<void>[] = [
-        apiFetch<{ unreadCount: number }>('/notifications?limit=1')
-          .then((res) => setUnreadCount(res.unreadCount || 0)),
-      ];
-      if (hasPermission('dashboard.read')) {
-        requests.push(
-          apiFetch<{ newEnquiries?: number; assignedJobs?: number }>('/dashboard/summary')
-            .then((res) => {
-              setNewLeadsCount(res.newEnquiries || 0);
-              setOpenJobsCount(res.assignedJobs || 0);
-            }),
-        );
-      }
-      const results = await Promise.allSettled(requests);
-      setIndicatorError(results.some((result) => result.status === 'rejected'));
-    } finally {
-      setRefreshingIndicators(false);
-    }
-  }
-
   const visibleGroups = useMemo(() => {
     return SIDEBAR_GROUPS.map((group) => ({
       ...group,
       items: group.items.filter((item) =>
-        canAccessCrmNavItem(user, item, hasPermission),
+        canAccessCrmNavItem(user, item, hasPermission) && isWorkspaceHref(workspace, item.href),
       ),
     })).filter((group) => group.items.length > 0);
-  }, [user, hasPermission]);
+  }, [user, hasPermission, workspace]);
 
   const searchableModules = useMemo<SearchableModule[]>(() => {
     return visibleGroups.flatMap((group) =>
@@ -234,12 +206,6 @@ export function CrmShell({
     if (href === '/notifications' && unreadCount > 0) {
       return { count: unreadCount, tone: 'orange' };
     }
-    if (href === '/enquiries' && newLeadsCount > 0) {
-      return { count: newLeadsCount, tone: 'orange' };
-    }
-    if (href === '/jobs' && openJobsCount > 0) {
-      return { count: openJobsCount, tone: 'orange' };
-    }
     return null;
   }
 
@@ -265,7 +231,7 @@ export function CrmShell({
             collapsed ? 'justify-center px-2' : 'justify-between px-4'
           }`}
         >
-          <Link
+          <Link prefetch={false}
             href="/"
             onClick={() => setSidebarOpen(false)}
             className="flex items-center overflow-hidden"
@@ -302,7 +268,7 @@ export function CrmShell({
                   const active = isItemActive(item.href);
                   const badge = getItemBadge(item.href);
                   return (
-                    <Link
+                    <Link prefetch={false}
                       key={item.href}
                       href={item.href}
                       title={collapsed ? item.label : undefined}
@@ -379,11 +345,24 @@ export function CrmShell({
           onOpenMobileMenu={() => setSidebarOpen(true)}
           onToggleCollapse={toggleCollapsed}
           sidebarCollapsed={collapsed}
-          onRefreshIndicators={refreshIndicators}
-          refreshingIndicators={refreshingIndicators}
-          indicatorError={indicatorError}
         />
 
+        <div className="border-b border-slate-200 bg-white px-4 py-2 sm:px-6">
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="lcw-workspace" className="text-xs font-semibold text-slate-500">Department workspace</label>
+            <select id="lcw-workspace" value={workspace}
+              disabled={choices.length <= 1}
+              onChange={(event) => {
+                selectWorkspace(event.target.value as Workspace);
+                setSidebarOpen(false);
+                if (pathname !== '/') router.push('/');
+              }}
+              className="max-w-[65%] rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-lcw-navy">
+              {WORKSPACES.filter(({ id }) => choices.includes(id)).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              {choices.length === 0 && <option value="overview">Workspace</option>}
+            </select>
+          </div>
+        </div>
         <main className="relative flex-1 overflow-x-hidden p-4 pb-24 sm:p-6 md:pb-6">
           <BrandWatermark
             variant="symbol"

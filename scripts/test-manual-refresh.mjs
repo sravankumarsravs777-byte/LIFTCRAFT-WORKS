@@ -49,10 +49,10 @@ assert(!tableSearch.includes('setTimeout('));
 assert(tableSearch.includes('onClick={() => onChange(draft)}'));
 const documentsPage = fs.readFileSync(new URL('../apps/crm/app/documents/page.tsx', import.meta.url), 'utf8');
 assert(!documentsPage.includes('[studioCustomerId, termsText,'));
-assert(documentsPage.includes('void loadData(false)'));
+assert(documentsPage.includes("enabled: tab === 'repository'")); assert(documentsPage.includes('if (uploadOpen) void loadFormOptions'));
 const financePage = fs.readFileSync(new URL('../apps/crm/app/finance/page.tsx', import.meta.url), 'utf8');
 assert(!/\},\s*\[\s*invCustomerId,\s*advCustomerId,\s*stmtCustomerId,/.test(financePage));
-assert(financePage.includes('void loadFinance(false)'));
+assert(financePage.includes("tabReady && canFinanceEnabled && tab === 'invoices'")); assert(!financePage.includes('void loadFinance(false)'));
 console.log('PASS CRM Employees render loop removed; explicit refresh and single-flight guard; forms and search no longer trigger background reads');
 
 // Execute the actual section loader with mock API and React-state setters (no live calls).
@@ -73,3 +73,36 @@ failSection = false; const leavesRequest = loadSection('leaves'); releaseSection
 assert.deepEqual(sectionCalls, ['/employees/attendance?limit=100', '/employees/leaves?limit=100', '/employees/leaves?limit=100']);
 assert.equal(sectionStates.leaves, 'ready');
 console.log('PASS actual Employees section loader: no initial request, double-click dedupe, failed request requires manual retry, no unrelated endpoints');
+
+// Dashboard must not issue any request on mount, and a manual refresh is exactly one endpoint.
+const dashboardPage = fs.readFileSync(new URL('../apps/crm/app/page.tsx', import.meta.url), 'utf8');
+assert.equal((dashboardPage.match(/useEffect\(/g) || []).length, 1);
+assert(dashboardPage.includes("onClick={() => void refreshSection('summary')}"));
+assert(!dashboardPage.includes('Promise.all(requests)'));
+const dashLoaderSource = dashboardPage.slice(dashboardPage.indexOf('async function refreshSection'), dashboardPage.indexOf('  const detailSections'));
+const dashboardCalls = [];
+let resolveDash;
+const {refreshSection} = load(dashLoaderSource, ['refreshSection'], {
+  canDashboard: true, canEnquiries: true, canQuotations: true, canFinance: true, canTechnicians: true, canVerifyTech: true, canProjects: true, workspace: 'finance',
+  loading: false, user: {id: 'mock'}, requestsInFlight: {current: new Set()}, setSectionStates: () => {}, setError: () => {},
+  apiFetch: path => { dashboardCalls.push(path); return new Promise(resolve => { resolveDash = resolve; }); },
+  setSummary: () => {}, setLastSyncedAt: () => {}, setEnquiries: () => {}, setQuotations: () => {}, setFinanceExtra: () => {},
+  setInvoices: () => {}, setTechnicians: () => {}, setPendingTechRequests: () => {}, setExpiringAmcs: () => {},
+});
+assert.equal(dashboardCalls.length, 0);
+const dashboardRequest = refreshSection('summary'); await refreshSection('summary');
+assert.deepEqual(dashboardCalls, ['/dashboard/summary']);
+resolveDash({}); await dashboardRequest;
+const financeRequest = refreshSection('finance'); resolveDash({}); await financeRequest;
+assert.deepEqual(dashboardCalls, ['/dashboard/summary', '/finance/summary']);
+assert(!s.globalSearch.includes('setTimeout('));
+for (const name of ['customers','enquiries','quotations','projects','jobs','finance']) {
+  assert(s.globalSearch.includes("scope === '" + name + "' && hasPermission("));
+}
+const reports = fs.readFileSync(new URL('../apps/crm/app/reports/page.tsx', import.meta.url), 'utf8');
+for (const name of ['sites','technicians','jobs','materials','amc']) assert(reports.includes("enabled: tab === '" + name + "'"));
+const materials = fs.readFileSync(new URL('../apps/crm/app/materials/page.tsx', import.meta.url), 'utf8');
+assert(materials.includes("enabled: tab === 'requests'"));
+assert(materials.includes("enabled: tab === 'transactions'"));
+assert(!materials.includes('loadData();\n  }, [loadData])'));
+console.log('PASS targeted dashboard one-endpoint refresh, selected-record search, department tab isolation');

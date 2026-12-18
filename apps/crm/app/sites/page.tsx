@@ -78,6 +78,7 @@ export default function SitesPage() {
   });
 
   useEffect(() => {
+    if (!createOpen) return;
     fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 })
       .then((projRes) => {
         setProjects(projRes.data);
@@ -86,7 +87,7 @@ export default function SitesPage() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [createOpen]);
 
   async function openSiteDetail(site: SiteRecord) {
     setSelected(site);
