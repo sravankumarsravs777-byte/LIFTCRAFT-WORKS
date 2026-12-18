@@ -36,9 +36,10 @@ import {
   STAGING_API_URL,
 } from '../../services/api-client';
 import { useTechnicianAuth } from '../../services/auth-context';
+import { activateDevicePin } from '../../services/device-pin';
+import { pickFromGallery, pickFromCamera, type PickedImageFile } from '../../services/media';
 import {
-  activateTechnicianPasswordInvite,
-  calculatePasswordStrength,
+  extractSetupToken,
   checkTechnicianRegistrationStatus,
   formatTechnicianAccountStatusMessage,
   normalizeTypedMobileInput,
@@ -46,7 +47,6 @@ import {
   submitTechnicianRegistrationRequest,
   TechnicianRegistrationRequestRecord,
   validateAccessRequestInput,
-  validateInviteActivationInput,
 } from '../../services/auth-flow';
 
 type RegisterTab = 'request' | 'invite';
@@ -122,6 +122,7 @@ function PasswordField({
   visible,
   onToggleVisible,
   textContentType = 'password',
+  pinMode = false,
   accessibilityHint,
 }: {
   label: string;
@@ -131,6 +132,7 @@ function PasswordField({
   visible: boolean;
   onToggleVisible: () => void;
   textContentType?: 'password' | 'newPassword';
+  pinMode?: boolean;
   accessibilityHint?: string;
 }) {
   return (
@@ -143,6 +145,8 @@ function PasswordField({
           placeholder={placeholder}
           placeholderTextColor="#64748B"
           secureTextEntry={!visible}
+          keyboardType={pinMode ? 'number-pad' : 'default'}
+          maxLength={pinMode ? 6 : 128}
           autoCapitalize="none"
           autoCorrect={false}
           textContentType={textContentType}
@@ -189,6 +193,7 @@ export function LiquidAuthScreen({
   const [identifier, setIdentifier] = useState('');
   const [loginMobileError, setLoginMobileError] = useState<string | null>(null);
   const [loginPassword, setLoginPassword] = useState('');
+  const [legacyLogin, setLegacyLogin] = useState(false);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [loginLoading, setLoginLoading] = useState(false);
@@ -206,6 +211,9 @@ export function LiquidAuthScreen({
 
   // Create Account — Access Request vs Invitation Activation
   const [registerTab, setRegisterTab] = useState<RegisterTab>('request');
+  const [identityType, setIdentityType] = useState('AADHAAR');
+  const [registrationPhotos, setRegistrationPhotos] = useState<Partial<Record<'PROFILE_PHOTO'|'IDENTITY_FRONT'|'IDENTITY_BACK', PickedImageFile>>>({});
+  const [claimToken, setClaimToken] = useState<string | undefined>();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [firstNameError, setFirstNameError] = useState<string | null>(null);
@@ -391,14 +399,14 @@ export function LiquidAuthScreen({
     }
     setLoginMobileError(null);
 
-    if (!loginPassword) {
-      setLoginError('Enter your password to sign in.');
+    if (!loginPassword || (!legacyLogin && !/^\d{6}$/.test(loginPassword))) {
+      setLoginError(legacyLogin ? 'Enter your existing password.' : 'Enter your six-digit PIN.');
       return;
     }
 
     setLoginLoading(true);
     try {
-      await login(idCheck.normalized, loginPassword, { rememberMe });
+      await login(idCheck.normalized, loginPassword, { rememberMe, devicePin: !legacyLogin });
     } catch (err) {
       setLoginError(
         err instanceof Error ? err.message : 'Unable to sign in right now.',
@@ -411,6 +419,11 @@ export function LiquidAuthScreen({
   function selectDepartment(dept: string) {
     setPreferredDepartment(dept);
 
+  }
+
+  async function chooseRegistrationPhoto(slot: 'PROFILE_PHOTO'|'IDENTITY_FRONT'|'IDENTITY_BACK', camera: boolean) {
+    try { const file = await (camera ? pickFromCamera() : pickFromGallery()); if (file) setRegistrationPhotos(previous => ({ ...previous, [slot]: file })); }
+    catch { setRegError('Unable to select photo. Try again.'); }
   }
 
   async function handleRequestAccountSubmit() {
@@ -440,11 +453,15 @@ export function LiquidAuthScreen({
       return;
     }
 
+    const { PROFILE_PHOTO, IDENTITY_FRONT, IDENTITY_BACK } = registrationPhotos;
+    if (!PROFILE_PHOTO || !IDENTITY_FRONT || !IDENTITY_BACK) { setRegError('Select your profile photo and both identity photos.'); return; }
     setRegLoading(true);
     try {
       const response = await submitTechnicianRegistrationRequest(
-        validated.payload,
+        validated.payload, { identityType, PROFILE_PHOTO, IDENTITY_FRONT, IDENTITY_BACK },
       );
+      setClaimToken(response.claimToken);
+      setRegistrationPhotos({});
       setSubmittedRequest(response.request);
       setDuplicateNotice(Boolean(response.duplicate));
     } catch (err) {
@@ -469,6 +486,7 @@ export function LiquidAuthScreen({
       const res = await checkTechnicianRegistrationStatus(
         reqId,
         submittedRequest.mobile,
+        claimToken,
       );
       setSubmittedRequest(res.request);
     } catch (err) {
@@ -486,29 +504,23 @@ export function LiquidAuthScreen({
     if (regLoading) return;
     setRegError(null);
 
-    const validated = validateInviteActivationInput({
-      rawToken: inviteToken,
-      password: invitePassword,
-      confirmPassword: inviteConfirmPassword,
-      termsAccepted: inviteTermsAccepted,
-    });
-    if (!validated.valid) {
-      setRegError(validated.message);
+    const token = extractSetupToken(inviteToken);
+    if (token.length < 32 || !/^\d{6}$/.test(invitePassword) || invitePassword !== inviteConfirmPassword || !inviteTermsAccepted) {
+      setRegError('Enter the invitation, matching six-digit PINs, and accept the terms.');
       return;
     }
 
     setRegLoading(true);
     try {
-      await activateTechnicianPasswordInvite(
-        validated.token,
-        validated.password,
-      );
+      const mobile = await activateDevicePin(token, invitePassword);
+      setIdentifier(normalizeTypedMobileInput(mobile).slice(0, 10));
+      setLegacyLogin(false);
       setInvitePassword('');
       setInviteConfirmPassword('');
       setInviteToken('');
       switchMode('login');
       setLoginSuccess(
-        'Account activated successfully. Sign in with your registered mobile number and new password.',
+        'PIN activated on this phone. Sign in using your mobile number and PIN.',
       );
     } catch (err) {
       setRegError(
@@ -521,7 +533,6 @@ export function LiquidAuthScreen({
     }
   }
 
-  const inviteStrength = calculatePasswordStrength(invitePassword, 12);
   const activeBanner = sessionNotice || loginError;
 
   return (
@@ -639,17 +650,19 @@ export function LiquidAuthScreen({
                     />
 
                     <PasswordField
-                      label={t('auth.login.passwordLabel')}
+                      label={legacyLogin ? 'Existing password' : '6-digit PIN'}
+                      pinMode={!legacyLogin}
                       value={loginPassword}
                       onChangeText={(text) => {
-                        setLoginPassword(text);
+                        setLoginPassword(legacyLogin ? text : text.replace(/\D/g, '').slice(0, 6));
                         if (loginError) setLoginError(null);
                       }}
-                      placeholder={t('auth.login.passwordPlaceholder')}
+                      placeholder={legacyLogin ? 'Enter existing password' : 'Enter PIN'}
                       visible={showLoginPassword}
                       onToggleVisible={() => setShowLoginPassword((v) => !v)}
-                      accessibilityHint={t('auth.login.passwordPlaceholder')}
+                      accessibilityHint={legacyLogin ? 'Existing password' : 'Enter six digits'}
                     />
+                    <TouchableOpacity onPress={() => { setLegacyLogin(v => !v); setLoginPassword(''); setLoginError(null); }} accessibilityRole="button"><Text style={styles.inlineLinkText}>{legacyLogin ? 'Use PIN instead' : 'Existing password login'}</Text></TouchableOpacity>
 
                     <View style={styles.loginMetaRow}>
                       <TouchableOpacity
@@ -1111,6 +1124,12 @@ export function LiquidAuthScreen({
                               )}
                             </View>
 
+                            <Text style={styles.fieldLabel}>Verification photos</Text>
+                            <Text style={styles.fieldLabel}>Identity proof (masked Aadhaar or another ID)</Text>
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                              {['AADHAAR', 'VOTER_ID', 'DRIVING_LICENCE', 'PASSPORT'].map(value => <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked: identityType === value}} onPress={() => setIdentityType(value)} style={{ borderWidth: 1, borderRadius: 8, padding: 8, borderColor: identityType === value ? colors.SECONDARY_BLUE : '#CBD5E1' }}><Text>{value === 'AADHAAR' ? 'Masked Aadhaar' : value.replace(/_/g, ' ')}</Text></TouchableOpacity>)}
+                            </View>
+                            {([['PROFILE_PHOTO','Profile photo'],['IDENTITY_FRONT','ID front'],['IDENTITY_BACK','ID back']] as const).map(([slot,label]) => <View key={slot} style={{ paddingVertical: 8 }}><Text style={styles.fieldLabel}>{label}{registrationPhotos[slot] ? ' ✓' : ' *'}</Text><View style={{flexDirection:'row',gap:14}}><TouchableOpacity onPress={() => chooseRegistrationPhoto(slot,true)}><Text style={styles.inlineLinkText}>Camera</Text></TouchableOpacity><TouchableOpacity onPress={() => chooseRegistrationPhoto(slot,false)}><Text style={styles.inlineLinkText}>Gallery</Text></TouchableOpacity></View></View>)}
                             <View style={styles.consentRow}>
                               <TouchableOpacity
                                 onPress={() => setTermsAccepted((v) => !v)}
@@ -1218,50 +1237,22 @@ export function LiquidAuthScreen({
                         </View>
 
                         <PasswordField
-                          label={t('auth.register.newPasswordLabel')}
+                          label="Create six-digit PIN"
+                          pinMode
                           value={invitePassword}
-                          onChangeText={setInvitePassword}
-                          placeholder={t('auth.register.newPasswordPlaceholder')}
+                          onChangeText={text => setInvitePassword(text.replace(/\D/g, '').slice(0, 6))}
+                          placeholder="Enter six digits"
                           visible={showInvitePassword}
                           onToggleVisible={() => setShowInvitePassword((v) => !v)}
                           textContentType="newPassword"
                         />
 
-                        {/* Live Password Strength Indicator */}
-                        {invitePassword.length > 0 && (
-                          <View style={styles.strengthBox}>
-                            <View style={styles.strengthBarRow}>
-                              {[1, 2, 3, 4].map((segment) => (
-                                <View
-                                  key={segment}
-                                  style={[
-                                    styles.strengthSegment,
-                                    inviteStrength.score >= segment
-                                      ? { backgroundColor: inviteStrength.color }
-                                      : styles.strengthInactive,
-                                  ]}
-                                />
-                              ))}
-                              <Text
-                                style={[
-                                  styles.strengthLabel,
-                                  { color: inviteStrength.color },
-                                ]}
-                              >
-                                {t(
-                                  `auth.validation.strength${inviteStrength.label.replace(/\s+/g, '')}`,
-                                  { defaultValue: inviteStrength.label },
-                                )}
-                              </Text>
-                            </View>
-                          </View>
-                        )}
-
                         <PasswordField
-                          label={t('auth.register.confirmPasswordLabel')}
+                          label="Confirm PIN"
+                          pinMode
                           value={inviteConfirmPassword}
-                          onChangeText={setInviteConfirmPassword}
-                          placeholder={t('auth.register.confirmPasswordPlaceholder')}
+                          onChangeText={text => setInviteConfirmPassword(text.replace(/\D/g, '').slice(0, 6))}
+                          placeholder="Re-enter PIN"
                           visible={showInviteConfirm}
                           onToggleVisible={() => setShowInviteConfirm((v) => !v)}
                           textContentType="newPassword"

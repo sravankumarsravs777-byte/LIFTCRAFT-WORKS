@@ -17,10 +17,12 @@ import {
   subscribeAuthSessionExpired,
 } from './api-client';
 import { parseLoginIdentifier } from './auth-flow';
+import { getPinDeviceSecret } from './device-pin';
 import { syncEngine } from '../sync/sync-engine';
 
 interface LoginOptions {
   rememberMe?: boolean;
+  devicePin?: boolean;
 }
 
 interface TechnicianVerificationDetails {
@@ -115,6 +117,7 @@ export function TechnicianAuthProvider({
       }
 
       const rememberMe = options?.rememberMe ?? true;
+      const pinDeviceSecret = options?.devicePin ? await getPinDeviceSecret(parsed.normalized) : undefined;
       const res = await mobileApiFetch<{
         accessToken: string;
         refreshToken: string;
@@ -135,6 +138,7 @@ export function TechnicianAuthProvider({
         body: JSON.stringify({
           mobile: parsed.normalized,
           password,
+          ...(pinDeviceSecret ? { pinDeviceSecret } : {}),
           deviceId: 'android-app',
         }),
       });

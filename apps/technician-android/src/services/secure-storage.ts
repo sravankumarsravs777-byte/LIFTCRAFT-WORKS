@@ -12,6 +12,7 @@ const nativeModule = NativeModules.LcwSecureStorage as
   | undefined;
 
 export const secureStorage = {
+  isDeviceBacked(): boolean { return Boolean(nativeModule?.setItem && nativeModule?.getItem); },
   async setItem(key: string, value: string): Promise<void> {
     if (nativeModule?.setItem) {
       await nativeModule.setItem(key, value);

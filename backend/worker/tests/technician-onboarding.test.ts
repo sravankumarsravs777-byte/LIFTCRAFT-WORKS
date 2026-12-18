@@ -52,6 +52,7 @@ function matches(doc: Doc, filter: Doc): boolean {
       if ('$gt' in operator) {
         return Number(actual) > Number(operator.$gt);
       }
+      if ('$lt' in operator) return Number(actual) < Number(operator.$lt);
       if ('$lte' in operator) {
         return Number(actual) <= Number(operator.$lte);
       }
@@ -77,6 +78,7 @@ function applyUpdate(doc: Doc, update: Doc): void {
   const unset = (update.$unset || {}) as Doc;
   const push = (update.$push || {}) as Doc;
   Object.assign(doc, set);
+  for (const [key, value] of Object.entries((update.$inc || {}) as Doc)) doc[key] = Number(doc[key] || 0) + Number(value);
   for (const key of Object.keys(unset)) delete doc[key];
   for (const [key, value] of Object.entries(push)) {
     const existing = Array.isArray(doc[key]) ? doc[key] : [];
@@ -578,6 +580,28 @@ describe('technician onboarding routes', () => {
     const technician = pool.collections.get('technicians')?.[0];
     expect(technician?.isActive).toBe(true);
     expect(technician?.verificationStatus).toBe(VerificationStatus.VERIFIED);
+  });
+
+  it('enrolls a device PIN, rejects PIN-only access, consumes invitation and locks after five failures', async () => {
+    const app = createApp();
+    const admin = await adminToken(pool);
+    const create = await app.fetch(new Request('https://api.example.com/api/v1/technicians', {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+admin},body:JSON.stringify({fullName:'PIN Test',mobile:'9876543214',email:'pin-test@example.com',address:'22 Service Road',joiningDate:'2026-12-12',department:'CCTV & Security',designation:'Technician'})}),env);
+    expect(create.status).toBe(201);
+    const setup = new URL((await create.json() as {data:{setupUrl:string}}).data.setupUrl).searchParams.get('token');
+    const post = (path:string, body:unknown) => app.fetch(new Request('https://api.example.com/api/v1'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
+    const pin = '638407';
+    const enrolled = await post('/auth/technician/setup-pin',{token:setup,pin});
+    expect(enrolled.status).toBe(201);
+    const secret = (await enrolled.json() as {data:{deviceSecret:string}}).data.deviceSecret;
+    expect(secret.length).toBeGreaterThanOrEqual(32);
+    expect((await post('/auth/technician/setup-pin',{token:setup,pin})).status).toBe(400);
+    expect((await post('/auth/technician/login',{mobile:'9876543214',password:pin})).status).toBe(401);
+    expect((await post('/auth/technician/login',{mobile:'9876543214',password:pin,pinDeviceSecret:secret})).status).toBe(201);
+    for(let i=0;i<5;i++) expect((await post('/auth/technician/login',{mobile:'9876543214',password:'000000',pinDeviceSecret:secret})).status).toBe(401);
+    expect((await post('/auth/technician/login',{mobile:'9876543214',password:pin,pinDeviceSecret:secret})).status).toBe(403);
+    const user=pool.collections.get('users')?.find(row=>row.mobile==='9876543214');
+    expect(user?.pinDeviceHash).not.toBe(secret);
+    expect(user?.passwordHash).not.toBe(pin);
   });
 
   it('keeps existing technician login functional after password setup', async () => {

@@ -95,8 +95,10 @@ interface RegistrationRequestRecord {
   status: RegistrationStatus;
   rejectionReason?: string;
   informationRequest?: string;
+  claimTokenHash?: string;
   documents?: Array<{
-    category: 'IDENTITY_PROOF';
+    category: 'IDENTITY_PROOF' | 'PROFILE_PHOTO';
+    slot?: 'PROFILE_PHOTO' | 'IDENTITY_FRONT' | 'IDENTITY_BACK';
     documentType: string;
     bucket: string;
     storageKey: string;
@@ -159,6 +161,7 @@ const registrationSchema = z
   );
 
 const registrationStatusSchema = z.object({
+  claimToken: z.string().min(32).max(128).optional(),
   requestId: z.string().trim().min(1),
   mobile: z.string().trim().min(10).max(15),
 });
@@ -250,11 +253,13 @@ function publicRegistrationRequest(request: RegistrationRequestRecord) {
   const {
     documents: storedDocuments,
     activeRegistrationKey: _activeRegistrationKey,
+    claimTokenHash: _claimTokenHash,
     approvalAttemptStartedAt: _approvalAttemptStartedAt,
     ...publicFields
   } = request;
   const documents = (storedDocuments || []).map((document) => ({
     category: document.category,
+    slot: document.slot,
     documentType: document.documentType,
     mimeType: document.mimeType,
     sizeBytes: document.sizeBytes,
@@ -465,11 +470,22 @@ technicianOnboardingRoutes.post(
   '/auth/technician/register',
   rateLimit('auth-tech-registration', 10, 60_000),
   async (c) => {
-    const parsed = registrationSchema.safeParse(await c.req.json().catch(() => null));
+    const isPhotoRegistration = (c.req.header('content-type') || '').includes('multipart/form-data');
+    const form = isPhotoRegistration ? await c.req.parseBody().catch(() => null) : null;
+    let raw: unknown;
+    try { raw = isPhotoRegistration ? JSON.parse(String(form?.details || '')) : await c.req.json(); } catch { raw = null; }
+    const parsed = registrationSchema.safeParse(raw);
     if (!parsed.success) {
       return fail(c, 400, 'Complete and valid registration details are required', 'BadRequestException');
     }
     const dto = parsed.data;
+    const slots = ['PROFILE_PHOTO', 'IDENTITY_FRONT', 'IDENTITY_BACK'] as const;
+    const identityType = form?.identityType;
+    if (isPhotoRegistration && (!form || typeof identityType !== 'string' ||
+      !['AADHAAR', 'VOTER_ID', 'DRIVING_LICENCE', 'PASSPORT'].includes(identityType) ||
+      slots.some(slot => !(form[slot] instanceof File) || (form[slot] as File).size > 5 * 1024 * 1024))) {
+      return fail(c, 400, 'Select a profile photo and front/back identity photos (max 5 MB each)', 'BadRequestException');
+    }
     const splitFromFull = dto.fullName ? splitFullName(dto.fullName) : undefined;
     const firstName = (dto.firstName || splitFromFull?.firstName || '').trim();
     const lastName = (dto.lastName || splitFromFull?.lastName || '').trim();
@@ -512,6 +528,7 @@ technicianOnboardingRoutes.post(
         TechnicianRegistrationStatus.NEEDS_INFORMATION,
       ].includes(existingRequest.status)
     ) {
+      if (isPhotoRegistration || existingRequest.claimTokenHash) return fail(c, 409, 'Registration already submitted; contact LCW for status.', 'ConflictException');
       return ok(c, {
         request: publicRegistrationRequest(existingRequest),
         duplicate: true,
@@ -526,10 +543,21 @@ technicianOnboardingRoutes.post(
       'TECHREG',
       LCW_ID_PREFIXES.TECHNICIAN_REGISTRATION,
     );
-    const inserted = await db.insertOne(
+    const claimToken = isPhotoRegistration ? randomSecret() : undefined;
+    const documents: NonNullable<RegistrationRequestRecord['documents']> = [];
+    let inserted;
+    try {
+      if (isPhotoRegistration && form) {
+        for (const slot of slots) {
+          const stored = await uploadFileToSupabase(c.env, form[slot] as File, { bucket: 'private', folder: `technician-registration/${requestCode}`, allowedMimes: ['image/jpeg', 'image/png', 'image/webp'] });
+          documents.push({ category: slot === 'PROFILE_PHOTO' ? 'PROFILE_PHOTO' : 'IDENTITY_PROOF', slot, documentType: slot === 'PROFILE_PHOTO' ? 'PROFILE_PHOTO' : String(identityType), ...stored, uploadedAt: now });
+        }
+      }
+      inserted = await db.insertOne(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       {
         requestCode,
+        ...(claimToken ? { claimTokenHash: await sha256Hex(claimToken), documents } : {}),
         firstName,
         lastName,
         fullName,
@@ -550,6 +578,10 @@ technicianOnboardingRoutes.post(
         updatedAt: now,
       },
     );
+    } catch (err) {
+      await Promise.all(documents.map(doc => deleteFromSupabase(c.env, doc.bucket, doc.storageKey).catch(() => undefined)));
+      throw err;
+    }
     const request = await db.findOne<RegistrationRequestRecord>(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       { _id: inserted.insertedId },
@@ -563,7 +595,8 @@ technicianOnboardingRoutes.post(
       afterState: { requestCode, mobile, status: request.status },
     });
 
-    return ok(c, { request: publicRegistrationRequest(request) }, 201);
+    c.header('Cache-Control', 'no-store');
+    return ok(c, { request: publicRegistrationRequest(request), ...(claimToken ? { claimToken } : {}) }, 201);
   },
 );
 
@@ -592,6 +625,8 @@ technicianOnboardingRoutes.post(
     if (!request) {
       return fail(c, 404, 'Registration request not found', 'NotFoundException');
     }
+    if (request.claimTokenHash && (!parsed.data.claimToken || await sha256Hex(parsed.data.claimToken) !== request.claimTokenHash)) return fail(c, 404, 'Registration request not found', 'NotFoundException');
+    c.header('Cache-Control', 'no-store');
     return ok(c, { request: publicRegistrationRequest(request) });
   },
 );
@@ -632,6 +667,7 @@ technicianOnboardingRoutes.post(
       return fail(c, 409, 'Registration request is no longer editable', 'ConflictException');
     }
 
+    if (request.claimTokenHash) return fail(c, 409, 'Photo registration is not editable through the legacy upload route; contact LCW.', 'ConflictException');
     const stored = await uploadFileToSupabase(c.env, file, {
       bucket: 'private',
       folder: `technician-registration/${request.requestCode}`,
@@ -688,6 +724,39 @@ technicianOnboardingRoutes.post(
   },
 );
 
+// A short PIN is never accepted as a standalone password. Enrollment requires
+// an approved one-time invite and creates an unguessable, device-held credential.
+technicianOnboardingRoutes.post(
+  '/auth/technician/setup-pin',
+  rateLimit('auth-tech-pin-setup', 10, 60_000),
+  async (c) => {
+    const parsed = z.object({ token: z.string().trim().min(32), pin: z.string().regex(/^\d{6}$/) }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return fail(c, 400, 'A valid invitation and six-digit PIN are required', 'BadRequestException');
+    const tokenHash = await sha256Hex(parsed.data.token);
+    const db = new WorkerDb(c.env);
+    const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
+      passwordSetupTokenHash: tokenHash, passwordSetupExpiresAt: { $gt: new Date() },
+      userType: UserType.TECHNICIAN, status: UserStatus.ACTIVE,
+    });
+    if (!user) return fail(c, 400, 'Setup invitation is invalid or expired', 'BadRequestException');
+    const technician = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { userId: user._id, verificationStatus: VerificationStatus.VERIFIED, isActive: true });
+    if (!technician) return fail(c, 403, 'Technician approval is required', 'ForbiddenException');
+    const deviceSecret = randomSecret();
+    const pinDeviceHash = await sha256Hex(deviceSecret);
+    const passwordHash = await hashPasswordPbkdf2(parsed.data.pin + ':' + deviceSecret);
+    const updated = await db.updateOne(COLLECTIONS.USERS, {
+      _id: user._id, passwordSetupTokenHash: tokenHash, passwordSetupExpiresAt: { $gt: new Date() }, status: UserStatus.ACTIVE,
+    }, {
+      $set: { passwordHash, pinDeviceHash, pinFailedAttempts: 0, credentialMode: 'DEVICE_PIN', refreshTokenHashes: [], updatedAt: new Date() },
+      $unset: { passwordSetupTokenHash: '', passwordSetupExpiresAt: '', resetTokenHash: '', resetTokenExpiresAt: '' },
+    });
+    if (updated.matchedCount !== 1) return fail(c, 409, 'Setup invitation was already used', 'ConflictException');
+    await recordAuditLog(db, { actorUserId: String(user._id), action: 'TECHNICIAN_DEVICE_PIN_ENROLLED', entityType: 'Technician', entityId: String(technician._id) });
+    c.header('Cache-Control', 'no-store');
+    return ok(c, { setupComplete: true, mobile: user.mobile, deviceSecret }, 201);
+  },
+);
+
 technicianOnboardingRoutes.post(
   '/auth/technician/setup-password',
   rateLimit('auth-tech-password-setup', 10, 60_000),
@@ -701,6 +770,8 @@ technicianOnboardingRoutes.post(
     const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
       passwordSetupTokenHash: tokenHash,
       passwordSetupExpiresAt: { $gt: new Date() },
+      userType: UserType.TECHNICIAN,
+      credentialMode: { $ne: 'DEVICE_PIN' },
     });
     if (!user) {
       return fail(c, 400, 'Setup invitation is invalid or expired', 'BadRequestException');
@@ -1127,7 +1198,8 @@ technicianOnboardingRoutes.get(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       { _id: id },
     );
-    const document = request?.documents?.[0];
+    const slot = c.req.query('slot');
+    const document = slot ? request?.documents?.find(doc => doc.slot === slot) : request?.documents?.[0];
     if (!document) return fail(c, 404, 'Document not found', 'NotFoundException');
     const object = await downloadFromSupabase(
       c.env,
@@ -1213,6 +1285,7 @@ technicianOnboardingRoutes.post(
     ) {
       return fail(c, 409, 'Registration request cannot be approved', 'ConflictException');
     }
+    if (request.claimTokenHash && !['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK'].every(slot => request.documents?.some(doc => doc.slot === slot))) return fail(c, 400, 'All three registration photos are required before approval', 'BadRequestException');
     const division = registrationDivision(request.preferredDepartment);
     if (!division) return fail(c, 400, 'Registration department is invalid; request corrected information', 'BadRequestException');
     const actor = c.get('user')!;
