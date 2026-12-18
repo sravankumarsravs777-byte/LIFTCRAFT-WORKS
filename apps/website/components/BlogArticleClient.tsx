@@ -376,7 +376,7 @@ function BlogArticleView({detail}: {detail: PublicBlogDetail}) {
               <h2 className="text-xl font-bold text-lcw-navy">Related Guides</h2>
               <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {related.map((item) => (
-                  <Link
+                  <a
                     key={item.postCode}
                     href={`/blog/read/?slug=${encodeURIComponent(item.slug)}`}
                     className="rounded-xl border border-slate-200 bg-lcw-white p-5 shadow-sm hover:border-lcw-blue"
@@ -385,7 +385,7 @@ function BlogArticleView({detail}: {detail: PublicBlogDetail}) {
                     <p className="mt-1 line-clamp-2 text-xs text-slate-600">
                       {item.excerpt}
                     </p>
-                  </Link>
+                  </a>
                 ))}
               </div>
             </div>

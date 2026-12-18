@@ -137,9 +137,8 @@ export interface PublicSeoSetting {
   updatedAt?: string;
 }
 
-// Reuse successful public CMS responses during client-side navigation.
-// A manual page reload resets this in-memory cache. Failures are never cached.
-const publicCmsCache = new Map<string, unknown>();
+// Coalesce only concurrent requests. A later page entry or explicit Load/Refresh
+// must read the current published CMS state, including updates and deletions.
 const publicCmsInFlight = new Map<string, Promise<unknown>>();
 
 async function requestPublicCms(path: string): Promise<unknown> {
@@ -162,14 +161,9 @@ async function requestPublicCms(path: string): Promise<unknown> {
 async function fetchPublicCms<T>(path: string, fallback: T): Promise<T> {
   try {
     if (typeof window === 'undefined') return (await requestPublicCms(path)) as T;
-    if (publicCmsCache.has(path)) return publicCmsCache.get(path) as T;
     let pending = publicCmsInFlight.get(path);
     if (!pending) {
       pending = requestPublicCms(path)
-        .then((data) => {
-          publicCmsCache.set(path, data);
-          return data;
-        })
         .finally(() => publicCmsInFlight.delete(path));
       publicCmsInFlight.set(path, pending);
     }

@@ -32,6 +32,12 @@ export const publicCmsRoutes = new Hono<{
   Variables: AppVariables;
 }>();
 
+// Public website content must reflect every published edit or deletion on the next request.
+publicCmsRoutes.use('*', async (c, next) => {
+  await next();
+  c.header('Cache-Control', 'no-store');
+});
+
 publicCmsRoutes.get('/pages/:slug', async (c) => {
   const slug = normalizeSlug(c.req.param('slug'));
   const db = new WorkerDb(c.env);
