@@ -4,6 +4,9 @@ import {
   LCW_ID_PREFIXES,
   TestimonialCategory,
   WebsiteContentStatus,
+  UserRole,
+  safeCmsUrl,
+  isCmsVideoUrl,
 } from '@lcw/shared';
 import { Hono } from 'hono';
 import { recordAuditLog } from '../lib/audit';
@@ -25,6 +28,38 @@ export const cmsAdminRoutes = new Hono<{
 }>();
 
 cmsAdminRoutes.use('*', requireAuth);
+cmsAdminRoutes.use('*', async (ctx, next) => {
+  if (ctx.req.method !== 'GET' && ctx.req.method !== 'HEAD' && ctx.get('user')?.role !== UserRole.SUPER_ADMIN) {
+    return fail(ctx, 403, 'Only Super Admin can change website content', 'ForbiddenException');
+  }
+  await next();
+});
+
+function validSections(sections: unknown): boolean {
+  if (!Array.isArray(sections) || sections.length > 80 || JSON.stringify(sections).length > 180000) return false;
+  const keys = new Set<string>();
+  return sections.every(section => {
+    if (!section || typeof section !== 'object' || typeof section.key !== 'string' ||
+        !/^[a-zA-Z0-9_-]{1,80}$/.test(section.key) || keys.has(section.key) || typeof section.type !== 'string') return false;
+    keys.add(section.key);
+    for (const field of ['heading', 'subheading', 'body', 'ctaLabel', 'mediaAlt']) {
+      if (section[field] != null && typeof section[field] !== 'string') return false;
+    }
+    for (const field of ['mediaUrl', 'ctaHref']) if (section[field] && !safeCmsUrl(section[field])) return false;
+    if (section.videoUrl && !isCmsVideoUrl(section.videoUrl)) return false;
+    return section.items == null || (Array.isArray(section.items) && section.items.length <= 100 &&
+      section.items.every((item: Record<string, unknown>) => item && typeof item.label === 'string' &&
+        ['value','description'].every(key => item[key] == null || typeof item[key] === 'string') &&
+        (!item.href || (typeof item.href === 'string' && safeCmsUrl(item.href)))));
+  });
+}
+
+function validVideos(value: unknown): boolean {
+  return Array.isArray(value) && value.length <= 50 && value.every(item => item &&
+    typeof item.url === 'string' && isCmsVideoUrl(item.url) &&
+    (!item.thumbnailUrl || safeCmsUrl(item.thumbnailUrl)));
+}
+
 
 cmsAdminRoutes.get('/stats', requirePermissions('cms.read'), async (c) => {
   const db = new WorkerDb(c.env);
@@ -63,6 +98,11 @@ cmsAdminRoutes.get('/stats', requirePermissions('cms.read'), async (c) => {
     publishedBlogs,
     mediaAssets,
     enquiriesCount,
+    pages: { total: totalPages, published: publishedPages },
+    portfolio: { total: totalPortfolio, published: publishedPortfolio },
+    testimonials: { total: totalTestimonials, published: publishedTestimonials },
+    blogs: { total: totalBlogs, published: publishedBlogs },
+    seoConfigs: await db.count(COLLECTIONS.SEO_SETTINGS),
   });
 });
 
@@ -143,9 +183,12 @@ cmsAdminRoutes.post('/pages', requirePermissions('cms.write'), async (c) => {
   const slug = normalizeSlug(String(body.slug || ''));
   const title = String(body.title || '').trim();
   if (!slug || !title) return fail(c, 400, 'slug and title are required');
+  if (!validSections(body.sections ?? [])) return fail(c, 400, 'Invalid page sections or media links');
+  if (body.status && !Object.values(WebsiteContentStatus).includes(body.status as WebsiteContentStatus)) return fail(c, 400, 'Invalid publication status');
 
   const db = new WorkerDb(c.env);
   const existing = await db.findOne(COLLECTIONS.WEBSITE_PAGES, { slug });
+  if (existing && body.openExisting === true) return ok(c, serializeDoc(existing));
   if (existing) return fail(c, 409, `Page slug "${slug}" already exists`, 'ConflictException');
 
   const actor = c.get('user')!;
@@ -193,19 +236,30 @@ cmsAdminRoutes.patch('/pages/:id', requirePermissions('cms.write'), async (c) =>
   };
   if (typeof body.title === 'string') $set.title = body.title.trim();
   if (typeof body.pageType === 'string') $set.pageType = body.pageType;
-  if (Array.isArray(body.sections)) $set.sections = body.sections;
+  if ('sections' in body) {
+    if (!validSections(body.sections)) return fail(c, 400, 'Invalid page sections or media links');
+    $set.sections = body.sections;
+  }
+  if (body.status && !Object.values(WebsiteContentStatus).includes(body.status as WebsiteContentStatus)) return fail(c, 400, 'Invalid publication status');
   if (body.status) {
     $set.status = body.status;
     if (body.status === WebsiteContentStatus.PUBLISHED) $set.publishedAt = now;
   }
 
   const db = new WorkerDb(c.env);
+  const previous = await db.findOne<Record<string, unknown>>(COLLECTIONS.WEBSITE_PAGES, { _id: oid });
+  if (!previous) return fail(c, 404, 'Page not found');
+  await db.insertOne(COLLECTIONS.CONTENT_REVISIONS, {
+    entityType: 'WebsitePage', entityId: oid, revisionNumber: previous.revisionNumber || 1,
+    snapshot: { title: previous.title, sections: previous.sections },
+    note: 'Before edit', changedBy: toObjectId(actor.userId), createdAt: now,
+  });
   const updated = await db.findOneAndUpdate(
     COLLECTIONS.WEBSITE_PAGES,
-    { _id: oid },
+    { _id: oid, revisionNumber: previous.revisionNumber },
     { $set, $inc: { revisionNumber: 1 } },
   );
-  if (!updated) return fail(c, 404, 'Page not found');
+  if (!updated) return fail(c, 409, 'Page changed; reload before editing');
   return ok(c, serializeDoc(updated));
 });
 
@@ -276,6 +330,7 @@ cmsAdminRoutes.get('/portfolio', requirePermissions('portfolio.read'), async (c)
 
 cmsAdminRoutes.post('/portfolio', requirePermissions('portfolio.write'), async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  if ('videoItems' in body && !validVideos(body.videoItems)) return fail(c, 400, 'Use a valid YouTube or uploaded video URL');
   const title = String(body.title || '').trim();
   const description = String(body.description || '').trim();
   const location = String(body.location || '').trim();
@@ -333,7 +388,10 @@ cmsAdminRoutes.patch('/portfolio/:id', requirePermissions('portfolio.write'), as
   }
   if (typeof body.slug === 'string') $set.slug = normalizeSlug(body.slug);
   if (Array.isArray(body.galleryItems)) $set.galleryItems = body.galleryItems;
-  if (Array.isArray(body.videoItems)) $set.videoItems = body.videoItems;
+  if ('videoItems' in body) {
+    if (!validVideos(body.videoItems)) return fail(c, 400, 'Use a valid YouTube or uploaded MP4/WebM video URL');
+    $set.videoItems = body.videoItems;
+  }
   if (Array.isArray(body.beforeAfterPairs)) $set.beforeAfterPairs = body.beforeAfterPairs;
   if (body.status === WebsiteContentStatus.PUBLISHED) $set.publishedAt = now;
 
@@ -377,6 +435,7 @@ cmsAdminRoutes.get('/testimonials', requirePermissions('testimonials.read'), asy
 
 cmsAdminRoutes.post('/testimonials', requirePermissions('testimonials.write'), async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (body.videoUrl && (typeof body.videoUrl !== 'string' || !isCmsVideoUrl(body.videoUrl))) return fail(c, 400, 'Use a valid YouTube or uploaded video URL');
   const category = body.category as TestimonialCategory;
   const customerDisplayName = String(body.customerDisplayName || '').trim();
   const serviceCategory = String(body.serviceCategory || '').trim();
@@ -462,6 +521,7 @@ cmsAdminRoutes.patch('/testimonials/:id', requirePermissions('testimonials.write
   const oid = toObjectId(c.req.param('id'));
   if (!oid) return fail(c, 400, 'Invalid testimonial ID');
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (body.videoUrl && (typeof body.videoUrl !== 'string' || !isCmsVideoUrl(body.videoUrl))) return fail(c, 400, 'Use a valid YouTube or uploaded video URL');
   const now = new Date();
   const $set: Record<string, unknown> = { updatedAt: now };
 

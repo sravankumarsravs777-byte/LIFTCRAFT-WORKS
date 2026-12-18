@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { CMS_TEMPLATES, CmsSection as WebsiteSection, makeCustomSection } from './content-templates';
 import { MediaFolder, WebsiteContentStatus } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
@@ -16,16 +17,6 @@ import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch } from '../../modules/api-client';
 
-interface WebsiteSection {
-  key: string;
-  type: string;
-  heading?: string;
-  subheading?: string;
-  body?: string;
-  ctaLabel?: string;
-  ctaHref?: string;
-  mediaUrl?: string;
-}
 
 interface WebsitePageRow {
   _id: string;
@@ -69,6 +60,10 @@ export default function WebsiteCmsPage() {
     initialFilters: { status: '' },
   });
   const pages = pagesTable.rows;
+  function openEditor(page: WebsitePageRow) {
+    const defaults = CMS_TEMPLATES.find(t => t.slug === page.slug)?.sections || [];
+    setEditing({...page, sections:[...(page.sections || []), ...defaults.filter(s => !(page.sections || []).some(existing => existing.key === s.key))]});
+  }
   const [stats, setStats] = useState<CmsStats | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<WebsitePageRow | null>(null);
@@ -78,13 +73,10 @@ export default function WebsiteCmsPage() {
   const [deleteTarget, setDeleteTarget] = useState<WebsitePageRow | null>(null);
   const [sectionMediaIndex, setSectionMediaIndex] = useState<number | null>(null);
 
-  const [newSlug, setNewSlug] = useState('');
-  const [newTitle, setNewTitle] = useState('');
-  const [newType, setNewType] = useState('LANDING');
-  const [heroHeading, setHeroHeading] = useState('');
-  const [heroBody, setHeroBody] = useState('');
-  const [ctaLabel, setCtaLabel] = useState('Get a Free Quote');
-  const [ctaHref, setCtaHref] = useState('/quote');
+  const [newSlug, setNewSlug] = useState('home');
+  const [newTitle, setNewTitle] = useState('Home page');
+  const [newType, setNewType] = useState('HOME');
+
   const [scheduleDate, setScheduleDate] = useState('');
 
   const loadCms = pagesTable.reload;
@@ -105,31 +97,21 @@ export default function WebsiteCmsPage() {
   async function handleCreatePage(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await apiFetch('/cms/pages', {
+      const created = await apiFetch<WebsitePageRow>('/cms/pages', {
         method: 'POST',
         body: JSON.stringify({
           slug: newSlug,
           title: newTitle,
           pageType: newType,
-          sections: [
-            {
-              key: 'hero',
-              type: 'HERO',
-              heading: heroHeading || newTitle,
-              body: heroBody,
-              ctaLabel,
-              ctaHref,
-            },
-          ],
+          sections: CMS_TEMPLATES.find(t => t.slug === newSlug)?.sections || [makeCustomSection([])],
           status: WebsiteContentStatus.DRAFT,
+          openExisting: true,
         }),
       });
-      showToast('CMS page draft created', 'success');
+      showToast('Page editor opened', 'success');
       setCreateOpen(false);
-      setNewSlug('');
-      setNewTitle('');
-      setHeroHeading('');
-      setHeroBody('');
+      openEditor(created);
+
       await loadCms();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create page', 'error');
@@ -248,7 +230,7 @@ export default function WebsiteCmsPage() {
           {canWrite && (
             <button
               type="button"
-              onClick={() => setEditing(r)}
+              onClick={() => openEditor(r)}
               className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-lcw-navy hover:border-lcw-orange"
             >
               Edit
@@ -297,7 +279,7 @@ export default function WebsiteCmsPage() {
     <CrmShell
       superAdminOnly
       title="Website CMS Control Panel"
-      subtitle="Manage Homepage sections, About, Services, Landing pages, Draft/Preview/Publish, Scheduling & Revisions"
+      subtitle="Edit website content, images and videos. Save, preview, and publish without a code change."
       actions={
         canWrite && (
           <button
@@ -305,11 +287,12 @@ export default function WebsiteCmsPage() {
             onClick={() => setCreateOpen(true)}
             className="rounded-xl bg-lcw-orange px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#E67C00]"
           >
-            + Create Website Page
+            + Edit a Website Page
           </button>
         )
       }
     >
+      <div className="mb-4 flex flex-wrap gap-2">{[['Portfolio','/portfolio'],['Testimonials','/testimonials-cms'],['Blog','/blog-cms'],['Media library','/media-library'],['SEO','/seo']].map(([label, href]) => <a key={href} href={href} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-lcw-navy">{label}</a>)}</div>
       <button type="button" onClick={() => void loadCmsStats()} className="mb-3 rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load CMS totals</button>
       {stats && (
         <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -353,7 +336,7 @@ export default function WebsiteCmsPage() {
       <DataTable
         columns={columns}
         rowKey={(r) => r._id}
-        emptyMessage="No CMS pages created yet. Create 'home', 'about', or custom landing pages above."
+        emptyMessage="Choose a website page to open its editor."
         {...pagesTable.tableProps}
         toolbar={
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -385,34 +368,15 @@ export default function WebsiteCmsPage() {
       {/* Create Page Modal */}
       <Modal
         open={createOpen}
-        title="Create Website CMS Page"
+        title="Choose a Website Page"
         onClose={() => setCreateOpen(false)}
       >
         <form onSubmit={handleCreatePage} className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-semibold text-lcw-navy">Slug</label>
-              <input
-                required
-                value={newSlug}
-                onChange={(e) => setNewSlug(e.target.value)}
-                placeholder="home or elevator-landing"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-lcw-navy">Page Type</label>
-              <select
-                value={newType}
-                onChange={(e) => setNewType(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-              >
-                <option value="HOME">HOME</option>
-                <option value="ABOUT">ABOUT</option>
-                <option value="SERVICE">SERVICE</option>
-                <option value="LANDING">LANDING</option>
-                <option value="CONTACT">CONTACT</option>
-                <option value="CUSTOM">CUSTOM</option>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-lcw-navy">Website page</label>
+              <select value={newSlug} onChange={e => {const t = CMS_TEMPLATES.find(x => x.slug === e.target.value)!; setNewSlug(t.slug); setNewTitle(t.title); setNewType(t.pageType);}} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                {CMS_TEMPLATES.map(t => <option value={t.slug} key={t.slug}>{t.title}</option>)}
               </select>
             </div>
           </div>
@@ -425,43 +389,12 @@ export default function WebsiteCmsPage() {
               className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-lcw-navy">Hero Heading</label>
-            <input
-              value={heroHeading}
-              onChange={(e) => setHeroHeading(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-lcw-navy">Hero Description</label>
-            <textarea
-              rows={3}
-              value={heroBody}
-              onChange={(e) => setHeroBody(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-            />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <input
-              value={ctaLabel}
-              onChange={(e) => setCtaLabel(e.target.value)}
-              placeholder="CTA Button Text"
-              className="rounded-xl border border-slate-200 px-3 py-2 text-xs"
-            />
-            <input
-              value={ctaHref}
-              onChange={(e) => setCtaHref(e.target.value)}
-              placeholder="CTA Target URL"
-              className="rounded-xl border border-slate-200 px-3 py-2 text-xs"
-            />
-          </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="submit"
               className="rounded-xl bg-lcw-navy px-4 py-2 text-xs font-bold text-white"
             >
-              Save Draft Page
+              Open Editor
             </button>
           </div>
         </form>
@@ -484,11 +417,20 @@ export default function WebsiteCmsPage() {
               />
             </div>
 
-            {editing.sections.map((sec, idx) => (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setEditing({...editing, sections: [...editing.sections, makeCustomSection(editing.sections)]})} className="rounded-lg bg-lcw-blue px-3 py-2 text-xs font-bold text-white">+ Add section</button>
+              {['about','services','amc-services','products','contact'].includes(editing.slug) && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={editing.sections.some(s => s.key === 'layout' && s.body === 'replace')} onChange={e => setEditing({...editing, sections: [...editing.sections.filter(s => s.key !== 'layout'), ...(e.target.checked ? [{key:'layout',type:'CONTENT',body:'replace'}] : [])]})} /> Replace existing page layout (optional)</label>}
+            </div>
+            {editing.sections.map((sec, idx) => sec.key === 'layout' ? null : (
               <div key={sec.key || idx} className="space-y-2 rounded-xl border border-slate-200 bg-lcw-bg p-3">
                 <p className="text-[11px] font-bold uppercase text-lcw-blue">
-                  Section {idx + 1}: {sec.type} ({sec.key})
+                  {sec.heading || sec.key}
                 </p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={idx === 0} onClick={() => {const next = [...editing.sections]; [next[idx-1],next[idx]] = [next[idx],next[idx-1]]; setEditing({...editing,sections:next});}} className="rounded border px-2 py-1 text-xs">↑ Move up</button>
+                  <button type="button" disabled={idx === editing.sections.length-1} onClick={() => {const next = [...editing.sections]; [next[idx+1],next[idx]] = [next[idx],next[idx+1]]; setEditing({...editing,sections:next});}} className="rounded border px-2 py-1 text-xs">↓ Move down</button>
+                  <button type="button" onClick={() => setEditing({...editing,sections:editing.sections.filter((_,i)=>i!==idx)})} className="rounded border border-rose-200 px-2 py-1 text-xs text-rose-700">Remove section</button>
+                </div>
                 <input
                   value={sec.subheading || ''}
                   onChange={(e) => {
@@ -520,6 +462,9 @@ export default function WebsiteCmsPage() {
                   placeholder="Section Body Copy"
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
                 />
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(['ctaLabel','ctaHref','mediaAlt','videoUrl'] as const).map(field => <input key={field} value={sec[field] || ''} onChange={e => {const next = [...editing.sections]; next[idx] = {...sec, [field]: e.target.value}; setEditing({...editing,sections:next});}} placeholder={{ctaLabel:'Button label',ctaHref:'Button link',mediaAlt:'Image description',videoUrl:'YouTube or video URL'}[field]} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"/>)}
+                </div>
                 <div className="flex gap-2">
                   <input
                     value={sec.mediaUrl || ''}
@@ -539,6 +484,13 @@ export default function WebsiteCmsPage() {
                     Upload / Pick Media
                   </button>
                 </div>
+                {sec.items?.map((item, itemIndex) => (
+                  <div key={itemIndex} className="space-y-1 rounded border bg-white p-2">
+                    {(['label','value','description','href'] as const).map(field => <input key={field} value={item[field] || ''} onChange={e => {const items = [...(sec.items || [])]; items[itemIndex] = {...item,[field]:e.target.value}; const next = [...editing.sections]; next[idx] = {...sec,items};setEditing({...editing,sections:next});}} placeholder={field === 'label' ? 'Item / question' : field === 'description' ? 'Description / answer' : field === 'href' ? 'Link' : 'Value'} className="w-full rounded border px-2 py-1 text-xs"/>)}
+                    <button type="button" className="text-xs text-rose-700" onClick={() => {const next = [...editing.sections]; next[idx] = {...sec,items:sec.items?.filter((_,i)=>i!==itemIndex)};setEditing({...editing,sections:next});}}>Remove item</button>
+                  </div>
+                ))}
+                <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => {const next=[...editing.sections];next[idx]={...sec,items:[...(sec.items || []),{label:''}]};setEditing({...editing,sections:next});}}>+ Add item</button>
               </div>
             ))}
 
@@ -568,34 +520,32 @@ export default function WebsiteCmsPage() {
             )}
 
             <div className="flex justify-end gap-2">
-              {canPublish && editing.status !== WebsiteContentStatus.PUBLISHED && (
+              {canPublish && (
                 <button
                   type="button"
                   onClick={async () => {
-                    await apiFetch(`/cms/pages/${editing._id}`, {
-                      method: 'PATCH',
-                      body: JSON.stringify({
-                        title: editing.title,
-                        pageType: editing.pageType,
-                        sections: editing.sections,
-                        status: WebsiteContentStatus.PUBLISHED,
-                        note: 'Saved & published live from CRM',
-                      }),
-                    });
-                    showToast('Front Page saved & published LIVE!', 'success');
-                    setEditing(null);
-                    await loadCms();
+                    try {
+                      await apiFetch(`/cms/pages/${editing._id}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ title: editing.title, pageType: editing.pageType, sections: editing.sections, status: WebsiteContentStatus.PUBLISHED, note: 'Saved and published from CRM' }),
+                      });
+                      showToast('Saved and published. Reload the website to view the change.', 'success');
+                      setEditing(null);
+                      await loadCms();
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Publish failed', 'error');
+                    }
                   }}
                   className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white"
                 >
-                  Save &amp; Publish Live Now
+                  Publish / Update Live
                 </button>
               )}
               <button
                 type="submit"
                 className="rounded-xl bg-lcw-navy px-4 py-2 text-xs font-bold text-white"
               >
-                Save &amp; Record Revision
+                {editing.status === WebsiteContentStatus.PUBLISHED ? 'Update live page' : 'Save draft'}
               </button>
             </div>
           </form>

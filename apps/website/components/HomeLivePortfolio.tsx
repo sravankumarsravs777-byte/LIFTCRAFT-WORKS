@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import { CmsVideo } from './CmsVideo';
 import { BusinessDivision } from '@lcw/shared';
 import {
-  getPublishedPortfolio,
   PublicPortfolioProject,
   resolveCmsMediaUrl,
 } from '../lib/cms-api';
@@ -32,22 +32,7 @@ export function HomeLivePortfolio({
   subheading,
   heading,
 }: HomeLivePortfolioProps) {
-  const [projects, setProjects] =
-    useState<PublicPortfolioProject[]>(initialProjects);
-
-  useEffect(() => {
-    if (initialProjects && initialProjects.length > 0) {
-      setProjects(initialProjects);
-      return;
-    }
-    getPublishedPortfolio()
-      .then((rows) => {
-        if (Array.isArray(rows) && rows.length > 0) {
-          setProjects(rows);
-        }
-      })
-      .catch(() => {});
-  }, [initialProjects]);
+  const projects = initialProjects;
 
   const homePortfolioCards = projects.slice(0, 6).map((p) => ({
     id: p.projectCode,
@@ -99,14 +84,8 @@ export function HomeLivePortfolio({
           >
             <div className="grid sm:grid-cols-5">
               <div className="relative h-48 overflow-hidden bg-lcw-navy sm:col-span-2 sm:h-full">
-                {item.videoUrl && !item.image.includes('svc-') ? (
-                  <video
-                    src={item.videoUrl}
-                    poster={item.image}
-                    controls
-                    preload="metadata"
-                    className="h-full w-full object-cover"
-                  />
+                {item.videoUrl ? (
+                  <CmsVideo src={item.videoUrl} poster={item.image} title={item.title} className="h-full w-full object-cover" />
                 ) : (
                   <img
                     src={item.image}

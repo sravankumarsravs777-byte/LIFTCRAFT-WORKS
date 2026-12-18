@@ -183,7 +183,7 @@ export default async function BlogCategoryPage({
                 >
                   {coverUrl && (
                     <Link
-                      href={`/blog/${post.slug}`}
+                      href={`/blog/read/?slug=${encodeURIComponent(post.slug)}`}
                       className="block aspect-[16/9] w-full overflow-hidden bg-lcw-navy"
                     >
                       <img
@@ -204,7 +204,7 @@ export default async function BlogCategoryPage({
                         </span>
                       </div>
                       <h2 className="mt-2 text-lg font-bold text-lcw-navy">
-                        <Link href={`/blog/${post.slug}`} className="hover:text-lcw-blue">
+                        <Link href={`/blog/read/?slug=${encodeURIComponent(post.slug)}`} className="hover:text-lcw-blue">
                           {post.title}
                         </Link>
                       </h2>
@@ -213,7 +213,7 @@ export default async function BlogCategoryPage({
                     <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
                       <span>{post.authorName}</span>
                       <Link
-                        href={`/blog/${post.slug}`}
+                        href={`/blog/read/?slug=${encodeURIComponent(post.slug)}`}
                         className="font-bold text-lcw-blue hover:underline"
                       >
                         Read Article &rarr;

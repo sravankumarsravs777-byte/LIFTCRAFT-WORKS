@@ -489,7 +489,7 @@ export default function TestimonialsCmsPage() {
             <input
               value={videoUrl}
               onChange={(e) => setVideoUrl(e.target.value)}
-              placeholder="Video URL from Media Library (MP4/WebM)"
+              placeholder="YouTube or uploaded video URL"
               className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
             />
           </div>

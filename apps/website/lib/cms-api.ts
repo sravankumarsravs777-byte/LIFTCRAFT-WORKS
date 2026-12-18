@@ -1,4 +1,4 @@
-import { BlogCategory, BusinessDivision, TestimonialCategory } from '@lcw/shared';
+import { BlogCategory, BusinessDivision, TestimonialCategory, safeCmsUrl } from '@lcw/shared';
 import { resolveWebsiteApiBaseUrl, resolveWebsiteApiOrigin } from './api-base';
 
 const API_BASE = resolveWebsiteApiBaseUrl();
@@ -6,6 +6,7 @@ const API_BASE = resolveWebsiteApiBaseUrl();
 const API_ORIGIN = resolveWebsiteApiOrigin();
 
 export function resolveCmsMediaUrl(url?: string): string | undefined {
+  url = safeCmsUrl(url);
   if (!url) return undefined;
   if (url.startsWith('/api/')) {
     return `${API_ORIGIN}${url}`;
@@ -22,6 +23,8 @@ export interface PublicWebsiteSection {
   ctaLabel?: string;
   ctaHref?: string;
   mediaUrl?: string;
+  videoUrl?: string;
+  mediaAlt?: string;
   items?: Array<{ label: string; value?: string; href?: string; description?: string }>;
 }
 
@@ -187,8 +190,10 @@ export async function getPublishedWebsitePage(
 
 export async function getPublishedPortfolio(
   category?: BusinessDivision,
+  limit?: number,
 ): Promise<PublicPortfolioProject[]> {
-  const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+  const params = [category ? `category=${encodeURIComponent(category)}` : '', limit ? `limit=${encodeURIComponent(String(limit))}` : ''].filter(Boolean);
+  const qs = params.length ? `?${params.join('&')}` : '';
   return fetchPublicCms<PublicPortfolioProject[]>(
     `/public/cms/portfolio${qs}`,
     [],
@@ -197,8 +202,10 @@ export async function getPublishedPortfolio(
 
 export async function getPublishedTestimonials(
   category?: TestimonialCategory,
+  limit?: number,
 ): Promise<PublicTestimonial[]> {
-  const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+  const params = [category ? `category=${encodeURIComponent(category)}` : '', limit ? `limit=${encodeURIComponent(String(limit))}` : ''].filter(Boolean);
+  const qs = params.length ? `?${params.join('&')}` : '';
   return fetchPublicCms<PublicTestimonial[]>(
     `/public/cms/testimonials${qs}`,
     [],

@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CmsVideo } from './CmsVideo';
 import { LCW_BRAND, TestimonialCategory } from '@lcw/shared';
 import {
   getPublishedTestimonials,
@@ -30,56 +31,11 @@ const CATEGORY_TABS: Array<{ key: 'all' | MediaDivision; label: string }> = [
 ];
 
 function TestimonialVideoCard({ item }: { item: VideoTestimonialItem }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
-
-  const togglePlay = () => {
-    const vid = videoRef.current;
-    if (!vid) return;
-    if (vid.paused) {
-      vid.play().catch(() => {});
-      setPlaying(true);
-    } else {
-      vid.pause();
-      setPlaying(false);
-    }
-  };
-
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm">
       <div className="relative aspect-video w-full overflow-hidden bg-lcw-navy">
         {item.videoSrc ? (
-          <>
-            <video
-              ref={videoRef}
-              controls
-              preload="metadata"
-              poster={item.posterSrc}
-              onPlay={() => setPlaying(true)}
-              onPause={() => setPlaying(false)}
-              onEnded={() => setPlaying(false)}
-              className="h-full w-full object-cover"
-            >
-              <source src={item.videoSrc} type="video/mp4" />
-              {item.captionsSrc && (
-                <track
-                  kind="captions"
-                  src={item.captionsSrc}
-                  srcLang="en"
-                  label="English"
-                  default
-                />
-              )}
-            </video>
-            <button
-              type="button"
-              onClick={togglePlay}
-              aria-label={playing ? `Pause ${item.title}` : `Play ${item.title}`}
-              className="absolute right-3 top-3 rounded-full bg-lcw-navy/80 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-sm hover:bg-lcw-blue"
-            >
-              {playing ? 'Pause' : 'Play'}
-            </button>
-          </>
+          <CmsVideo key={item.videoSrc} src={item.videoSrc} poster={item.posterSrc} captions={item.captionsSrc} title={item.title} className="h-full w-full" />
         ) : (
           <div className="relative flex h-full w-full items-center justify-center bg-lcw-navy p-6 text-center text-white">
             {item.posterSrc && (
@@ -170,18 +126,18 @@ export function VideoTestimonialsSection({
   );
 
   useEffect(() => {
-    if (liveTestimonials && liveTestimonials.length > 0) {
+    if (liveTestimonials !== undefined) {
       setCmsRows(liveTestimonials);
       return;
     }
-    getPublishedTestimonials()
+    getPublishedTestimonials(initialDivision === 'cctv' ? TestimonialCategory.CCTV : initialDivision === 'electrical' ? TestimonialCategory.ELECTRICAL : initialDivision === 'lifts' ? TestimonialCategory.LIFTS : undefined)
       .then((rows) => {
-        if (Array.isArray(rows) && rows.length > 0) {
+        if (Array.isArray(rows)) {
           setCmsRows(rows);
         }
       })
       .catch(() => {});
-  }, [liveTestimonials]);
+  }, [liveTestimonials, initialDivision]);
 
   const visibleVideos = useMemo(() => {
     const mappedCms = cmsRows.map(mapCmsTestimonial);
