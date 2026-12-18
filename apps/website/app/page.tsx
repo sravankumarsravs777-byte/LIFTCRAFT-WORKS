@@ -1,13 +1,16 @@
+import type { Metadata } from 'next';
+import nextDynamic from 'next/dynamic';
 import Link from 'next/link';
 import React from 'react';
+import { preload } from 'react-dom';
 import { LCW_BRAND } from '@lcw/shared';
 import { BrandWatermark } from '../components/BrandWatermark';
-import { FaqAccordion } from '../components/FaqAccordion';
 import { HeroEnquiryCard } from '../components/HeroEnquiryCard';
 import { HomeLivePortfolio } from '../components/HomeLivePortfolio';
-import { ImageGallerySection } from '../components/ImageGallerySection';
-import { QuoteEnquiryForm } from '../components/QuoteEnquiryForm';
-import { VideoTestimonialsSection } from '../components/VideoTestimonialsSection';
+import {
+  getResponsiveImageSources,
+  ResponsivePicture,
+} from '../components/ResponsivePicture';
 import {
   getPublishedPortfolio,
   getPublishedTestimonials,
@@ -17,7 +20,28 @@ import {
 import { LCW_CONTACT } from '../lib/contact-config';
 import { SERVICE_PAGES } from '../lib/services-data';
 
+const FaqAccordion = nextDynamic(() =>
+  import('../components/FaqAccordion').then((m) => m.FaqAccordion),
+);
+const ImageGallerySection = nextDynamic(() =>
+  import('../components/ImageGallerySection').then((m) => m.ImageGallerySection),
+);
+const QuoteEnquiryForm = nextDynamic(() =>
+  import('../components/QuoteEnquiryForm').then((m) => m.QuoteEnquiryForm),
+);
+const VideoTestimonialsSection = nextDynamic(() =>
+  import('../components/VideoTestimonialsSection').then(
+    (m) => m.VideoTestimonialsSection,
+  ),
+);
+
 export const dynamic = 'force-static';
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: LCW_CONTACT.website,
+  },
+};
 
 function isVideoMediaUrl(url?: string): boolean {
   if (!url) return false;
@@ -166,6 +190,17 @@ export default async function HomePage() {
   const aboutSec = homeSections.get('about');
 
   const heroBgMedia = resolveCmsMediaUrl(heroSec?.mediaUrl) || '/images/hero-elevator.jpg';
+  const responsiveHero = getResponsiveImageSources(heroBgMedia);
+  if (responsiveHero) {
+    const base = heroBgMedia.replace(/\.jpg$/, '');
+    preload(`${base}-1024w.avif`, {
+      as: 'image',
+      imageSrcSet: responsiveHero.avifSrcSet,
+      imageSizes: '100vw',
+      type: 'image/avif',
+      fetchPriority: 'high',
+    });
+  }
 
   const featuredServices = FEATURED_SIX_SLUGS.map((slug) =>
     SERVICE_PAGES.find((svc) => svc.slug === slug),
@@ -193,11 +228,12 @@ export default async function HomePage() {
               className="h-full w-full object-cover object-center"
             />
           ) : (
-            <img
+            <ResponsivePicture
               src={heroBgMedia}
               alt="Modern architectural glass and stainless steel passenger elevator inside a contemporary commercial building atrium"
+              sizes="100vw"
+              priority
               className="h-full w-full object-cover object-center"
-              loading="eager"
             />
           )}
           <div className="absolute inset-0 bg-gradient-to-r from-[#071A32]/95 via-[#071A32]/82 to-[#071A32]/55" />
@@ -207,7 +243,7 @@ export default async function HomePage() {
         <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
           <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
             {/* Left Side: 50-55% Content */}
-            <div className="lcw-fade-in lg:col-span-7">
+            <div className="lg:col-span-7">
               <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 backdrop-blur-md">
                 <span className="h-2 w-2 rounded-full bg-blue-400" />
                 <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-100">
@@ -286,7 +322,7 @@ export default async function HomePage() {
             </div>
 
             {/* Right Side: 45-50% Floating White Quick Enquiry Card */}
-            <div className="lcw-fade-in lg:col-span-5">
+            <div className="lg:col-span-5">
               <HeroEnquiryCard />
             </div>
           </div>
@@ -354,9 +390,10 @@ export default async function HomePage() {
               className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-lcw-blue/60 hover:shadow-card"
             >
               <div className="relative h-52 w-full overflow-hidden bg-lcw-navy">
-                <img
+                <ResponsivePicture
                   src={svc.image}
                   alt={svc.title}
+                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                   loading="lazy"
                   className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />

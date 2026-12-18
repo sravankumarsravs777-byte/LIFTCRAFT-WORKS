@@ -4,12 +4,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  getGroupedServices,
+  SERVICE_CATEGORY_CONFIG,
   ServiceAnchorId,
-} from '../lib/services-navigation';
+} from '../lib/services-nav-config';
 import { BrandLogo } from './BrandLogo';
 
-const SERVICE_GROUPS = getGroupedServices();
 const HOVER_CLOSE_DELAY_MS = 180;
 
 function CategoryIcon({ id }: { id: ServiceAnchorId }) {
@@ -218,7 +217,7 @@ export function Navbar() {
         className="relative"
         onBlur={handleMegaZoneBlur}
       >
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           {/* Left: Brand Logo */}
           <Link
             href="/"
@@ -394,7 +393,7 @@ export function Navbar() {
           <div className="pt-2.5">
             <div className="rounded-2xl border border-slate-200 bg-lcw-white p-6 shadow-2xl">
               <div className="grid grid-cols-3 gap-5">
-                {SERVICE_GROUPS.map((group) => (
+                {SERVICE_CATEGORY_CONFIG.map((group) => (
                   <div
                     key={group.id}
                     className="flex flex-col justify-between rounded-xl border border-slate-100 bg-lcw-bg/60 p-4 transition-colors hover:border-lcw-blue/30 hover:bg-lcw-white"
@@ -528,7 +527,7 @@ export function Navbar() {
               </Link>
 
               <div className="mt-1 space-y-1">
-                {SERVICE_GROUPS.map((group) => {
+                {SERVICE_CATEGORY_CONFIG.map((group) => {
                   const isOpen = openMobileCategory === group.id;
                   return (
                     <div

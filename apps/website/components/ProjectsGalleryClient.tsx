@@ -8,6 +8,7 @@ import {
   PublicPortfolioProject,
   resolveCmsMediaUrl,
 } from '../lib/cms-api';
+import { ResponsivePicture } from './ResponsivePicture';
 
 const DIVISION_FILTERS = [
   'All',
@@ -142,11 +143,19 @@ export function ProjectsGalleryClient({
       {filtered.length === 0 ? (
         <div className="mt-8 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-lcw-white px-6 py-12 text-center shadow-sm">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-lcw-bg p-2">
-            <img
-              src={LCW_BRAND.ASSETS.SYMBOL_LOGO}
-              alt={LCW_BRAND.COMPANY_NAME}
-              className="h-9 w-9 object-contain"
-            />
+            <picture>
+              <source type="image/avif" srcSet="/brand/lcw-logo-symbol.avif" />
+              <source type="image/webp" srcSet="/brand/lcw-logo-symbol.webp" />
+              <img
+                src={LCW_BRAND.ASSETS.SYMBOL_LOGO}
+                alt={LCW_BRAND.COMPANY_NAME}
+                width={36}
+                height={36}
+                loading="lazy"
+                decoding="async"
+                className="h-9 w-9 object-contain"
+              />
+            </picture>
           </div>
           <h2 className="mt-4 text-lg font-extrabold text-lcw-navy">
             No Published Projects in This Category Yet
@@ -180,10 +189,13 @@ export function ProjectsGalleryClient({
             className="overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm transition-shadow hover:shadow-card"
           >
             <div className="relative h-56 w-full overflow-hidden bg-lcw-navy">
-              <img
+              <ResponsivePicture
                 src={item.image}
                 alt={item.title}
+                sizes="(max-width: 768px) 100vw, 50vw"
                 loading="lazy"
+                width={1200}
+                height={896}
                 className="h-full w-full object-cover"
               />
               {item.isLiveCms && (
@@ -202,7 +214,7 @@ export function ProjectsGalleryClient({
                 <span className="text-xs font-bold uppercase tracking-wider text-lcw-blue">
                   {item.division}
                 </span>
-                <span className="text-xs font-semibold text-slate-400">
+                <span className="text-xs font-semibold text-slate-600">
                   {item.id}
                 </span>
               </div>
@@ -312,6 +324,10 @@ export function ProjectsGalleryClient({
                       <img
                         src={img.url}
                         alt={img.caption}
+                        width={800}
+                        height={600}
+                        loading="lazy"
+                        decoding="async"
                         className="aspect-[4/3] w-full object-cover"
                       />
                       <p className="p-2 text-xs font-medium text-slate-700">

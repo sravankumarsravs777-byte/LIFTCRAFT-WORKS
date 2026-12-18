@@ -28,7 +28,7 @@ export default async function ProjectsPage() {
             tone="dark"
             items={[{ label: 'Home', href: '/' }, { label: 'Projects & Portfolio' }]}
           />
-          <p className="mt-5 text-xs font-bold uppercase tracking-widest text-lcw-blue">
+          <p className="mt-5 text-xs font-bold uppercase tracking-widest text-blue-400">
             Projects &amp; Portfolio
           </p>
           <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">

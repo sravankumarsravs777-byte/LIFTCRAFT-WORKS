@@ -86,7 +86,10 @@ function TestimonialVideoCard({ item }: { item: VideoTestimonialItem }) {
               <img
                 src={item.posterSrc}
                 alt={item.title}
+                width={640}
+                height={360}
                 loading="lazy"
+                decoding="async"
                 className="absolute inset-0 h-full w-full object-cover opacity-35"
               />
             )}
@@ -238,11 +241,19 @@ export function VideoTestimonialsSection({
       {visibleVideos.length === 0 ? (
         <div className="mt-8 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-lcw-white px-6 py-12 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-lcw-bg p-2">
-            <img
-              src={LCW_BRAND.ASSETS.SYMBOL_LOGO}
-              alt={LCW_BRAND.COMPANY_NAME}
-              className="h-9 w-9 object-contain"
-            />
+            <picture>
+              <source type="image/avif" srcSet="/brand/lcw-logo-symbol.avif" />
+              <source type="image/webp" srcSet="/brand/lcw-logo-symbol.webp" />
+              <img
+                src={LCW_BRAND.ASSETS.SYMBOL_LOGO}
+                alt={LCW_BRAND.COMPANY_NAME}
+                width={36}
+                height={36}
+                loading="lazy"
+                decoding="async"
+                className="h-9 w-9 object-contain"
+              />
+            </picture>
           </div>
           <h3 className="mt-4 text-lg font-extrabold text-lcw-navy">
             No Published Testimonials in This Category Yet

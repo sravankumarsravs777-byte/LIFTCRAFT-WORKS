@@ -9,6 +9,7 @@ import {
 } from '../lib/cms-api';
 import { GALLERY_ITEMS, GalleryMediaItem } from '../lib/gallery-data';
 import { MediaDivision } from '../lib/testimonials-data';
+import { ResponsivePicture } from './ResponsivePicture';
 
 interface ImageGallerySectionProps {
   initialDivision?: 'all' | MediaDivision;
@@ -231,10 +232,13 @@ export function ImageGallerySection({
                   </span>
                 </>
               ) : (
-                <img
+                <ResponsivePicture
                   src={item.src}
                   alt={item.alt}
+                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                   loading="lazy"
+                  width={1200}
+                  height={896}
                   className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                 />
               )}
@@ -310,9 +314,13 @@ export function ImageGallerySection({
                   className="max-h-[70vh] w-full"
                 />
               ) : (
-                <img
+                <ResponsivePicture
                   src={lightboxItem.src}
                   alt={lightboxItem.alt}
+                  sizes="(max-width: 1024px) 100vw, 896px"
+                  loading="eager"
+                  width={1200}
+                  height={896}
                   className="max-h-[70vh] w-full object-contain"
                 />
               )}

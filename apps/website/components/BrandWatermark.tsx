@@ -49,10 +49,18 @@ export function BrandWatermark({
   className = '',
 }: BrandWatermarkProps) {
   const safeOpacity = Math.min(Math.max(opacity, 0.02), 0.1);
-  const src =
-    variant === 'symbol'
-      ? LCW_BRAND.ASSETS.SYMBOL_LOGO
-      : LCW_BRAND.ASSETS.HORIZONTAL_LOGO;
+  const isSymbol = variant === 'symbol';
+  const avifSrc = isSymbol
+    ? '/brand/lcw-logo-symbol.avif'
+    : '/brand/lcw-logo-horizontal-sm.avif';
+  const webpSrc = isSymbol
+    ? '/brand/lcw-logo-symbol.webp'
+    : '/brand/lcw-logo-horizontal-sm.webp';
+  const src = isSymbol
+    ? LCW_BRAND.ASSETS.SYMBOL_LOGO
+    : '/brand/lcw-logo-horizontal-sm.png';
+  const width = isSymbol ? 320 : 320;
+  const height = isSymbol ? 320 : 108;
 
   return (
     <div
@@ -60,13 +68,20 @@ export function BrandWatermark({
       className={`pointer-events-none select-none absolute z-0 ${POSITION_CLASSES[position]} ${className}`}
       style={{ opacity: safeOpacity }}
     >
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        className={`${SIZE_CLASSES[variant][size]} object-contain`}
-      />
+      <picture>
+        <source type="image/avif" srcSet={avifSrc} />
+        <source type="image/webp" srcSet={webpSrc} />
+        <img
+          src={src}
+          alt=""
+          width={width}
+          height={height}
+          loading="lazy"
+          decoding="async"
+          fetchPriority="low"
+          className={`${SIZE_CLASSES[variant][size]} object-contain`}
+        />
+      </picture>
     </div>
   );
 }

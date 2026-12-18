@@ -1,7 +1,18 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import React from 'react';
 import { LCW_BRAND } from '@lcw/shared';
+import { LCW_CONTACT } from '../../lib/contact-config';
 import { SERVICE_PAGES } from '../../lib/services-data';
+
+export const metadata: Metadata = {
+  title: 'Products & Integrated Engineering Solutions | LIFTCRAFT WORKS',
+  description:
+    'Explore MRL passenger lifts, villa home elevators, hospital & goods lifts, IP CCTV systems, and LT electrical panels from LIFTCRAFT WORKS.',
+  alternates: {
+    canonical: `${LCW_CONTACT.website}/products`,
+  },
+};
 
 const SOLUTION_GROUPS = [
   {
@@ -89,7 +100,7 @@ export default function ProductsPage() {
     <div>
       <section className="bg-lcw-navy py-14 text-lcw-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
+          <p className="text-xs font-bold uppercase tracking-widest text-blue-400">
             {LCW_BRAND.COMPANY_NAME} Solutions Catalog
           </p>
           <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">

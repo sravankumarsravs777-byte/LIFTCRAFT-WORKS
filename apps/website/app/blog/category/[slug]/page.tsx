@@ -189,7 +189,10 @@ export default async function BlogCategoryPage({
                       <img
                         src={coverUrl}
                         alt={post.coverAlt || post.title}
+                        width={800}
+                        height={450}
                         loading="lazy"
+                        decoding="async"
                         style={{ objectPosition: `${focal.x}% ${focal.y}%` }}
                         className="h-full w-full object-cover"
                       />
@@ -199,7 +202,7 @@ export default async function BlogCategoryPage({
                     <div>
                       <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-lcw-blue">
                         <span>{category.label}</span>
-                        <span className="text-slate-400">
+                        <span className="text-slate-600">
                           {post.readingTimeMinutes || 1} min read
                         </span>
                       </div>

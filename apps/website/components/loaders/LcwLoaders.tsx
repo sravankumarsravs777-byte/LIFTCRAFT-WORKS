@@ -241,19 +241,30 @@ export function LCWInlineLoader({
       aria-live="polite"
       className={`inline-flex items-center gap-2.5 select-none ${className}`}
     >
-      <img
-        src={
-          isDarkBg
-            ? '/brand/lcw-logo-static-on-dark.png'
-            : '/brand/lcw-logo-static.png'
-        }
-        alt={LCW_BRAND.COMPANY_NAME}
-        width={imgW}
-        height={imgH}
-        className={`block shrink-0 object-contain ${
-          isReduced ? '' : 'animate-pulse'
-        }`}
-      />
+      <picture>
+        <source
+          type="image/webp"
+          srcSet={
+            isDarkBg
+              ? '/brand/lcw-logo-static-on-dark.webp'
+              : '/brand/lcw-logo-static.webp'
+          }
+        />
+        <img
+          src={
+            isDarkBg
+              ? '/brand/lcw-logo-static-on-dark.png'
+              : '/brand/lcw-logo-static.png'
+          }
+          alt={LCW_BRAND.COMPANY_NAME}
+          width={imgW}
+          height={imgH}
+          decoding="async"
+          className={`block shrink-0 object-contain ${
+            isReduced ? '' : 'animate-pulse'
+          }`}
+        />
+      </picture>
       <span className="inline-flex items-center gap-1" aria-hidden="true">
         <span
           className={`h-1.5 w-1.5 rounded-full bg-[#1E95D0] ${

@@ -1,6 +1,16 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import React from 'react';
 import { LCW_CONTACT } from '../../lib/contact-config';
+
+export const metadata: Metadata = {
+  title: 'Annual Maintenance Contracts (AMC) | LIFTCRAFT WORKS',
+  description:
+    'Comprehensive and preventive AMC services for elevators, CCTV security systems, and electrical panels in Hyderabad & Telangana.',
+  alternates: {
+    canonical: `${LCW_CONTACT.website}/amc-services`,
+  },
+};
 
 const AMC_PLANS = [
   {
@@ -43,7 +53,7 @@ export default function AmcServicesPage() {
     <div>
       <section className="bg-lcw-navy py-14 text-lcw-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
+          <p className="text-xs font-bold uppercase tracking-widest text-blue-400">
             Preventive Maintenance &amp; Lifecycle Care
           </p>
           <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">

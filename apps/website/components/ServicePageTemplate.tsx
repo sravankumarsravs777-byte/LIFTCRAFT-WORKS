@@ -1,29 +1,77 @@
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import React from 'react';
+import { preload } from 'react-dom';
+import { TestimonialCategory } from '@lcw/shared';
+import { getPublishedTestimonials } from '../lib/cms-api';
 import { LCW_CONTACT } from '../lib/contact-config';
 import { getServiceBySlug, ServiceDetail } from '../lib/services-data';
 import { getServiceAnchorForDivision } from '../lib/services-navigation';
 import { Breadcrumbs } from './Breadcrumbs';
-import { FaqAccordion } from './FaqAccordion';
 import {
   getBreadcrumbSchema,
   getFaqSchema,
   getServiceSchema,
   JsonLd,
 } from './JsonLd';
-import { QuoteEnquiryForm } from './QuoteEnquiryForm';
-import { VideoTestimonialsSection } from './VideoTestimonialsSection';
+import {
+  getResponsiveImageSources,
+  ResponsivePicture,
+} from './ResponsivePicture';
+
+const FaqAccordion = dynamic(() =>
+  import('./FaqAccordion').then((m) => m.FaqAccordion),
+);
+const QuoteEnquiryForm = dynamic(() =>
+  import('./QuoteEnquiryForm').then((m) => m.QuoteEnquiryForm),
+);
+const VideoTestimonialsSection = dynamic(() =>
+  import('./VideoTestimonialsSection').then((m) => m.VideoTestimonialsSection),
+);
 
 interface ServicePageTemplateProps {
   service: ServiceDetail;
 }
 
-export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
+function mapDivisionToTestimonialCategory(
+  divisionGroup: ServiceDetail['divisionGroup'],
+): TestimonialCategory {
+  switch (divisionGroup) {
+    case 'cctv':
+      return TestimonialCategory.CCTV;
+    case 'electrical':
+      return TestimonialCategory.ELECTRICAL;
+    case 'lifts':
+    default:
+      return TestimonialCategory.LIFTS;
+  }
+}
+
+export async function ServicePageTemplate({
+  service,
+}: ServicePageTemplateProps) {
   const pageUrl = `${LCW_CONTACT.website}/services/${service.slug}`;
   const divisionAnchor = getServiceAnchorForDivision(service.divisionGroup);
   const relatedServices = service.relatedSlugs
     .map((slug) => getServiceBySlug(slug))
     .filter((item): item is ServiceDetail => Boolean(item));
+
+  const heroSizes = '(max-width: 1024px) 100vw, 42vw';
+  const responsiveHero = getResponsiveImageSources(service.image);
+  if (responsiveHero) {
+    const base = service.image.replace(/\.jpg$/, '');
+    preload(`${base}-800w.avif`, {
+      as: 'image',
+      imageSrcSet: responsiveHero.avifSrcSet,
+      imageSizes: heroSizes,
+      type: 'image/avif',
+      fetchPriority: 'high',
+    });
+  }
+
+  const liveTestimonials = await getPublishedTestimonials(
+    mapDivisionToTestimonialCategory(service.divisionGroup),
+  );
 
   const whatsappServiceHref = `${LCW_CONTACT.whatsappBaseUrl}?text=${encodeURIComponent(
     `Hello LIFTCRAFT WORKS, I would like a quote for ${service.title}.`,
@@ -103,9 +151,11 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
             <div className="lg:col-span-5">
               <div className="overflow-hidden rounded-2xl border border-white/15 bg-lcw-navy-light shadow-floating">
                 <div className="aspect-[4/3] w-full overflow-hidden">
-                  <img
+                  <ResponsivePicture
                     src={service.image}
                     alt={service.imageAlt}
+                    sizes={heroSizes}
+                    priority
                     className="h-full w-full object-cover"
                   />
                 </div>
@@ -188,7 +238,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
               <h2 className="text-base font-bold text-lcw-navy">
                 Key Building Applications
               </h2>
-              <ul className="mt-3 grid gap-2 sm:grid-cols-2 text-sm text-slate-700">
+              <ul className="mt-3 grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
                 {service.applications.map((app) => (
                   <li
                     key={app}
@@ -270,6 +320,7 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
           heading={`${service.divisionLabel} Client Stories`}
           showFilters={false}
           maxItems={2}
+          liveTestimonials={liveTestimonials}
           hideWhenEmpty
         />
 

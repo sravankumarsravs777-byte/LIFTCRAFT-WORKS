@@ -1,6 +1,16 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import { QuoteEnquiryForm } from '../../components/QuoteEnquiryForm';
 import { LCW_CONTACT } from '../../lib/contact-config';
+
+export const metadata: Metadata = {
+  title: 'Request a Quote | LIFTCRAFT WORKS',
+  description:
+    'Request an engineering quotation for elevators, CCTV security, or electrical infrastructure from LIFTCRAFT WORKS in Hyderabad & Telangana.',
+  alternates: {
+    canonical: `${LCW_CONTACT.website}/quote`,
+  },
+};
 
 export default function QuotePage() {
   return (

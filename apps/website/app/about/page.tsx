@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import React from 'react';
 import { LCW_BRAND } from '@lcw/shared';
+import { ResponsivePicture } from '../../components/ResponsivePicture';
 import { LCW_CONTACT } from '../../lib/contact-config';
 import { PORTFOLIO_ITEMS } from '../../lib/services-data';
 
@@ -9,6 +10,9 @@ export const metadata: Metadata = {
   title: 'LIFTCRAFT WORKS | About Us – Integrated Engineering Solutions',
   description:
     'Discover LIFTCRAFT WORKS, an integrated engineering company offering lifts and elevators, CCTV security systems, electrical services and AMC support in Hyderabad, Telangana.',
+  alternates: {
+    canonical: `${LCW_CONTACT.website}/about`,
+  },
   keywords: [
     'Integrated Engineering Solutions',
     'Elevator installation company in Hyderabad',
@@ -198,11 +202,15 @@ export default function AboutPage() {
     <div className="bg-lcw-bg text-lcw-navy">
       {/* 01. Hero – Who We Are */}
       <section className="relative overflow-hidden bg-lcw-navy text-lcw-white">
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-cover bg-center opacity-20"
-          style={{ backgroundImage: "url('/images/hero-elevator.jpg')" }}
-        />
+        <div aria-hidden="true" className="absolute inset-0 opacity-20">
+          <ResponsivePicture
+            src="/images/hero-elevator.jpg"
+            alt=""
+            sizes="100vw"
+            priority
+            className="h-full w-full object-cover object-center"
+          />
+        </div>
         <div
           aria-hidden="true"
           className="absolute inset-0 bg-gradient-to-r from-lcw-navy via-lcw-navy/95 to-lcw-navy/80"
@@ -290,9 +298,11 @@ export default function AboutPage() {
           <div className="lg:col-span-5">
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-card">
               <div className="h-56 w-full overflow-hidden bg-lcw-navy">
-                <img
+                <ResponsivePicture
                   src="/images/svc-passenger.jpg"
                   alt="LIFTCRAFT WORKS Integrated Engineering"
+                  sizes="(max-width: 1024px) 100vw, 42vw"
+                  loading="lazy"
                   className="h-full w-full object-cover"
                 />
               </div>
@@ -336,9 +346,11 @@ export default function AboutPage() {
                 className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-lcw-bg/60 shadow-sm transition-shadow hover:shadow-card"
               >
                 <div className="h-48 w-full overflow-hidden bg-lcw-navy">
-                  <img
+                  <ResponsivePicture
                     src={div.image}
                     alt={div.title}
+                    sizes="(max-width: 1024px) 100vw, 33vw"
+                    loading="lazy"
                     className="h-full w-full object-cover"
                   />
                 </div>
@@ -494,9 +506,10 @@ export default function AboutPage() {
                 className="overflow-hidden rounded-2xl border border-slate-200 bg-lcw-bg/60 shadow-sm"
               >
                 <div className="h-48 w-full overflow-hidden bg-lcw-navy">
-                  <img
+                  <ResponsivePicture
                     src={item.image}
                     alt={item.title}
+                    sizes="(max-width: 768px) 100vw, 50vw"
                     loading="lazy"
                     className="h-full w-full object-cover"
                   />

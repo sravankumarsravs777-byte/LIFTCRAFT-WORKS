@@ -1,5 +1,15 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import { LCW_CONTACT } from '../../lib/contact-config';
+
+export const metadata: Metadata = {
+  title: 'Terms & Conditions | LIFTCRAFT WORKS',
+  description:
+    'Commercial terms and conditions for LIFTCRAFT WORKS engineering proposals, installations, and AMC contracts.',
+  alternates: {
+    canonical: `${LCW_CONTACT.website}/terms-and-conditions`,
+  },
+};
 
 export default function TermsAndConditionsPage() {
   return (

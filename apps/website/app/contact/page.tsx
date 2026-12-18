@@ -1,6 +1,16 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import { QuoteEnquiryForm } from '../../components/QuoteEnquiryForm';
 import { LCW_CONTACT } from '../../lib/contact-config';
+
+export const metadata: Metadata = {
+  title: 'Contact Us | LIFTCRAFT WORKS – Elevators, CCTV & Electrical',
+  description:
+    'Contact LIFTCRAFT WORKS in Hyderabad & Telangana for passenger and home elevator installations, AMC renewals, CCTV security systems, and electrical contracting.',
+  alternates: {
+    canonical: `${LCW_CONTACT.website}/contact`,
+  },
+};
 
 export default function ContactPage() {
   return (

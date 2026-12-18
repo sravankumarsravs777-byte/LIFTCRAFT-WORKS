@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import React, { useEffect, useState } from 'react';
 import { ServiceAnchorId } from '../lib/services-navigation';
+import { ResponsivePicture } from './ResponsivePicture';
 
 export interface ServiceCatalogCard {
   slug: string;
@@ -165,10 +166,13 @@ export function ServicesCatalogClient({ groups }: ServicesCatalogClientProps) {
                       href={`/services/${svc.slug}`}
                       className="relative block aspect-[16/10] w-full overflow-hidden bg-lcw-navy"
                     >
-                      <img
+                      <ResponsivePicture
                         src={svc.image}
                         alt={svc.imageAlt}
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                         loading="lazy"
+                        width={1200}
+                        height={896}
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                       <span className="absolute left-3 top-3 rounded-full bg-lcw-navy/85 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-lcw-white backdrop-blur-sm">

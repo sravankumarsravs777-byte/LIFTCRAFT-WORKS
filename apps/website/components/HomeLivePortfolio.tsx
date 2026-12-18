@@ -8,6 +8,7 @@ import {
   PublicPortfolioProject,
   resolveCmsMediaUrl,
 } from '../lib/cms-api';
+import { ResponsivePicture } from './ResponsivePicture';
 
 interface HomeLivePortfolioProps {
   initialProjects: PublicPortfolioProject[];
@@ -108,10 +109,13 @@ export function HomeLivePortfolio({
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <img
+                  <ResponsivePicture
                     src={item.image}
                     alt={item.title}
+                    sizes="(max-width: 640px) 100vw, 240px"
                     loading="lazy"
+                    width={1200}
+                    height={896}
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                 )}
@@ -142,7 +146,7 @@ export function HomeLivePortfolio({
                     View Project &rarr;
                   </Link>
                   {(item.galleryCount > 0 || item.videoCount > 0) && (
-                    <span className="text-[11px] font-semibold text-slate-400">
+                    <span className="text-[11px] font-semibold text-slate-600">
                       {item.galleryCount} photos &bull; {item.videoCount} videos
                     </span>
                   )}

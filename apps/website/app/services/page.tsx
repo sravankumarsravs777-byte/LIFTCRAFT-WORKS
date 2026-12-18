@@ -5,6 +5,7 @@ import { LCW_BRAND } from '@lcw/shared';
 import { BrandWatermark } from '../../components/BrandWatermark';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { getBreadcrumbSchema, JsonLd } from '../../components/JsonLd';
+import { ResponsivePicture } from '../../components/ResponsivePicture';
 import {
   ServiceCatalogGroup,
   ServicesCatalogClient,
@@ -94,9 +95,14 @@ export default function ServicesPage() {
                 className="group flex items-center gap-3.5 rounded-2xl border border-white/15 bg-lcw-navy-light/90 p-4 transition-colors hover:border-blue-400/60 hover:bg-lcw-navy-light"
               >
                 <div className="h-14 w-16 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-lcw-navy">
-                  <img
+                  <ResponsivePicture
                     src={group.primaryServices[0]?.image || '/images/svc-passenger.jpg'}
                     alt={group.title}
+                    sizes="64px"
+                    loading="eager"
+                    fetchPriority="low"
+                    width={64}
+                    height={56}
                     className="h-full w-full object-cover"
                   />
                 </div>

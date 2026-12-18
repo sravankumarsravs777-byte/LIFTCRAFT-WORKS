@@ -1,5 +1,15 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import { LCW_CONTACT } from '../../lib/contact-config';
+
+export const metadata: Metadata = {
+  title: 'Privacy Policy | LIFTCRAFT WORKS',
+  description:
+    'Privacy policy and data protection practices for LIFTCRAFT WORKS website and field operations.',
+  alternates: {
+    canonical: `${LCW_CONTACT.website}/privacy-policy`,
+  },
+};
 
 export default function PrivacyPolicyPage() {
   return (

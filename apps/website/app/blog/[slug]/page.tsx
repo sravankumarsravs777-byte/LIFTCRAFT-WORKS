@@ -215,6 +215,9 @@ export default async function BlogDetailPage({
                   <img
                     src={authorAvatar}
                     alt={post.authorName}
+                    width={40}
+                    height={40}
+                    decoding="async"
                     className="h-10 w-10 rounded-full border border-white/20 object-cover"
                   />
                 )}
@@ -265,6 +268,11 @@ export default async function BlogDetailPage({
                       <img
                         src={coverUrl}
                         alt={post.coverAlt || post.title}
+                        width={1200}
+                        height={675}
+                        loading="eager"
+                        fetchPriority="high"
+                        decoding="async"
                         style={{ objectPosition: `${focal.x}% ${focal.y}%` }}
                         className="h-full w-full object-cover"
                       />
