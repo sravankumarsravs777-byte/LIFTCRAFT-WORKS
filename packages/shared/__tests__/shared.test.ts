@@ -12,6 +12,8 @@ import {
   LCW_ID_PREFIXES,
   maskDocumentNumber,
   normalizeIndianMobile,
+  normalizeEnquiryMobile,
+  editEnquiryMobile,
   UserRole,
 } from '../src';
 
@@ -44,6 +46,31 @@ describe('@lcw/shared constants & validation', () => {
     expect(normalizeIndianMobile('+91 98765 43210')).toBe('9876543210');
     expect(normalizeIndianMobile('09876543210')).toBe('9876543210');
     expect(normalizeIndianMobile('1234567890')).toBeNull();
+  });
+
+  it('accepts domestic and valid international enquiry numbers without relaxing Indian login validation', () => {
+    expect(normalizeEnquiryMobile('9876543210')).toBe('9876543210');
+    expect(normalizeEnquiryMobile('+91 98765 43210')).toBe('9876543210');
+    expect(normalizeEnquiryMobile('+1 202 555 0123')).toBe('+12025550123');
+    expect(normalizeEnquiryMobile('+971 50 123 4567')).toBe('+971501234567');
+    expect(normalizeEnquiryMobile('+91987654321')).toBeNull();
+    expect(normalizeEnquiryMobile('+9198765432100')).toBeNull();
+    expect(normalizeEnquiryMobile('9876543210abc')).toBeNull();
+    expect(normalizeEnquiryMobile('+1202555')).toBeNull();
+    expect(normalizeEnquiryMobile('+999123456789')).toBeNull();
+    expect(normalizeEnquiryMobile('2025550123')).toBeNull();
+    expect(normalizeIndianMobile('+12025550123')).toBeNull();
+  });
+
+  it('keeps phone entry numeric, supports pasted prefixes and never cuts an overlong number', () => {
+    expect(editEnquiryMobile('9876543210', false)).toBe('9876543210');
+    expect(editEnquiryMobile('98765432101', false)).toBeNull();
+    expect(editEnquiryMobile('98765abc', false)).toBeNull();
+    expect(editEnquiryMobile('+91 98765 43210', false)).toBe('9876543210');
+    expect(editEnquiryMobile('919876543210', false)).toBe('9876543210');
+    expect(editEnquiryMobile('+1 202 555 0123', false)).toBe('+12025550123');
+    expect(editEnquiryMobile('971501234567', true)).toBe('+971501234567');
+    expect(editEnquiryMobile('1234567890123456', true)).toBeNull();
   });
 
   it('validates optional emails and masks KYC numbers', () => {

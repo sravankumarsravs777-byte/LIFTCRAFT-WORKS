@@ -574,6 +574,10 @@ importers:
         version: 4.173.1(@types/node@26.6.11)(vitest@3.2.7(@types/node@26.6.11)(jiti@1.21.7)(supports-color@8.1.1)(terser@5.51.4)(yaml@2.9.1))
 
   packages/shared:
+    dependencies:
+      libphonenumber-js:
+        specifier: 1.13.17
+        version: 1.13.17
     devDependencies:
       '@types/jest':
         specifier: ^29.5.14

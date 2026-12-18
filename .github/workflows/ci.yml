@@ -37,7 +37,7 @@ jobs:
   # Explicit commit marker + isolated branch: never deploy production from CI.
   staging_worker:
     needs: verify
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && contains(github.event.head_commit.message, '[deploy-staging]') }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && (contains(github.event.head_commit.message, '[deploy-staging]') || contains(github.event.head_commit.message, '[deploy-staging-website]')) }}
     runs-on: ubuntu-latest
     environment: staging
     permissions:
@@ -65,7 +65,7 @@ jobs:
 
   staging_pages:
     needs: [verify, staging_worker]
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && contains(github.event.head_commit.message, '[deploy-staging]') }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && (contains(github.event.head_commit.message, '[deploy-staging]') || contains(github.event.head_commit.message, '[deploy-staging-website]')) }}
     runs-on: ubuntu-latest
     environment: staging
     permissions:
@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [website, crm]
+        app: ${{ contains(github.event.head_commit.message, '[deploy-staging]') && fromJSON('["website","crm"]') || fromJSON('["website"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

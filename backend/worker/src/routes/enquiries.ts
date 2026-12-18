@@ -5,6 +5,7 @@ import {
   LeadPriority,
   LeadStatus,
   normalizeIndianMobile,
+  normalizeEnquiryMobile,
   NotificationType,
   ServiceCategory,
   UserRole,
@@ -169,11 +170,11 @@ async function detectDuplicateCandidates(
 
 const publicEnquirySchema = z.object({
   customerName: z.string().trim().min(2).max(100),
-  mobile: z.string().trim().min(8),
+  mobile: z.string().trim().min(7).max(40),
   email: z.string().trim().optional(),
   serviceCategory: z.nativeEnum(ServiceCategory),
   location: z.string().trim().min(2).max(200),
-  projectDescription: z.string().trim().min(10).max(2000),
+  projectDescription: z.string().trim().max(2000).optional(),
   attachmentKeys: z.array(z.string()).max(5).optional(),
   sourcePage: z.string().trim().max(300).optional(),
   websitePage: z.string().trim().max(300).optional(),
@@ -189,6 +190,8 @@ const publicEnquirySchema = z.object({
 });
 
 const manualEnquirySchema = publicEnquirySchema.extend({
+  mobile: z.string().trim().min(8),
+  projectDescription: z.string().trim().min(10).max(2000),
   source: z.nativeEnum(EnquirySource).optional(),
   priority: z.nativeEnum(LeadPriority).optional(),
   campaignName: z.string().trim().max(150).optional(),
@@ -279,9 +282,9 @@ enquiriesRoutes.post(
       return fail(c, 400, 'Spam verification failed', 'BadRequestException');
     }
 
-    const mobile = normalizeIndianMobile(dto.mobile);
+    const mobile = normalizeEnquiryMobile(dto.mobile);
     if (!mobile) {
-      return fail(c, 400, 'Valid Indian mobile number is required', 'BadRequestException');
+      return fail(c, 400, 'Valid Indian or international phone number is required', 'BadRequestException');
     }
     if (!isValidOptionalEmail(dto.email)) {
       return fail(c, 400, 'Invalid email format', 'BadRequestException');
@@ -312,7 +315,7 @@ enquiriesRoutes.post(
       email: emailNormalized,
       serviceCategory: dto.serviceCategory,
       location: dto.location,
-      projectDescription: dto.projectDescription,
+      projectDescription: dto.projectDescription || '',
       attachmentKeys: (dto.attachmentKeys || []).slice(0, 5),
       sourcePage: dto.sourcePage || dto.websitePage || undefined,
       websitePage: dto.websitePage || dto.sourcePage || undefined,
