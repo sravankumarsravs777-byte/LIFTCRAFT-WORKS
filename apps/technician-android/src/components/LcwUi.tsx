@@ -257,6 +257,7 @@ export function LcwBadge({ text }: { text: string }) {
 }
 
 export function LcwOnlineStatusBanner({
+  pendingSyncCount = 0,
   onPressSync,
 }: {
   pendingSyncCount?: number;
@@ -323,7 +324,6 @@ export type BottomNavTab = 'HOME' | 'JOBS' | 'SCAN' | 'SYNC' | 'PAYMENTS' | 'PRO
 export function LcwBottomNav({
   activeTab,
   navigation,
-  pendingSyncCount = 0,
   assignedJobsCount = 0,
 }: {
   activeTab: BottomNavTab;
