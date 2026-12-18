@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   BusinessDivision,
   InvoiceStatus,
@@ -162,7 +162,6 @@ interface ModuleTileItem {
   label: string;
   icon: CrmIconName;
   href?: string;
-  onClick?: () => void;
   permission?: string;
   superAdminOnly?: boolean;
   badgeCount?: number;
@@ -189,22 +188,6 @@ export default function CrmDashboardPage() {
   const requestsInFlight = useRef(new Set<DashboardSection>());
   const loadingData = sectionStates.summary === 'loading';
   const [error, setError] = useState<string | null>(null);
-  const [isOnline, setIsOnline] = useState(true);
-  const [showOverviewKpis, setShowOverviewKpis] = useState(true);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    setIsOnline(window.navigator.onLine);
-    const goOnline = () => setIsOnline(true);
-    const goOffline = () => setIsOnline(false);
-    window.addEventListener('online', goOnline);
-    window.addEventListener('offline', goOffline);
-    return () => {
-      window.removeEventListener('online', goOnline);
-      window.removeEventListener('offline', goOffline);
-    };
-  }, []);
 
   const canDashboard = isOverview && choices.includes('overview') && hasPermission('dashboard.read');
   const canEnquiries = workspace === 'sales' && hasPermission('enquiries.read');
@@ -231,7 +214,6 @@ export default function CrmDashboardPage() {
         case 'summary': {
           const data = await apiFetch<DashboardSummary>('/dashboard/summary');
           setSummary(data);
-          setLastSyncedAt(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
           break;
         }
         case 'enquiries': {
@@ -533,7 +515,6 @@ export default function CrmDashboardPage() {
         key: 'overview',
         label: 'Overview',
         icon: 'dashboard',
-        onClick: () => setShowOverviewKpis((v) => !v),
         permission: 'dashboard.read',
         iconStyle: 'bg-blue-100 text-lcw-blue',
       },
@@ -802,50 +783,6 @@ export default function CrmDashboardPage() {
             </div>
           </section>
 
-          {/* The organization-wide summary is only requested from the executive workspace. */}
-          {canDashboard && <div
-            className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs font-semibold ${
-              isOnline && !error
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                : 'border-amber-200 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${
-                  isOnline && !error ? 'bg-emerald-500' : 'bg-amber-500'
-                }`}
-              />
-              <span>
-                {isOnline && !error
-                  ? 'Online Mode • Manual refresh'
-                  : 'Connection Warning • Check Network or API'}
-              </span>
-              {lastSyncedAt && (
-                <span className="hidden text-[11px] opacity-75 sm:inline">
-                  &bull; Last sync {lastSyncedAt}
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={loadingData}
-              onClick={() => void refreshSection('summary')}
-              className="rounded-lg border border-current bg-white px-3 py-1 text-xs font-semibold disabled:opacity-50"
-            >
-              {loadingData ? 'Refreshing…' : 'Refresh dashboard'}
-            </button>
-            <span
-              className={`rounded-lg border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
-                isOnline && !error
-                  ? 'border-emerald-300 bg-white text-emerald-700'
-                  : 'border-amber-300 bg-white text-amber-700'
-              }`}
-            >
-              {!isOnline || error ? 'RETRY' : lastSyncedAt ? 'SYNCED' : 'NOT LOADED'}
-            </span>
-          </div>}
-
           {/* Quick Actions Bar + Enterprise CRM Application Launcher */}
           <section aria-label="CRM Quick Actions and Applications" className="space-y-3">
             {quickActions.some((qa) => hasPermission(qa.permission) && isWorkspaceHref(workspace, qa.href)) && <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-lcw-white px-4 py-3 shadow-sm">
@@ -895,18 +832,21 @@ export default function CrmDashboardPage() {
                       <CrmIcon name={tile.icon} className="h-5 w-5" />
                     </div>
                     <span className="mt-2 line-clamp-2 text-[11px] font-bold leading-tight text-lcw-navy sm:text-xs">
-                      {tile.label}
+                      {tile.key === 'overview' && loadingData ? 'Loading…' : tile.label}
                     </span>
                   </div>
                 );
 
-                if (tile.onClick) {
+                if (tile.key === 'overview') {
                   return (
                     <button
                       key={tile.key}
                       type="button"
-                      onClick={tile.onClick}
-                      className="text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue"
+                      onClick={() => void refreshSection('summary')}
+                      disabled={loadingData || !canDashboard}
+                      aria-label="Load or refresh overview"
+                      title="Load or refresh overview"
+                      className="text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue disabled:opacity-50"
                     >
                       {inner}
                     </button>
@@ -926,9 +866,6 @@ export default function CrmDashboardPage() {
             </div>
           </section>
 
-          {canDashboard && !summary && !loadingData && (
-            <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">Select Refresh dashboard to load live totals.</p>
-          )}
           {detailSections.some((item) => item.allowed) && <details className="rounded-xl border border-slate-200 bg-white px-4 py-3">
             <summary className="cursor-pointer text-xs font-bold text-lcw-navy">Optional detailed metrics</summary>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -972,7 +909,7 @@ export default function CrmDashboardPage() {
           )}
 
           {/* 8 Live Business KPI Cards */}
-          {isOverview && showOverviewKpis && summary && (
+          {isOverview && summary && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <StatCard
                 label="New Enquiries"
@@ -1056,7 +993,7 @@ export default function CrmDashboardPage() {
                 <EmptyState
                   icon="finance"
                   title="Business Performance"
-                  description={canFinance ? 'Refresh dashboard to view revenue analytics.' : 'Requires Finance read permission.'}
+                  description={canFinance ? 'Select Overview to view revenue analytics.' : 'Requires Finance read permission.'}
                 />
               )}
             </div>
@@ -1081,7 +1018,7 @@ export default function CrmDashboardPage() {
               </div>
               {priorityTasks.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500">
-                  {summary ? 'No service jobs in the loaded summary.' : 'Refresh dashboard to load service jobs.'}
+                  {summary ? 'No service jobs in the loaded summary.' : 'No service jobs loaded.'}
                 </div>
               ) : (
                 <ul className="mt-3 divide-y divide-slate-100">
@@ -1313,7 +1250,7 @@ export default function CrmDashboardPage() {
                 </ul>
               ) : (
                 <div className="py-8 text-center text-xs text-slate-500">
-                  {summary ? 'No recent activity logged yet.' : 'Refresh dashboard to load activity.'}
+                  {summary ? 'No recent activity logged yet.' : 'No activity loaded.'}
                 </div>
               )}
             </section>

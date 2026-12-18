@@ -76,8 +76,13 @@ console.log('PASS actual Employees section loader: no initial request, double-cl
 
 // Dashboard must not issue any request on mount, and a manual refresh is exactly one endpoint.
 const dashboardPage = fs.readFileSync(new URL('../apps/crm/app/page.tsx', import.meta.url), 'utf8');
-assert.equal((dashboardPage.match(/useEffect\(/g) || []).length, 1);
+assert.equal((dashboardPage.match(/useEffect\(/g) || []).length, 0);
+assert(dashboardPage.includes("if (tile.key === 'overview')"));
 assert(dashboardPage.includes("onClick={() => void refreshSection('summary')}"));
+assert(dashboardPage.includes('disabled={loadingData || !canDashboard}'));
+assert(!dashboardPage.includes('Online Mode • Manual refresh'));
+assert(!dashboardPage.includes('Select Refresh dashboard to load live totals.'));
+assert(!dashboardPage.includes('NOT LOADED'));
 assert(!dashboardPage.includes('Promise.all(requests)'));
 const dashLoaderSource = dashboardPage.slice(dashboardPage.indexOf('async function refreshSection'), dashboardPage.indexOf('  const detailSections'));
 const dashboardCalls = [];
@@ -86,7 +91,7 @@ const {refreshSection} = load(dashLoaderSource, ['refreshSection'], {
   canDashboard: true, canEnquiries: true, canQuotations: true, canFinance: true, canTechnicians: true, canVerifyTech: true, canProjects: true, workspace: 'finance',
   loading: false, user: {id: 'mock'}, requestsInFlight: {current: new Set()}, setSectionStates: () => {}, setError: () => {},
   apiFetch: path => { dashboardCalls.push(path); return new Promise(resolve => { resolveDash = resolve; }); },
-  setSummary: () => {}, setLastSyncedAt: () => {}, setEnquiries: () => {}, setQuotations: () => {}, setFinanceExtra: () => {},
+  setSummary: () => {}, setEnquiries: () => {}, setQuotations: () => {}, setFinanceExtra: () => {},
   setInvoices: () => {}, setTechnicians: () => {}, setPendingTechRequests: () => {}, setExpiringAmcs: () => {},
 });
 assert.equal(dashboardCalls.length, 0);
