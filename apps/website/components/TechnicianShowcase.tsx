@@ -71,7 +71,7 @@ export function TechnicianShowcase({ section }: { section?: PublicWebsiteSection
         <div
           id={panel}
           hidden={!open}
-          className="absolute inset-x-0 top-[calc(100%+0.4rem)] rounded-xl border border-blue-200 bg-white p-4 text-sm leading-relaxed text-slate-700 shadow-xl"
+          className="mt-2 rounded-xl border border-blue-200 bg-white p-4 text-sm leading-relaxed text-slate-700 shadow-lg"
         >
           {item.description || item.value || item.label}
         </div>
@@ -117,7 +117,7 @@ export function TechnicianShowcase({ section }: { section?: PublicWebsiteSection
           </div>
         </div>
 
-        <div className="relative mt-20 text-center lg:mt-8">
+        <div className="mt-8 text-center">
           <a href={safeCmsUrl(section?.ctaHref) || LCW_CONTACT.phoneHref} className="inline-flex items-center gap-2 rounded-full bg-lcw-blue px-7 py-3.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lcw-blue">
             {section?.ctaLabel || DEFAULT_SECTION.ctaLabel}<span aria-hidden="true">→</span>
           </a>
