@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { VerificationStatus, normalizePaginatedPayload } from '@lcw/shared';
+import { TechnicianRegistrationStatus, VerificationStatus, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
@@ -719,6 +719,14 @@ export default function TechniciansPage() {
               </div>
             )}
 
+            {selectedRequest.status === TechnicianRegistrationStatus.APPROVED && !selectedRequest.technicianId && (
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-xs text-slate-600">Approval started but account creation did not finish. Retry after 10 minutes to avoid duplicate accounts.</p>
+                <button type="button" disabled={submittingRequestAction} onClick={handleApproveRegistration} className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white disabled:opacity-60">
+                  {submittingRequestAction ? 'Processing...' : 'Retry Approval & Issue Invite'}
+                </button>
+              </div>
+            )}
             {canReviewRegistrationRequest(selectedRequest.status) && (
               <div className="space-y-2 border-t pt-3">
                 <textarea

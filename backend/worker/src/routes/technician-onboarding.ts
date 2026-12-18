@@ -1135,7 +1135,7 @@ technicianOnboardingRoutes.post(
     const id = toObjectId(c.req.param('id'));
     if (!id) return fail(c, 400, 'Invalid registration request ID', 'BadRequestException');
     const db = new WorkerDb(c.env);
-    const request = await db.findOne<RegistrationRequestRecord>(
+    let request = await db.findOne<RegistrationRequestRecord>(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       { _id: id },
     );
@@ -1153,12 +1153,15 @@ technicianOnboardingRoutes.post(
     ) {
       return fail(c, 409, 'Registration approval is already in progress', 'ConflictException');
     }
+    // Preflight indexes before changing the request's approval state.
+    await db.ensureTechnicianOnboardingIndexes();
     if (request.status === TechnicianRegistrationStatus.APPROVED) {
       const recovered = await db.findOneAndUpdate<RegistrationRequestRecord>(
         COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
         {
           _id: id,
           status: TechnicianRegistrationStatus.APPROVED,
+          technicianId: { $exists: false },
           approvalAttemptStartedAt: {
             $lte: new Date(Date.now() - 10 * 60_000),
           },
@@ -1174,6 +1177,7 @@ technicianOnboardingRoutes.post(
       if (!recovered) {
         return fail(c, 409, 'Registration approval cannot be retried yet', 'ConflictException');
       }
+      request = recovered;
     }
     if (
       request.status !== TechnicianRegistrationStatus.PENDING_APPROVAL &&

@@ -13,6 +13,7 @@ import {
   VerificationStatus,
 } from '@lcw/shared';
 import { createApp } from '../src';
+import { MongoPoolDO } from '../src/do/mongo-pool.do';
 import { hashPasswordPbkdf2, signJwtHs256 } from '../src/lib/crypto';
 import type { WorkerEnv } from '../src/types';
 
@@ -50,6 +51,12 @@ function matches(doc: Doc, filter: Doc): boolean {
       }
       if ('$gt' in operator) {
         return Number(actual) > Number(operator.$gt);
+      }
+      if ('$lte' in operator) {
+        return Number(actual) <= Number(operator.$lte);
+      }
+      if ('$exists' in operator) {
+        return Object.prototype.hasOwnProperty.call(doc, key) === operator.$exists;
       }
       if ('$regex' in operator) {
         const pattern = String(operator.$regex);
@@ -407,6 +414,41 @@ describe('technician onboarding routes', () => {
     );
     expect(repeated.status).toBe(200);
     expect(pool.collections.get('users')?.filter((user) => user.userType === UserType.TECHNICIAN)).toHaveLength(1);
+    expect(pool.collections.get('technicians')).toHaveLength(1);
+  });
+
+  it('uses the existing partial unique registration index, not a conflicting sparse index', async () => {
+    const createIndex = vi.fn().mockResolvedValue('index');
+    const fake = { onboardingIndexesInitialized: false, getDb: async () => ({ collection: () => ({ createIndex }) }) };
+    await MongoPoolDO.prototype.ensureTechnicianOnboardingIndexes.call(fake as unknown as MongoPoolDO);
+    expect(createIndex).toHaveBeenCalledWith({ activeRegistrationKey: 1 }, {
+      unique: true, partialFilterExpression: { activeRegistrationKey: { $type: 'string' } },
+    });
+  });
+
+  it('leaves the registration pending if index preflight fails and recovers a stale incomplete approval', async () => {
+    const app = createApp();
+    const token = await adminToken(pool);
+    const submit = await app.fetch(new Request('https://api.example.com/api/v1/auth/technician/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(registrationPayload()),
+    }), env);
+    expect(submit.status).toBe(201);
+    const request = pool.collections.get('technicianRegistrationRequests')![0];
+    const approve = () => app.fetch(new Request(`https://api.example.com/api/v1/technician-registration-requests/${String(request._id)}/approve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}',
+    }), env);
+    pool.ensureTechnicianOnboardingIndexes.mockRejectedValueOnce(new Error('index conflict'));
+    expect((await approve()).status).toBe(500);
+    expect(request.status).toBe(TechnicianRegistrationStatus.PENDING_APPROVAL);
+    expect(pool.collections.get('technicians') || []).toHaveLength(0);
+    request.status = TechnicianRegistrationStatus.APPROVED;
+    request.approvalAttemptStartedAt = new Date(Date.now() - 11 * 60_000);
+    delete request.activeRegistrationKey;
+    const recovered = await approve();
+    expect(recovered.status).toBe(201);
+    expect(request.technicianId).toBeTruthy();
+    expect(pool.collections.get('technicians')).toHaveLength(1);
+    expect((await approve()).status).toBe(200);
     expect(pool.collections.get('technicians')).toHaveLength(1);
   });
 

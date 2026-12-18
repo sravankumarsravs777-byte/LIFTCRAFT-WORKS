@@ -168,7 +168,8 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
       ),
       db.collection('technicianRegistrationRequests').createIndex(
         { activeRegistrationKey: 1 },
-        { unique: true, sparse: true },
+        // Match the existing Mongoose schema and Atlas index; do not drop or rebuild it.
+        { unique: true, partialFilterExpression: { activeRegistrationKey: { $type: 'string' } } },
       ),
       db.collection('technicianRegistrationRequests').createIndex(
         { status: 1, submittedAt: -1 },

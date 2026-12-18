@@ -37,7 +37,7 @@ jobs:
   # Explicit commit marker + isolated branch: never deploy production from CI.
   staging_worker:
     needs: verify
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && (contains(github.event.head_commit.message, '[deploy-staging]') || contains(github.event.head_commit.message, '[deploy-staging-website]') || contains(github.event.head_commit.message, '[deploy-staging-technician]')) }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/manual-refresh-lcw-staging' && (contains(github.event.head_commit.message, '[deploy-staging]') || contains(github.event.head_commit.message, '[deploy-staging-website]') || contains(github.event.head_commit.message, '[deploy-staging-technician]') || contains(github.event.head_commit.message, '[deploy-staging-worker]')) }}
     runs-on: ubuntu-latest
     environment: staging
     permissions:
