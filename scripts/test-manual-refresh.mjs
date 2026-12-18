@@ -34,3 +34,42 @@ fail=true;await cms.getPublishedTestimonials();fail=false;await cms.getPublished
 assert(!s.worker.includes('emit('));assert(!s.status.includes('useEffect('));assert(!s.auth.includes('syncEngine.syncNow'));assert(!s.crm.includes('}, [loading, user, pathname, hasPermission])'));console.log('PASS static background trigger guards');
 
 assert(!s.globalSearch.includes('setTimeout(')); assert(s.globalSearch.includes('async function searchRecords()')); console.log('PASS CRM record search requires explicit submit');
+
+// Regression: the previous Employees render loop was caused by an effect depending
+// on a new table object whose callback reloaded that table and set secondary rows.
+const employees = fs.readFileSync(new URL('../apps/crm/app/employees/page.tsx', import.meta.url), 'utf8');
+assert(!employees.includes('loadData'));
+assert(!/useEffect\(\s*\(\)\s*=>\s*\{\s*(?:void\s+)?(?:loadSection|refreshCurrentTab|staffTable\.reload)\(/.test(employees));
+assert(employees.includes("if (inFlight.current.has(section)) return;"));
+assert(employees.includes("inFlight.current.delete(section);"));
+assert(employees.includes('onClick={refreshCurrentTab}'));
+assert(!employees.includes('Promise.all('));
+const tableSearch = fs.readFileSync(new URL('../apps/crm/components/ui/TableSearch.tsx', import.meta.url), 'utf8');
+assert(!tableSearch.includes('setTimeout('));
+assert(tableSearch.includes('onClick={() => onChange(draft)}'));
+const documentsPage = fs.readFileSync(new URL('../apps/crm/app/documents/page.tsx', import.meta.url), 'utf8');
+assert(!documentsPage.includes('[studioCustomerId, termsText,'));
+assert(documentsPage.includes('void loadData(false)'));
+const financePage = fs.readFileSync(new URL('../apps/crm/app/finance/page.tsx', import.meta.url), 'utf8');
+assert(!/\},\s*\[\s*invCustomerId,\s*advCustomerId,\s*stmtCustomerId,/.test(financePage));
+assert(financePage.includes('void loadFinance(false)'));
+console.log('PASS CRM Employees render loop removed; explicit refresh and single-flight guard; forms and search no longer trigger background reads');
+
+// Execute the actual section loader with mock API and React-state setters (no live calls).
+const loaderSource = employees.slice(employees.indexOf('async function loadSection'), employees.indexOf('  function refreshCurrentTab'));
+const sectionCalls = []; const sectionStates = {}; let releaseSection; let failSection = false;
+const {loadSection} = load(loaderSource, ['loadSection'], {
+  loading: false, user: {id: 'test'}, canReadEmployees: true, canWrite: true,
+  inFlight: {current: new Set()}, setSectionStatus: update => Object.assign(sectionStates, update(sectionStates)), setError: () => {},
+  apiFetch: async path => { sectionCalls.push(path); if (failSection) throw Error('quota'); return new Promise(resolve => { releaseSection = resolve; }); },
+  normalizePaginatedPayload: value => ({data: value}), setPermissionsCatalog: () => {}, setAttendanceRows: () => {}, setLeaveRows: () => {},
+});
+assert.equal(sectionCalls.length, 0);
+const attendanceRequest = loadSection('attendance'); await loadSection('attendance');
+assert.deepEqual(sectionCalls, ['/employees/attendance?limit=100']);
+releaseSection([]); await attendanceRequest; assert.equal(sectionStates.attendance, 'ready');
+failSection = true; await loadSection('leaves'); assert.equal(sectionStates.leaves, 'error');
+failSection = false; const leavesRequest = loadSection('leaves'); releaseSection([]); await leavesRequest;
+assert.deepEqual(sectionCalls, ['/employees/attendance?limit=100', '/employees/leaves?limit=100', '/employees/leaves?limit=100']);
+assert.equal(sectionStates.leaves, 'ready');
+console.log('PASS actual Employees section loader: no initial request, double-click dedupe, failed request requires manual retry, no unrelated endpoints');

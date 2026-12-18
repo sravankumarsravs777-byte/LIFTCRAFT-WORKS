@@ -170,10 +170,11 @@ export default function DocumentsRepositoryPage() {
   const [versionNote, setVersionNote] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const loadData = useCallback(async () => {
+  const reloadDocuments = docsTable.reload;
+  const loadData = useCallback(async (reloadTable = true) => {
     if (loading || !user || !canReadProjects) return;
     setError(null);
-    docsTable.reload();
+    if (reloadTable) reloadDocuments();
     try {
       const [cRes, pRes, tRes] = await Promise.all([
         canReadCustomers
@@ -187,20 +188,16 @@ export default function DocumentsRepositoryPage() {
       setCustomers(cRes.data);
       setProjects(pRes.data);
       setTermsTemplates(tRes);
-      if (!studioCustomerId && cRes.data.length > 0) {
-        setStudioCustomerId(cRes.data[0]._id);
-      }
-      if (!termsText && tRes?.invoiceTerms) {
-        setTermsText(tRes.invoiceTerms.join('\n'));
-      }
+      if (cRes.data.length > 0) setStudioCustomerId((prev) => prev || cRes.data[0]._id);
+      if (tRes?.invoiceTerms) setTermsText((prev) => prev || tRes.invoiceTerms.join('\n'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load documents');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [studioCustomerId, termsText, loading, user, canReadProjects, canReadCustomers, canReadDashboard]);
+  }, [loading, user, canReadProjects, canReadCustomers, canReadDashboard, reloadDocuments, setError]);
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
 
   function handleKindChange(next: typeof docKind) {
@@ -955,7 +952,7 @@ export default function DocumentsRepositoryPage() {
                 />
                 <button
                   type="button"
-                  onClick={loadData}
+                  onClick={() => void loadData()}
                   className="min-h-[38px] rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-bold text-lcw-navy hover:border-lcw-blue"
                 >
                   Refresh

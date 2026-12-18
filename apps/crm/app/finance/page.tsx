@@ -280,13 +280,19 @@ export default function FinancePage() {
   const [expAmount, setExpAmount] = useState('');
   const [expVendor, setExpVendor] = useState('');
 
-  const loadFinance = useCallback(async () => {
+  const reloadInvoices = invoicesTable.reload;
+  const reloadAdvances = advancesTable.reload;
+  const reloadPayments = paymentsTable.reload;
+  const reloadExpenses = expensesTable.reload;
+  const loadFinance = useCallback(async (reloadTables = true) => {
     if (loading || !user || !canFinanceRead) return;
     setError(null);
-    invoicesTable.reload();
-    advancesTable.reload();
-    paymentsTable.reload();
-    expensesTable.reload();
+    if (reloadTables) {
+      reloadInvoices();
+      reloadAdvances();
+      reloadPayments();
+      reloadExpenses();
+    }
     try {
       const [sum, gstRes, custRes, projRes, quoRes] = await Promise.all([
         apiFetch<FinanceSummary>('/finance/summary'),
@@ -318,9 +324,9 @@ export default function FinancePage() {
         ),
       );
       if (custRes.data.length > 0) {
-        if (!invCustomerId) setInvCustomerId(custRes.data[0]._id);
-        if (!advCustomerId) setAdvCustomerId(custRes.data[0]._id);
-        if (!stmtCustomerId) setStmtCustomerId(custRes.data[0]._id);
+        setInvCustomerId((prev) => prev || custRes.data[0]._id);
+        setAdvCustomerId((prev) => prev || custRes.data[0]._id);
+        setStmtCustomerId((prev) => prev || custRes.data[0]._id);
       }
     } catch (err) {
       setError(
@@ -329,9 +335,11 @@ export default function FinancePage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    invCustomerId,
-    advCustomerId,
-    stmtCustomerId,
+    reloadInvoices,
+    reloadAdvances,
+    reloadPayments,
+    reloadExpenses,
+    setError,
     loading,
     user,
     canFinanceRead,
@@ -341,7 +349,7 @@ export default function FinancePage() {
   ]);
 
   useEffect(() => {
-    loadFinance();
+    void loadFinance(false);
   }, [loadFinance]);
 
   useEffect(() => {
@@ -714,7 +722,7 @@ export default function FinancePage() {
                 apiFetch(`/finance/advances/${r._id}/issue`, {
                   method: 'POST',
                   body: JSON.stringify({}),
-                }).then(loadFinance)
+                }).then(() => loadFinance())
               }
               className="text-xs font-bold text-lcw-blue hover:underline"
             >

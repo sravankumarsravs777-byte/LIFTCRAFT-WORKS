@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AttendanceStatus, LeaveStatus, UserRole, UserStatus, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
@@ -46,6 +46,9 @@ interface PermissionCatalogItem {
   module: string;
   description: string;
 }
+
+type EmployeeSection = 'attendance' | 'leaves' | 'permissions';
+type SectionStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export default function EmployeesPage() {
   const { user, loading, hasPermission } = useAuth();
@@ -105,23 +108,49 @@ export default function EmployeesPage() {
   });
 
   const canWrite = hasPermission('employees.write');
+  const inFlight = useRef(new Set<EmployeeSection>());
+  const [sectionStatus, setSectionStatus] = useState<Record<EmployeeSection, SectionStatus>>({
+    attendance: 'idle', leaves: 'idle', permissions: 'idle',
+  });
 
-  const loadData = useCallback(async () => {
-    staffTable.reload();
-    if (loading || !user || !canReadEmployees) return;
+  // Secondary reads are only triggered by explicit UI actions or a successful write.
+  // Never attach the changing table object to an effect that calls reload().
+  async function loadSection(section: EmployeeSection) {
+    if (loading || !user || !canReadEmployees || (section === 'permissions' && !canWrite)) return;
+    if (inFlight.current.has(section)) return;
+    inFlight.current.add(section);
+    setSectionStatus((prev) => ({ ...prev, [section]: 'loading' }));
+    setError(null);
     try {
-      const [permRes, attRes, leaveRes] = await Promise.all([
-        apiFetch<unknown>('/permissions'),
-        apiFetch<unknown>('/employees/attendance?limit=100'),
-        apiFetch<unknown>('/employees/leaves?limit=100'),
-      ]);
-      setPermissionsCatalog(normalizePaginatedPayload<PermissionCatalogItem>(permRes).data);
-      setAttendanceRows(normalizePaginatedPayload<AttendanceEntry>(attRes).data);
-      setLeaveRows(normalizePaginatedPayload<LeaveEntry>(leaveRes).data);
+      if (section === 'permissions') {
+        const res = await apiFetch<unknown>('/permissions');
+        setPermissionsCatalog(normalizePaginatedPayload<PermissionCatalogItem>(res).data);
+      } else if (section === 'attendance') {
+        const res = await apiFetch<unknown>('/employees/attendance?limit=100');
+        setAttendanceRows(normalizePaginatedPayload<AttendanceEntry>(res).data);
+      } else {
+        const res = await apiFetch<unknown>('/employees/leaves?limit=100');
+        setLeaveRows(normalizePaginatedPayload<LeaveEntry>(res).data);
+      }
+      setSectionStatus((prev) => ({ ...prev, [section]: 'ready' }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load employees');
+      setSectionStatus((prev) => ({ ...prev, [section]: 'error' }));
+      setError(err instanceof Error ? err.message : 'Failed to load records');
+    } finally {
+      inFlight.current.delete(section);
     }
-  }, [canReadEmployees, loading, setError, staffTable, user]);
+  }
+
+  function refreshCurrentTab() {
+    if (tab === 'staff') staffTable.reload();
+    else void loadSection(tab);
+  }
+
+  function selectTab(next: typeof tab) {
+    if (next === tab) return;
+    setTab(next);
+    if (next !== 'staff' && sectionStatus[next] === 'idle') void loadSection(next);
+  }
 
   useEffect(() => {
     if (!attUserId && rows[0]) {
@@ -142,7 +171,7 @@ export default function EmployeesPage() {
         }),
       });
       setAttModalOpen(false);
-      await loadData();
+      await loadSection('attendance');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Attendance save failed');
     }
@@ -162,7 +191,7 @@ export default function EmployeesPage() {
       });
       setLeaveModalOpen(false);
       setLeaveReason('');
-      await loadData();
+      await loadSection('leaves');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Leave request failed');
     }
@@ -177,15 +206,11 @@ export default function EmployeesPage() {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
-      await loadData();
+      await loadSection('leaves');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Decision failed');
     }
   }
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -207,7 +232,7 @@ export default function EmployeesPage() {
         roleName: UserRole.EMPLOYEE,
         department: 'Elevators',
       });
-      await loadData();
+      staffTable.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Create failed');
     }
@@ -215,7 +240,7 @@ export default function EmployeesPage() {
 
   async function handleSavePermissions(e: React.FormEvent) {
     e.preventDefault();
-    if (!editTarget) return;
+    if (!editTarget || sectionStatus.permissions !== 'ready') return;
     try {
       await apiFetch(`/employees/${editTarget._id}/permissions`, {
         method: 'PATCH',
@@ -225,7 +250,7 @@ export default function EmployeesPage() {
         }),
       });
       setEditTarget(null);
-      await loadData();
+      staffTable.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Update failed');
     }
@@ -273,6 +298,7 @@ export default function EmployeesPage() {
               setEditTarget(r);
               setEditPerms(r.extraPermissions || []);
               setEditStatus(r.status);
+              if (sectionStatus.permissions !== 'ready') void loadSection('permissions');
             }}
             className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
           >
@@ -290,6 +316,14 @@ export default function EmployeesPage() {
       subtitle="Manage Super Admin, Admin, and Employee accounts, departments, and granular permissions"
       actions={
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={loading || !canReadEmployees || (tab === 'staff' ? staffTable.loading : sectionStatus[tab] === 'loading')}
+            onClick={refreshCurrentTab}
+            className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue disabled:opacity-50"
+          >
+            Refresh
+          </button>
           <button
             type="button"
             onClick={() => setLeaveModalOpen(true)}
@@ -335,7 +369,7 @@ export default function EmployeesPage() {
           <button
             key={key}
             type="button"
-            onClick={() => setTab(key)}
+            onClick={() => selectTab(key)}
             className={`rounded-lg px-4 py-2 text-xs font-bold ${
               tab === key
                 ? 'bg-lcw-navy text-lcw-white'
@@ -379,8 +413,12 @@ export default function EmployeesPage() {
           }
         />
       )}
+      {tab !== 'staff' && sectionStatus[tab] === 'idle' && (
+        <p className="mb-3 text-sm text-slate-500">Select Refresh to load records.</p>
+      )}
       {tab === 'attendance' && (
         <DataTable
+          loading={sectionStatus.attendance === 'loading'}
           rowKey={(r) => r._id}
           rows={attendanceRows}
           columns={[
@@ -410,6 +448,7 @@ export default function EmployeesPage() {
       )}
       {tab === 'leaves' && (
         <DataTable
+          loading={sectionStatus.leaves === 'loading'}
           rowKey={(r) => r._id}
           rows={leaveRows}
           columns={[
@@ -575,6 +614,12 @@ export default function EmployeesPage() {
               <p className="mb-2 font-bold text-lcw-navy">
                 Additional Granular Permissions
               </p>
+              {sectionStatus.permissions === 'loading' && <p>Loading permissions…</p>}
+              {sectionStatus.permissions === 'error' && (
+                <button type="button" className="text-lcw-blue underline" onClick={() => void loadSection('permissions')}>
+                  Retry loading permissions
+                </button>
+              )}
               <div className="grid max-h-56 gap-2 overflow-y-auto sm:grid-cols-2">
                 {permissionsCatalog.map((perm) => (
                   <label
@@ -603,7 +648,8 @@ export default function EmployeesPage() {
 
             <button
               type="submit"
-              className="rounded-lg bg-lcw-navy px-4 py-2 font-bold text-lcw-white"
+              disabled={sectionStatus.permissions !== 'ready'}
+              className="rounded-lg bg-lcw-navy px-4 py-2 font-bold text-lcw-white disabled:opacity-50"
             >
               Save Permissions
             </button>

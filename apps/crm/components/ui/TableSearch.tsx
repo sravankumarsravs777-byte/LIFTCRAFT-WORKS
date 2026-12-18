@@ -17,7 +17,6 @@ export function TableSearch({
   onChange,
   placeholder = 'Search records...',
   ariaLabel = 'Search records',
-  debounceMs = 280,
   className = '',
 }: TableSearchProps) {
   const [draft, setDraft] = useState(value);
@@ -26,20 +25,12 @@ export function TableSearch({
     setDraft(value);
   }, [value]);
 
-  useEffect(() => {
-    if (draft === value) return;
-    if (debounceMs <= 0) {
-      onChange(draft);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      onChange(draft);
-    }, debounceMs);
-    return () => window.clearTimeout(timer);
+  return () => window.clearTimeout(timer);
   }, [draft, value, debounceMs, onChange]);
 
   return (
-    <div className={`relative flex w-full items-center ${className}`}>
+    <div className={`flex w-full items-center gap-2 ${className}`}>
+      <div className="relative flex min-w-0 flex-1 items-center">
       <span className="pointer-events-none absolute left-3 text-slate-400">
         <CrmIcon name="search" className="h-4 w-4" />
       </span>
@@ -74,6 +65,15 @@ export function TableSearch({
           <CrmIcon name="close" className="h-3.5 w-3.5" />
         </button>
       )}
+      </div>
+      <button
+        type="button"
+        onClick={() => onChange(draft)}
+        disabled={draft === value}
+        className="rounded-lg bg-lcw-blue px-3 py-2 text-xs font-bold text-lcw-white disabled:opacity-50"
+      >
+        Search
+      </button>
     </div>
   );
 }
