@@ -101,7 +101,7 @@ jobs:
         run: |
           test -f "apps/$APP/out/index.html"
           grep -rF "$EXPECTED_API" "apps/$APP/out" >/dev/null
-          if grep -rE 'https://api\.liftcraftworks\.in|http://localhost:4000|http://127\.0\.0\.1|railway\.app' "apps/$APP/out" >/dev/null; then
+          if grep -rE 'https://api\.liftcraftworks\.in|http://localhost:4000|http://127\.0\.0\.1|railway\.app|onrender\.com|oraclecloud\.com' "apps/$APP/out" >/dev/null; then
             echo "Production or legacy API found in staging build"
             exit 1
           fi
@@ -146,7 +146,7 @@ jobs:
         run: |
           test -f "apps/$APP/out/index.html"
           grep -rF "$EXPECTED_API" "apps/$APP/out" >/dev/null
-          if grep -rE 'https://api\.liftcraftworks\.in|http://localhost:4000|http://127\.0\.0\.1|railway\.app' "apps/$APP/out" >/dev/null; then
+          if grep -rE 'https://api\.liftcraftworks\.in|http://localhost:4000|http://127\.0\.0\.1|railway\.app|onrender\.com|oraclecloud\.com' "apps/$APP/out" >/dev/null; then
             echo "Production or legacy API found in staging build"
             exit 1
           fi

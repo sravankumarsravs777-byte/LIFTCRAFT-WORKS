@@ -65,8 +65,8 @@ jobs:
             echo "Missing apps/crm/out/index.html static export"
             exit 1
           fi
-          if grep -rnE "http://localhost|http://127\.0\.0\.1|localhost:4000|railway\.app" apps/crm/out; then
-            echo "Found forbidden localhost or legacy Railway URL in CRM build output"
+          if grep -rnE "http://localhost|http://127\.0\.0\.1|localhost:4000|railway\.app|onrender\.com|oraclecloud\.com" apps/crm/out; then
+            echo "Found forbidden localhost or legacy hosting URL in CRM build output"
             exit 1
           fi
           if ! grep -rnF "$EXPECTED_API_URL" apps/crm/out >/dev/null; then

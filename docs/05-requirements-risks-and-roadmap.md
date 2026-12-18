@@ -24,10 +24,10 @@ Before writing application code in Phases 3–10, the project owner should confi
 1. **Technician Authentication Method:** Should technicians log in using **Mobile + Password**, **Mobile + OTP (SMS)**, or **Mobile + Password with OTP recovery**? *(SMS OTP requires an SMS gateway like MSG91/Twilio, which is a paid service — Password + local PIN/biometric offline unlock avoids per-SMS costs during development.)*
 2. **Public Website Content & Assets:** Exact company address, phone numbers, official contact email, GST/registration details (if shown), project portfolio photos/descriptions, and copy for the 8 service pages.
 3. **Maintenance Checklists:** Standardized checklist templates per division (Passenger/Home/Hospital/Goods Elevator, CCTV, Electrical) — or generic configurable checklist templates managed in CRM.
-4. **Object Storage Provider:** Cloudflare R2 (generous free tier, zero egress fees, S3-compatible) vs. AWS S3. *(Free tier R2 is ideal for dev/staging, requires card/account verification by owner.)*
+4. **Object Storage Provider:** Supabase Storage (public and private buckets). Keep privileged keys server-side; verify the configured plan limits.
 5. **Website Spam Protection:** Server-side rate limiting + honeypot is free and built-in; confirm whether to also add free **Cloudflare Turnstile** on the Quote Enquiry form.
 6. **CRM Map Provider:** OpenStreetMap / Leaflet (100% free, no billing key) vs. Google Maps API (paid beyond free credit). *(Recommend Leaflet + OpenStreetMap for CRM site & GPS visualization unless satellite/places autocomplete is required.)*
-7. **Technician APK Distribution & Auto-Update:** Direct download link hosted on `liftcraftworks.com/downloads/technician.apk` (or private CRM link) + version-check endpoint so technicians know when a newer APK is available.
+7. **Technician APK Distribution & Auto-Update:** Direct download link hosted on `liftcraftworks.in/downloads/technician.apk` (or private CRM link); check version only on explicit user request.
 
 ---
 
@@ -37,7 +37,7 @@ Before writing application code in Phases 3–10, the project owner should confi
 | :--- | :---: | :--- | :--- |
 | **Node.js v26 Compatibility** | High | React Native CLI, Gradle native plugins, or NestJS dependencies may fail on bleeding-edge Node v26 | Test toolchain in Phase 2; standardize on **Node.js 24 LTS** (`.nvmrc`, minimum `>=22.11.0`) if any native package fails to compile |
 | **Offline Sync Partial Failures & Photo Bandwidth** | High | Field technicians on weak 2G/3G networks fail large photo uploads and lose data or create duplicates | Compress photos on-device before queueing, upload media separately from JSON, enforce UUID `operationId` idempotency, never delete local rows before server ACK |
-| **Android OEM Background Restrictions** | Medium | Xiaomi/Samsung/Vivo battery savers kill background sync | Use Android `WorkManager` with exponential backoff + prominent **"Sync Now"** button + clear `"Last Synced"` indicator |
+| **Android OEM Background Restrictions** | Medium | Xiaomi/Samsung/Vivo battery savers kill background sync | Use an explicit **"Sync Now"** button and `"Last Synced"` indicator; preserve queued operations until acknowledgement. No background sync or automatic retry loops. |
 | **MongoDB Transactions Requirement** | Medium | Standalone local MongoDB does not support multi-document transactions | Configure local MongoDB as a 1-node replica set (`rs.initiate()`) or use MongoDB Atlas M0 free tier |
 | **UIDAI / PII Exposure** | Critical | Storing raw Aadhaar numbers or exposing KYC photos via public URLs creates legal liability | Accept 5 ID types, mask ID numbers, private bucket + 60s signed URLs + audit logs on every view |
 | **Monorepo Shared Package Resolution in Metro** | Medium | React Native Metro bundler historically struggles with `pnpm` symlinks | Configure `metro.config.js` (`unstable_enableSymlinks: true` + `watchFolders`) and test Android bundling in Phase 2 |
@@ -49,11 +49,11 @@ Before writing application code in Phases 3–10, the project owner should confi
 
 > **No external accounts or paid services will be created without owner approval.**
 
-- **Website (`liftcraftworks.com`):** Cloudflare Pages (Free tier supports static/Next.js edge deployments; check bandwidth/worker invocation limits; domain renewal ~\$10–15/yr).
-- **CRM (`crm.liftcraftworks.com`):** Dedicated Node/Next.js hosting (e.g., Railway/Render/VPS — free tiers sleep after inactivity and are unsuitable for live operations; production requires always-on plan ~\$5–20/mo).
-- **Backend API (`api.liftcraftworks.com`):** Always-on Node.js instance or VPS with process manager + automated health checks; free tiers cannot reliably handle file uploads, cron/retention jobs, and concurrent technician syncs.
-- **Database (MongoDB Atlas):** M0 Free Tier (512 MB storage, shared RAM, **no automated point-in-time backups**) is great for Phases 2–9; Production requires **M10+ or managed backups** with daily snapshots and verified restore drills.
-- **Media Storage (Cloudflare R2 / S3):** R2 Free tier includes 10 GB storage/month; production growth driven by technician site photos (enforce client-side compression to ~300–600 KB/photo).
+- **Website and CRM:** Cloudflare Pages static exports at `liftcraftworks.in` and `crm.liftcraftworks.in`.
+- **Backend API:** Cloudflare Workers (`backend/worker`); the staging Worker is the current verification target. Confirm the production Worker and custom domain before launch.
+- **Database:** MongoDB Atlas, with separate staging and production databases and restricted credentials. Verify plan capacity, backup coverage and restore testing.
+- **Media Storage:** Supabase Storage, with public/private access separation; compress technician photos and keep only records allowed by an approved retention policy.
+- **Usage:** No background API polling, automatic retry loops, routine uptime pings or speculative prefetch. Do not upgrade plans without owner approval.
 
 ---
 
@@ -65,7 +65,7 @@ Before writing application code in Phases 3–10, the project owner should confi
 4. **Phase 4 — Public Website & Enquiry Integration:** Build all 13 Next.js pages with LCW branding, wire Quote Enquiry form + image upload to `POST /api/v1/public/enquiries`, verify enquiries appear in DB.
 5. **Phase 5 — CRM Web Application:** Build RBAC-protected CRM layout and all 12 modules (Dashboard, Enquiries, Customers, Projects, Sites + Map, Technician Verification + KYC Viewer, Jobs + Multi-Tech Reassignment, Materials/Inventory, Reports, Employees, Notifications, Audit Logs).
 6. **Phase 6 — React Native CLI Android App (Core & Auth):** Initialize native RN CLI project (no Expo), build Splash, Login, Registration, Profile, KYC Document Upload, Verification Status, and Dashboard screens.
-7. **Phase 7 — SQLite Offline Storage & Auto Sync:** Implement SQLite mirror + `sync_operations` / `sync_media_queue`, encrypted offline session cache, Android `WorkManager` background worker, `/api/v1/sync/push` & `/pull`, and `Offline Sync Status` screen.
+7. **Phase 7 — SQLite Offline Storage & Manual Sync:** Implement SQLite mirror + `sync_operations` / `sync_media_queue`, encrypted offline session cache, user-triggered sync, `/api/v1/sync/push` & `/pull`, and `Offline Sync Status` screen.
 8. **Phase 8 — Field Workflows (GPS, Progress, Reports, Photos, Materials):** Implement GPS Check-In/Out + failure reporting, partial work progress, maintenance checklists, photo capture/compression, site reports, and end-to-end Material Request -> Admin Dispatch -> Technician Receipt/Usage flow.
 9. **Phase 9 — Integration, Security & End-to-End Testing:** Jest unit/integration tests, Postman API regression suite, React Native component/offline tests, security review (UIDAI/KYC access controls, RBAC bypass tests), and physical Android device APK testing.
 10. **Phase 10 — Production Deployment & Signed APK Release:** Review production hosting costs/SLAs with owner, provision production DB/backups/SSL/DNS, deploy API/CRM/Website, generate signed release APK (`assembleRelease`), and document operations/runbooks.
