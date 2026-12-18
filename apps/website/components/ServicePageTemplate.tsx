@@ -1,3 +1,5 @@
+'use client';
+
 import Link from 'next/link';
 import React from 'react';
 import { LCW_CONTACT } from '../lib/contact-config';
@@ -12,13 +14,38 @@ import {
   JsonLd,
 } from './JsonLd';
 import { QuoteEnquiryForm } from './QuoteEnquiryForm';
+import { CmsVideo } from './CmsVideo';
+import { CmsSections, usePublishedPage } from './CmsPageSections';
+import { resolveCmsMediaUrl } from '../lib/cms-api';
 import { VideoTestimonialsSection } from './VideoTestimonialsSection';
 
 interface ServicePageTemplateProps {
   service: ServiceDetail;
 }
 
-export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
+export function ServicePageTemplate({ service: defaults }: ServicePageTemplateProps) {
+  const page = usePublishedPage(defaults.slug);
+  const sections = new Map((page?.sections || []).map(s => [s.key, s]));
+  const hero = sections.get('hero');
+  const overview = sections.get('overview');
+  const features = sections.get('features');
+  const specs = sections.get('specifications');
+  const applications = sections.get('applications');
+  const process = sections.get('process');
+  const faqs = sections.get('faqs');
+  const service: ServiceDetail = {
+    ...defaults,
+    title: hero?.heading || defaults.title,
+    heroDescription: hero?.body || defaults.heroDescription,
+    image: resolveCmsMediaUrl(hero?.mediaUrl) || defaults.image,
+    imageAlt: hero?.mediaAlt || defaults.imageAlt,
+    overview: overview?.body || defaults.overview,
+    highlights: features?.items ? features.items.map(i => i.label) : defaults.highlights,
+    technicalScope: specs?.items ? specs.items.map(i => ({label: i.label, value: i.value || ''})) : defaults.technicalScope,
+    applications: applications?.items ? applications.items.map(i => i.label) : defaults.applications,
+    workProcess: process?.items ? process.items.map((i, index) => ({step: String(index + 1).padStart(2, '0'), title: i.label, detail: i.description || ''})) : defaults.workProcess,
+    faqs: faqs?.items ? faqs.items.map(i => ({question: i.label, answer: i.description || ''})) : defaults.faqs,
+  };
   const pageUrl = `${LCW_CONTACT.website}/services/${service.slug}`;
   const divisionAnchor = getServiceAnchorForDivision(service.divisionGroup);
   const relatedServices = service.relatedSlugs
@@ -264,9 +291,12 @@ export function ServicePageTemplate({ service }: ServicePageTemplateProps) {
           </div>
         </section>
 
+        {resolveCmsMediaUrl(hero?.videoUrl) && <CmsVideo key={hero?.videoUrl} src={resolveCmsMediaUrl(hero?.videoUrl)!} poster={service.image} title={service.title} className="mx-auto aspect-video w-full max-w-3xl rounded-xl" />}
+        <CmsSections sections={(page?.sections || []).filter(s => s.key.startsWith('custom-'))} />
         {/* Verified Division Testimonials — renders only when published in CRM */}
         <VideoTestimonialsSection
           initialDivision={service.divisionGroup}
+          liveTestimonials={[]}
           heading={`${service.divisionLabel} Client Stories`}
           showFilters={false}
           maxItems={2}

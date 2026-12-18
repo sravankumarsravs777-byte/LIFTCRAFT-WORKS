@@ -3,7 +3,6 @@ import Link from 'next/link';
 import React from 'react';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { VideoTestimonialsSection } from '../../components/VideoTestimonialsSection';
-import { getPublishedTestimonials } from '../../lib/cms-api';
 import { LCW_CONTACT } from '../../lib/contact-config';
 
 export const dynamic = 'force-static';
@@ -24,8 +23,8 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function TestimonialsPage() {
-  const liveTestimonials = await getPublishedTestimonials();
+export default function TestimonialsPage() {
+
 
   return (
     <div className="bg-lcw-bg text-lcw-navy">
@@ -73,7 +72,7 @@ export default async function TestimonialsPage() {
             Electrical Service Stories &rarr;
           </Link>
         </div>
-        <VideoTestimonialsSection liveTestimonials={liveTestimonials} />
+        <VideoTestimonialsSection />
 
         <div className="mt-14 rounded-2xl bg-lcw-navy p-8 text-lcw-white sm:flex sm:items-center sm:justify-between">
           <div>

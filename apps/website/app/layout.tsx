@@ -9,6 +9,7 @@ import {
   getOrganizationSchema,
   JsonLd,
 } from '../components/JsonLd';
+import { ManagedPageContent } from '../components/CmsPageSections';
 import { Navbar } from '../components/Navbar';
 import { LCW_CONTACT } from '../lib/contact-config';
 
@@ -53,7 +54,7 @@ export default function RootLayout({
         <JsonLd data={getOrganizationSchema()} />
         <JsonLd data={getLocalBusinessSchema()} />
         <Navbar />
-        <main className="flex-1">{children}</main>
+        <main className="flex-1"><ManagedPageContent>{children}</ManagedPageContent></main>
         <Footer />
         <FloatingContactButtons />
         <BackToTopButton />

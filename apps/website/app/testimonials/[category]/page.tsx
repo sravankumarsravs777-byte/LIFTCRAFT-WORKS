@@ -5,7 +5,6 @@ import React from 'react';
 import { TestimonialCategory } from '@lcw/shared';
 import { Breadcrumbs } from '../../../components/Breadcrumbs';
 import { VideoTestimonialsSection } from '../../../components/VideoTestimonialsSection';
-import { getPublishedTestimonials } from '../../../lib/cms-api';
 import { LCW_CONTACT } from '../../../lib/contact-config';
 import { MediaDivision } from '../../../lib/testimonials-data';
 
@@ -89,7 +88,7 @@ export default async function TestimonialCategoryPage({
     notFound();
   }
 
-  const liveTestimonials = await getPublishedTestimonials(meta.enumValue);
+
 
   const breadcrumbSchema = {
     '@context': 'https://schema.org',
@@ -167,7 +166,6 @@ export default async function TestimonialCategoryPage({
           heading={meta.title}
           subtitle={meta.subtitle}
           showFilters={false}
-          liveTestimonials={liveTestimonials}
         />
 
         <div className="mt-14 rounded-2xl bg-lcw-navy p-8 text-lcw-white sm:flex sm:items-center sm:justify-between">

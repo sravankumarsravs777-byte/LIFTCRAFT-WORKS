@@ -5,3 +5,6 @@ export * from './enums';
 export * from './types/api';
 export * from './utils/pagination';
 export * from './validation';
+
+export * from './utils/cms-media';
+

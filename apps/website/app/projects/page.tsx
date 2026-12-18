@@ -3,7 +3,6 @@ import Link from 'next/link';
 import React from 'react';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { ProjectsGalleryClient } from '../../components/ProjectsGalleryClient';
-import { getPublishedPortfolio } from '../../lib/cms-api';
 import { LCW_CONTACT } from '../../lib/contact-config';
 
 export const dynamic = 'force-static';
@@ -17,8 +16,7 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function ProjectsPage() {
-  const cmsProjects = await getPublishedPortfolio();
+export default function ProjectsPage() {
 
   return (
     <div>
@@ -42,7 +40,7 @@ export default async function ProjectsPage() {
       </section>
 
       <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-        <ProjectsGalleryClient cmsProjects={cmsProjects} />
+        <ProjectsGalleryClient cmsProjects={[]} />
 
         <div className="mt-12 rounded-xl bg-lcw-navy p-8 text-lcw-white sm:flex sm:items-center sm:justify-between">
           <div>

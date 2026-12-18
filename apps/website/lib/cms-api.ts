@@ -1,4 +1,4 @@
-import { BlogCategory, BusinessDivision, TestimonialCategory } from '@lcw/shared';
+import { BlogCategory, BusinessDivision, TestimonialCategory, safeCmsUrl } from '@lcw/shared';
 import { resolveWebsiteApiBaseUrl, resolveWebsiteApiOrigin } from './api-base';
 
 const API_BASE = resolveWebsiteApiBaseUrl();
@@ -6,6 +6,7 @@ const API_BASE = resolveWebsiteApiBaseUrl();
 const API_ORIGIN = resolveWebsiteApiOrigin();
 
 export function resolveCmsMediaUrl(url?: string): string | undefined {
+  url = safeCmsUrl(url);
   if (!url) return undefined;
   if (url.startsWith('/api/')) {
     return `${API_ORIGIN}${url}`;
@@ -22,6 +23,8 @@ export interface PublicWebsiteSection {
   ctaLabel?: string;
   ctaHref?: string;
   mediaUrl?: string;
+  videoUrl?: string;
+  mediaAlt?: string;
   items?: Array<{ label: string; value?: string; href?: string; description?: string }>;
 }
 
@@ -134,9 +137,8 @@ export interface PublicSeoSetting {
   updatedAt?: string;
 }
 
-// Reuse successful public CMS responses during client-side navigation.
-// A manual page reload resets this in-memory cache. Failures are never cached.
-const publicCmsCache = new Map<string, unknown>();
+// Coalesce only concurrent requests. A later page entry or explicit Load/Refresh
+// must read the current published CMS state, including updates and deletions.
 const publicCmsInFlight = new Map<string, Promise<unknown>>();
 
 async function requestPublicCms(path: string): Promise<unknown> {
@@ -159,14 +161,9 @@ async function requestPublicCms(path: string): Promise<unknown> {
 async function fetchPublicCms<T>(path: string, fallback: T): Promise<T> {
   try {
     if (typeof window === 'undefined') return (await requestPublicCms(path)) as T;
-    if (publicCmsCache.has(path)) return publicCmsCache.get(path) as T;
     let pending = publicCmsInFlight.get(path);
     if (!pending) {
       pending = requestPublicCms(path)
-        .then((data) => {
-          publicCmsCache.set(path, data);
-          return data;
-        })
         .finally(() => publicCmsInFlight.delete(path));
       publicCmsInFlight.set(path, pending);
     }
@@ -187,8 +184,10 @@ export async function getPublishedWebsitePage(
 
 export async function getPublishedPortfolio(
   category?: BusinessDivision,
+  limit?: number,
 ): Promise<PublicPortfolioProject[]> {
-  const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+  const params = [category ? `category=${encodeURIComponent(category)}` : '', limit ? `limit=${encodeURIComponent(String(limit))}` : ''].filter(Boolean);
+  const qs = params.length ? `?${params.join('&')}` : '';
   return fetchPublicCms<PublicPortfolioProject[]>(
     `/public/cms/portfolio${qs}`,
     [],
@@ -197,8 +196,10 @@ export async function getPublishedPortfolio(
 
 export async function getPublishedTestimonials(
   category?: TestimonialCategory,
+  limit?: number,
 ): Promise<PublicTestimonial[]> {
-  const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+  const params = [category ? `category=${encodeURIComponent(category)}` : '', limit ? `limit=${encodeURIComponent(String(limit))}` : ''].filter(Boolean);
+  const qs = params.length ? `?${params.join('&')}` : '';
   return fetchPublicCms<PublicTestimonial[]>(
     `/public/cms/testimonials${qs}`,
     [],
