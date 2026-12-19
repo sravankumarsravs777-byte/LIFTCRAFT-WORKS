@@ -413,8 +413,8 @@ commerceRoutes.post(
       quotationCode,
       isDraft: !issueImmediately,
       customerId: customer._id,
-      ...(project && projectOid
-        ? { projectId: projectOid, projectCode: project.projectCode, projectTitle: project.title }
+      ...(typeof body.projectId === 'string' && toObjectId(body.projectId)
+        ? { projectId: toObjectId(body.projectId) }
         : {}),
       title: String(body.title || 'Project Quotation').trim(),
       ...(body.projectDescription
@@ -1204,8 +1204,8 @@ commerceRoutes.post(
       category: (body.category as ExpenseCategory) || ExpenseCategory.MATERIAL_PURCHASE,
       amount: roundMoney(Number(body.amount)),
       ...(body.vendorName ? { vendorName: String(body.vendorName).trim() } : {}),
-      ...(typeof body.projectId === 'string' && toObjectId(body.projectId)
-        ? { projectId: toObjectId(body.projectId) }
+      ...(project && projectOid
+        ? { projectId: projectOid, projectCode: project.projectCode, projectTitle: project.title }
         : {}),
       incurredAt: now,
       expenseDate: now,
