@@ -1,0 +1,35 @@
+name: Validate CRM quotations in staging
+on:
+  push:
+    branches: [staging]
+    paths:
+      - 'apps/crm/**'
+      - 'backend/worker/**'
+      - 'packages/shared/**'
+      - '.github/workflows/ci-quotations-staging.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:shared
+      - run: pnpm --filter @lcw/worker run typecheck
+      - run: pnpm --filter @lcw/worker run test
+      - run: pnpm --filter @lcw/crm run typecheck
+      - name: Build staging CRM without deployment
+        env:
+          NODE_ENV: production
+          NEXT_PUBLIC_API_BASE_URL: https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1
+          NEXT_PUBLIC_CRM_URL: https://staging.lcw-crm.pages.dev
+          NEXT_PUBLIC_SITE_URL: https://staging.lcw-website.pages.dev
+        run: pnpm run build:crm

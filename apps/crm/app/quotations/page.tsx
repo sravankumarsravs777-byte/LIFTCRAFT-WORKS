@@ -117,6 +117,8 @@ export default function QuotationsPage() {
   const [newCustCompany, setNewCustCompany] = useState('');
   const [newCustMobile, setNewCustMobile] = useState('');
   const [newCustGst, setNewCustGst] = useState('');
+  const [newCustEmail,setNewCustEmail]=useState('');
+  const [newCustAddress,setNewCustAddress]=useState('');
   const [title, setTitle] = useState('');
   const [projectDescription, setProjectDescription] = useState('');
   const [division, setDivision] = useState<BusinessDivision>(
@@ -162,13 +164,13 @@ export default function QuotationsPage() {
   const pricing = computeQuotePrice(items, Number(discountPercent)||0, Number(gstRatePercent)||0);
   const draftSubtotal=pricing.subtotal, draftGst=pricing.gstAmount, draftTotal=pricing.grandTotal;
   const payload = () => ({
-    ...(customerMode==='new'?{newCustomer:{name:newCustName.trim(),companyName:newCustCompany.trim()||undefined,primaryMobile:newCustMobile.trim(),gstNumber:newCustGst.trim()||undefined}}:{customerId:customerId||undefined,projectId:projectId||undefined}),
+    ...(customerMode==='new'?{newCustomer:{name:newCustName.trim(),companyName:newCustCompany.trim()||undefined,primaryMobile:newCustMobile.trim(),gstNumber:newCustGst.trim()||undefined,email:newCustEmail.trim()||undefined,billingAddress:newCustAddress.trim()||undefined}}:{customerId:customerId||undefined,projectId:projectId||undefined}),
     title, division, projectDescription, discountPercent:Number(discountPercent)||0, gstRatePercent:Number(gstRatePercent)||0,
     validUntil:validUntil||undefined, termsAndConditions, notes, layout,
     items:layout.pricingMode==='technical'?items.filter(i=>i.description.trim()):items,
   });
   async function startNew(){
-    setDivision(BusinessDivision.LIFTS_ELEVATORS);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
+    setDivision(BusinessDivision.LIFTS_ELEVATORS);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
     const next=freshQuoteLayout();setLayout(next);setCreateOpen(true);
     try{const company=await apiFetch<QuoteCompany>('/quotations/company-profile');setLayout(prev=>({...prev,company}));}catch{/* shared brand defaults remain */}
   }
@@ -425,6 +427,8 @@ export default function QuotationsPage() {
                 placeholder="GSTIN (optional)"
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
+              <input type="email" value={newCustEmail} onChange={e=>setNewCustEmail(e.target.value)} placeholder="Email (optional)" maxLength={120} className="rounded-lg border border-slate-300 px-3 py-2 text-sm"/>
+              <input value={newCustAddress} onChange={e=>setNewCustAddress(e.target.value)} placeholder="Billing address (optional)" maxLength={300} className="rounded-lg border border-slate-300 px-3 py-2 text-sm"/>
             </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -552,7 +556,7 @@ export default function QuotationsPage() {
                     )
                   }
                   placeholder="Description"
-                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-4"
+                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-3"
                 />
                 <input
                   type="number"
@@ -569,6 +573,7 @@ export default function QuotationsPage() {
                   }
                   className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-2"
                 />
+                <input required aria-label="Unit" maxLength={24} value={item.unit} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,unit:e.target.value}:row))} className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-1"/>
                 <input
                   type="number"
                   min="0"
@@ -682,6 +687,7 @@ export default function QuotationsPage() {
       >
         {selected && (
           <div className="space-y-4 text-sm">
+            {error&&<p role="alert" className="rounded bg-amber-50 p-2 text-sm text-amber-900">{error}</p>}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <StatusBadge status={selected.status} />
               <span className="text-xs font-bold text-lcw-navy">
@@ -740,6 +746,7 @@ export default function QuotationsPage() {
                 {selected.status===QuotationStatus.DRAFT&&<button type="button" className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-white" onClick={()=>editQuote(selected)}>Edit draft</button>}
                 <button type="button" className="rounded-lg border border-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-blue" onClick={()=>editQuote(selected,true)}>Duplicate</button>
               </>}
+              <button type="button" className="rounded-lg border border-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-blue" onClick={()=>setPreviewDoc(selected)}>Preview PDF</button>
               <button
                 type="button"
                 onClick={() =>

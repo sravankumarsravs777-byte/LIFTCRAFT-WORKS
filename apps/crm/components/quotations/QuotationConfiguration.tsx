@@ -8,7 +8,7 @@ const options=(section:QuoteSection,field:QuoteField)=>QUOTE_OPTIONS[field.id] |
 const newId=()=>crypto.randomUUID();
 function move<T>(items:T[],from:number,to:number){const out=[...items];if(to<0||to>=out.length)return out;const [item]=out.splice(from,1);out.splice(to,0,item);return out;}
 export function QuotationConfiguration({layout,onChange,onSaveCompany,canManageCompany}:{layout:QuoteLayout;onChange:(next:QuoteLayout)=>void;onSaveCompany:()=>void;canManageCompany:boolean}){
-  const updateSection=(id:string,next:Partial<QuoteSection>)=>onChange({...layout,sections:layout.sections.map(s=>s.id===id?{...s,...next}:s)});
+  const updateSection=(id:string,next:Partial<QuoteSection>)=>onChange({...layout,engineeringReviewed:false,sections:layout.sections.map(s=>s.id===id?{...s,...next}:s)});
   const updateField=(section:QuoteSection,id:string,next:Partial<QuoteField>)=>updateSection(section.id,{fields:section.fields.map(f=>f.id===id?{...f,...next}:f)});
   return <div className="space-y-3">
     <div className="rounded-xl border border-slate-200 bg-white p-4">

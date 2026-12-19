@@ -27,13 +27,13 @@ export function renderQuotationPdf(q:QuotationPdfData): string {
     txt(q.quotationCode+'  /  v'+q.version,400,761,9,false,muted);
     rule(738);y=720;
   }
-  function finish(){rule(54); const contact=[q.layout.company.phone,q.layout.company.email,q.layout.company.website].filter(Boolean).join('  |  ');wrap(contact,96).slice(0,2).forEach((line,i)=>txt(line,38,39-i*12,8,false,muted));pages.push(stream);}
+  function finish(){rule(54); const contact=[q.layout.company.phone,q.layout.company.email,q.layout.company.website].filter(Boolean).join('  |  ');wrap(contact,74).slice(0,3).forEach((line,i)=>txt(line,38,39-i*10,8,false,muted));pages.push(stream);}
   function ensure(h:number){if(y-h<70){finish();start();}}
   function wrap(value:string,max:number){const out:string[]=[];for(const p of clean(value).split('\n')){let row='';for(const word of p.split(/\s+/)){if(!word)continue;const parts=word.match(new RegExp('.{1,'+max+'}','g'))||[];for(const part of parts){if(row && row.length+part.length+1>max){out.push(row);row='';}row+=(row?' ':'')+part;}}if(row)out.push(row);}return out;}
-  function heading(value:string){ensure(38);y-=8;for(const line of wrap(value,75)){ensure(18);txt(line,38,y,11,true,blue);y-=16;}rule(y+4);y-=10;}
-  function row(label:string,value:string){const labels=wrap(label,24), values=wrap(value,63); const count=Math.max(labels.length,values.length);for(let i=0;i<count;i++){ensure(14);if(labels[i])txt(labels[i],38,y,9,true,muted);if(values[i])txt(values[i],205,y,10);y-=14;}y-=4;}
+  function heading(value:string){ensure(38);y-=8;for(const line of wrap(value,60)){ensure(18);txt(line,38,y,11,true,blue);y-=16;}rule(y+4);y-=10;}
+  function row(label:string,value:string){const labels=wrap(label,19), values=wrap(value,48); const count=Math.max(labels.length,values.length);for(let i=0;i<count;i++){ensure(14);if(labels[i])txt(labels[i],38,y,9,true,muted);if(values[i])txt(values[i],205,y,10);y-=14;}y-=4;}
   start();
-  for(const line of wrap(q.title,53)){ensure(22);txt(line,38,y,15,true);y-=20;}
+  for(const line of wrap(q.title,34)){ensure(22);txt(line,38,y,15,true);y-=20;}
   row('Customer',[q.customer.name,q.customer.companyName,q.customer.billingAddress].filter(Boolean).join(' | '));
   row('Date / Valid until',[date(q.createdAt),date(q.validUntil)].filter(Boolean).join(' / '));
   if(q.layout.company.address)row('Company address',q.layout.company.address);
@@ -47,7 +47,7 @@ export function renderQuotationPdf(q:QuotationPdfData): string {
     row('GST ('+q.gstRatePercent+'%)',money(q.gstAmount));
     ensure(42);stream+=`0.92 0.96 0.99 rg 38 ${y-19} 519 34 re f\n`;txt('Grand total',48,y,12,true);txt(money(q.grandTotal),345,y,14,true,blue);y-=37;
   }
-  if(q.layout.includeTerms && q.termsAndConditions){heading('Terms & conditions');for(const line of wrap(q.termsAndConditions,86)){ensure(14);txt(line,38,y);y-=14;}}
+  if(q.layout.includeTerms && q.termsAndConditions){heading('Terms & conditions');for(const line of wrap(q.termsAndConditions,63)){ensure(14);txt(line,38,y);y-=14;}}
   if(q.draft){heading('Draft - subject to review');row('Status','Specifications and commercial terms are not final until authorized review.');}
   if(q.layout.includeSignature && !q.draft){ensure(72);y-=45;rule(y);txt('Authorized signatory',38,y-13,9,true);y-=26;}
   finish();
