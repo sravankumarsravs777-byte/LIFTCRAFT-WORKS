@@ -115,6 +115,17 @@ export function MaterialRequestScreen({
     await loadRequests();
   }
 
+  async function handleReturn(req: CachedMaterialRequestRow) {
+    if (saving || req.remaining_qty <= 0) return;
+    setSaving(true);
+    try {
+      const opId = generateOperationId('mat-return');
+      await offlineDb.enqueueOperation({ operationId: opId, entityType: 'MATERIAL_RETURN', payload: { materialRequestId: req.id, quantity: req.remaining_qty } });
+      await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
+      await loadRequests();
+    } finally { setSaving(false); }
+  }
+
   async function handleLogUsage(req: CachedMaterialRequestRow) {
     if (req.remaining_qty <= 0) return;
     const opId = generateOperationId('mat-use');
@@ -251,6 +262,8 @@ export function MaterialRequestScreen({
               rem: r.remaining_qty,
             })}
           </Text>
+          {!!r.returned_qty && <Text style={styles.qtyText}>Returned: {r.returned_qty}</Text>}
+          {!!r.return_status && <LcwBadge text={'RETURN ' + r.return_status} />}
           {r.workflow_status === 'DISPATCHED' && (
             <LcwButton
               title={t('materials.confirmReceiptBtn', {
@@ -262,12 +275,12 @@ export function MaterialRequestScreen({
             />
           )}
           {['RECEIVED', 'PARTIALLY_USED'].includes(r.workflow_status) &&
-            r.remaining_qty > 0 && (
-              <LcwButton
+            r.remaining_qty > 0 && !['PENDING','PROCESSING'].includes(r.return_status || '') && (
+              <><LcwButton
                 title={t('materials.logUsageBtn', { unit: r.unit })}
                 onPress={() => handleLogUsage(r)}
                 variant="outline"
-              />
+              /><LcwButton title={'Request return of ' + r.remaining_qty + ' ' + r.unit} onPress={() => handleReturn(r)} loading={saving} variant="outline" /></>
             )}
         </LcwCard>
       ))}

@@ -526,3 +526,11 @@ export async function confirmTechnicianPasswordReset(
     body: JSON.stringify({ mobile, token: token.trim(), newPassword }),
   });
 }
+
+export async function correctRegistrationPhotos(requestId: string, claimToken: string, photos: Partial<Record<'PROFILE_PHOTO'|'IDENTITY_FRONT'|'IDENTITY_BACK', PickedImageFile>>): Promise<RegistrationRequestResponse> {
+  const fd = new FormData(); fd.append('requestId', requestId); fd.append('claimToken', claimToken);
+  for (const slot of ['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK'] as const) {
+    const file = photos[slot]; if (file) fd.append(slot, { uri: file.uri, name: file.fileName, type: file.mimeType } as unknown as Blob);
+  }
+  return mobileApiFetch<RegistrationRequestResponse>('/auth/technician/registration/correction', { method: 'POST', body: fd, timeoutMs: 60000 });
+}

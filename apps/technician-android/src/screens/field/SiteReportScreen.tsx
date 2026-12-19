@@ -1,4 +1,3 @@
-import { JobStatus } from '@lcw/shared';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -45,7 +44,7 @@ export function SiteReportScreen({
       setErrorMsg(t('field.siteReport.missingSummary'));
       return;
     }
-    if (reportType === 'COMPLETION_REPORT' && !signature && !customerSignatureNote.trim()) {
+    if (reportType === 'COMPLETION_REPORT' && (!signature || !customerSignOffName.trim())) {
       setErrorMsg(t('field.siteReport.missingCompletionProof'));
       return;
     }
@@ -68,12 +67,10 @@ export function SiteReportScreen({
         customerSignOffName: customerSignOffName.trim() || undefined,
         customerSignOffMobile: customerSignOffMobile.trim() || undefined,
         customerSignatureNote: sigSummary,
+        customerSignatureJson: signature?.strokesJson,
       },
     });
 
-    if (reportType === 'COMPLETION_REPORT') {
-      await offlineDb.updateJobStatusLocally(jobId, JobStatus.COMPLETED);
-    }
 
     await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     setSaving(false);
@@ -139,6 +136,7 @@ export function SiteReportScreen({
           placeholder={t('field.siteReport.signatoryMobilePlaceholder')}
         />
 
+        {reportType === 'COMPLETION_REPORT' && <Text style={styles.title}>Customer confirms work; supervisor reviews before completion.</Text>}
         <LcwSignaturePad onSignatureChange={setSignature} />
 
         <LcwInput

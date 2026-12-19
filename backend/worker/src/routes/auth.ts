@@ -46,6 +46,7 @@ interface UserRecord {
   mfaEnabled?: boolean;
   mfaSecretEncrypted?: string;
   mfaRecoveryCodeHashes?: string[];
+  sessionVersion?: string;
   refreshTokenHashes?: Array<{
     tokenHash: string;
     deviceId: string;
@@ -138,7 +139,7 @@ async function issueTokens(
 
   const accessTtl = parseExpiresInSeconds(env.JWT_ACCESS_EXPIRES_IN, 900);
   const refreshTtl = parseExpiresInSeconds(env.JWT_REFRESH_EXPIRES_IN, 30 * 86400);
-  const payload = { sub: String(user._id), userType: user.userType };
+  const payload = { sub: String(user._id), userType: user.userType, sessionVersion: user.sessionVersion };
 
   const accessToken = await signJwtHs256(payload, accessSecret, accessTtl);
   const refreshToken = await signJwtHs256(

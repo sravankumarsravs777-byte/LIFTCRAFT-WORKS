@@ -1189,10 +1189,11 @@ commerceRoutes.post(
   requirePermissions('finance.write'),
   async (c) => {
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!body || !body.title || !body.amount || Number(body.amount) <= 0) {
+    if (!body || typeof body.title !== 'string' || !body.title.trim() || !Number.isFinite(Number(body.amount)) || Number(body.amount) <= 0) {
       return fail(c, 400, 'Expense title and positive amount are required', 'BadRequestException');
     }
     const db = new WorkerDb(c.env);
+    if (body.projectId) { const pid = toObjectId(String(body.projectId)); if (!pid || !(await db.findOne(COLLECTIONS.PROJECTS, { _id: pid }))) return fail(c, 404, 'Project not found', 'NotFoundException'); }
     const expenseCode = await db.nextCode('EXP', 'LCW-EXP');
     const now = new Date();
     const doc = {
@@ -1210,6 +1211,8 @@ commerceRoutes.post(
       updatedAt: now,
     };
     const ins = await db.insertOne(COLLECTIONS.EXPENSES, doc);
+    const actor = c.get('user')!;
+    await recordAuditLog(db, { actorUserId: actor.userId, actorRole: actor.role, action: 'PROJECT_EXPENSE_RECORDED', entityType: 'Expense', entityId: String(ins.insertedId) });
     return ok(c, serializeDoc({ _id: ins.insertedId, ...doc }), 201);
   },
 );

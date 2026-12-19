@@ -13,7 +13,7 @@ import { formatStatusLabel } from '../../i18n';
 import { captureSingleGpsFix } from '../../services/gps';
 import { generateOperationId, syncEngine } from '../../sync/sync-engine';
 
-const PROGRESS_OPTIONS = Object.values(ProgressStatus);
+const PROGRESS_OPTIONS = Object.values(ProgressStatus).filter((status) => status !== ProgressStatus.WORK_COMPLETED);
 
 export function WorkProgressScreen({
   route,

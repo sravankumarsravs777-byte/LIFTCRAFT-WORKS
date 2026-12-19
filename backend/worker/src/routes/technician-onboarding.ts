@@ -631,6 +631,34 @@ technicianOnboardingRoutes.post(
   },
 );
 
+technicianOnboardingRoutes.post('/auth/technician/registration/correction', rateLimit('registration-correction', 8, 60000), async (c) => {
+  const form = await c.req.parseBody();
+  const id = typeof form.requestId === 'string' ? toObjectId(form.requestId) : null;
+  const token = typeof form.claimToken === 'string' ? form.claimToken : '';
+  if (!id || token.length < 32 || token.length > 128) return fail(c, 404, 'Request not found', 'NotFoundException');
+  const db = new WorkerDb(c.env);
+  const request = await db.findOne<RegistrationRequestRecord>(COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS, { _id: id, claimTokenHash: await sha256Hex(token), status: TechnicianRegistrationStatus.NEEDS_INFORMATION });
+  if (!request) return fail(c, 404, 'Editable request not found', 'NotFoundException');
+  const slots = (['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK'] as const).filter(slot => form[slot] instanceof File);
+  if (!slots.length) return fail(c, 400, 'Select at least one corrected photo', 'BadRequestException');
+  const documents: NonNullable<RegistrationRequestRecord['documents']> = [];
+  let updated: RegistrationRequestRecord | null = null;
+  try {
+    for (const slot of slots) {
+      const previous = request.documents?.find(doc => doc.slot === slot);
+      if (!previous) throw new Error('Original document slot missing');
+      const stored = await uploadFileToSupabase(c.env, form[slot] as File, { bucket: 'private', folder: 'technician-registration/' + request.requestCode, allowedMimes: ['image/jpeg','image/png','image/webp'] });
+      documents.push({ category: previous.category, slot, documentType: previous.documentType, ...stored, uploadedAt: new Date() });
+    }
+    updated = await db.findOneAndUpdate<RegistrationRequestRecord>(COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS, { _id: id, status: TechnicianRegistrationStatus.NEEDS_INFORMATION, updatedAt: request.updatedAt }, { $set: { documents: [...(request.documents || []).filter(d => !documents.some(n => n.slot === d.slot)), ...documents], status: TechnicianRegistrationStatus.PENDING_APPROVAL, updatedAt: new Date() } });
+    if (!updated) return fail(c, 409, 'Request changed; refresh', 'ConflictException');
+  } finally {
+    if (!updated) for (const d of documents) await deleteFromSupabase(c.env, d.bucket, d.storageKey).catch(() => undefined);
+  }
+  for (const d of request.documents || []) if (documents.some(n => n.slot === d.slot && n.storageKey !== d.storageKey)) await deleteFromSupabase(c.env, d.bucket, d.storageKey).catch(() => undefined);
+  await recordAuditLog(db, { action: 'REGISTRATION_DOCUMENT_CORRECTED', entityType: 'TechnicianRegistrationRequest', entityId: String(id), afterState: { slots } });
+  return ok(c, { request: publicRegistrationRequest(updated) });
+});
 technicianOnboardingRoutes.post(
   '/auth/technician/registration/document',
   rateLimit('auth-tech-registration-document', 10, 60_000),
@@ -1055,6 +1083,7 @@ technicianOnboardingRoutes.patch(
       {
         $set: {
           status: isActive ? UserStatus.ACTIVE : UserStatus.INACTIVE,
+          ...(!isActive ? { refreshTokenHashes: [], sessionVersion: crypto.randomUUID() } : {}),
           updatedAt: new Date(),
         },
       },
@@ -1083,6 +1112,7 @@ technicianOnboardingRoutes.post(
     const db = new WorkerDb(c.env);
     const technician = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { _id: id });
     if (!technician) return fail(c, 404, 'Technician not found', 'NotFoundException');
+    if (technician.isActive === false) return fail(c, 409, 'Activate technician before inviting', 'ConflictException');
     const invitation = await issuePasswordSetupInvitation(
       db,
       c.env,

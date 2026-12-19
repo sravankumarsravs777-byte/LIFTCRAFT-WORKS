@@ -36,10 +36,12 @@ import {
   STAGING_API_URL,
 } from '../../services/api-client';
 import { useTechnicianAuth } from '../../services/auth-context';
+import { secureStorage } from '../../services/secure-storage';
 import { activateDevicePin } from '../../services/device-pin';
 import { pickFromGallery, pickFromCamera, type PickedImageFile } from '../../services/media';
 import {
   extractSetupToken,
+  correctRegistrationPhotos,
   checkTechnicianRegistrationStatus,
   formatTechnicianAccountStatusMessage,
   normalizeTypedMobileInput,
@@ -234,6 +236,8 @@ export function LiquidAuthScreen({
   const [regError, setRegError] = useState<string | null>(null);
   const [submittedRequest, setSubmittedRequest] =
     useState<TechnicianRegistrationRequestRecord | null>(null);
+  useEffect(() => { if (secureStorage.isDeviceBacked()) void getMobileApiBaseUrl().then(url => secureStorage.getItem('lcw_registration:' + url)).then(raw => { if (raw) { const saved = JSON.parse(raw); setSubmittedRequest(saved.request); setClaimToken(saved.claimToken); } }).catch(() => {}); }, []);
+  async function persistRegistration(request: TechnicianRegistrationRequestRecord, token?: string) { if (token && secureStorage.isDeviceBacked()) await secureStorage.setItem('lcw_registration:' + await getMobileApiBaseUrl(), JSON.stringify({ request, claimToken: token })).catch(() => {}); }
   const [duplicateNotice, setDuplicateNotice] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
 
@@ -463,6 +467,7 @@ export function LiquidAuthScreen({
       setClaimToken(response.claimToken);
       setRegistrationPhotos({});
       setSubmittedRequest(response.request);
+      await persistRegistration(response.request, response.claimToken);
       setDuplicateNotice(Boolean(response.duplicate));
     } catch (err) {
       setRegError(
@@ -473,6 +478,17 @@ export function LiquidAuthScreen({
     } finally {
       setRegLoading(false);
     }
+  }
+
+  async function handleCorrection() {
+    const id = submittedRequest?._id || submittedRequest?.id;
+    if (!id || !claimToken || regLoading || !Object.keys(registrationPhotos).length) { setRegError('Select a corrected photo first.'); return; }
+    setRegLoading(true); setRegError(null);
+    try {
+      const res = await correctRegistrationPhotos(id, claimToken, registrationPhotos);
+      setSubmittedRequest(res.request); setRegistrationPhotos({}); await persistRegistration(res.request, claimToken);
+    } catch (err) { setRegError(err instanceof Error ? err.message : 'Unable to submit correction'); }
+    finally { setRegLoading(false); }
   }
 
   async function handleCheckApprovalStatus() {
@@ -489,6 +505,7 @@ export function LiquidAuthScreen({
         claimToken,
       );
       setSubmittedRequest(res.request);
+      await persistRegistration(res.request, claimToken);
     } catch (err) {
       setRegError(
         err instanceof Error
@@ -879,6 +896,11 @@ export function LiquidAuthScreen({
                               ({submittedRequest.fullName} • +91 {submittedRequest.mobile})
                             </Text>
 
+                            {submittedRequest.status === 'NEEDS_INFORMATION' && <>
+                              <Text style={styles.reviewNoteText}>{submittedRequest.informationRequest || 'Replace the requested photo(s).'}</Text>
+                              {(['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK'] as const).map(slot => <View key={slot} style={{paddingVertical: 8}}><Text style={styles.fieldLabel}>{slot.replace(/_/g,' ')}{registrationPhotos[slot] ? ' ✓' : ''}</Text><View style={{flexDirection:'row',gap:14}}><TouchableOpacity onPress={() => chooseRegistrationPhoto(slot,true)}><Text style={styles.inlineLinkText}>Camera</Text></TouchableOpacity><TouchableOpacity onPress={() => chooseRegistrationPhoto(slot,false)}><Text style={styles.inlineLinkText}>Gallery</Text></TouchableOpacity></View></View>)}
+                              <TouchableOpacity onPress={handleCorrection} disabled={regLoading} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Submit corrected photos</Text></TouchableOpacity>
+                            </>}
                             {submittedRequest.reviewNotes && (
                               <Text style={styles.reviewNoteText}>
                                 Admin Remarks: {submittedRequest.reviewNotes}

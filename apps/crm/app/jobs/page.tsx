@@ -70,6 +70,9 @@ export default function JobsPage() {
     }
   }, [hasPermission]);
   const [selectedJob, setSelectedJob] = useState<JobRecord | null>(null);
+  const [completionReview, setCompletionReview] = useState<{ status: string; report?: { _id: string; summary: string; customerSignOffName: string; customerSignatureJson?: string } | null } | null>(null);
+  const [reviewNote, setReviewNote] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
   const [reportPreview, setReportPreview] = useState<JobRecord | null>(null);
   const [history, setHistory] = useState<AssignmentHistoryRecord[]>([]);
   const [assignTechIds, setAssignTechIds] = useState<string[]>([]);
@@ -101,8 +104,28 @@ export default function JobsPage() {
       .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load sites'));
   }, [createOpen, setError]);
 
+  async function loadCompletionReview() {
+    if (!selectedJob || reviewBusy) return;
+    setReviewBusy(true);
+    try { setCompletionReview(await apiFetch<NonNullable<typeof completionReview>>('/jobs/' + selectedJob._id + '/completion-review')); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Unable to load review'); }
+    finally { setReviewBusy(false); }
+  }
+  async function decideCompletion(decision: 'APPROVED' | 'REJECTED') {
+    if (!selectedJob || !completionReview?.report || reviewBusy) return;
+    if (decision === 'REJECTED' && !reviewNote.trim()) { setError('Enter a rejection reason'); return; }
+    setReviewBusy(true);
+    try {
+      await apiFetch('/jobs/' + selectedJob._id + '/completion-review', { method: 'POST', body: JSON.stringify({ reportId: completionReview.report._id, decision, note: reviewNote }) });
+      setCompletionReview({ ...completionReview, status: decision });
+      await loadData();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to review'); }
+    finally { setReviewBusy(false); }
+  }
   async function openManage(job: JobRecord) {
     setSelectedJob(job);
+    setCompletionReview(null);
+    setReviewNote('');
     setAssignTechIds([]);
     if (hasPermission('technicians.read')) {
       void fetchPaginated<TechRef>('/technicians', { page: 1, limit: 100, filters: { verificationStatus: 'VERIFIED', isActive: 'true' } })
@@ -414,6 +437,19 @@ export default function JobsPage() {
       >
         {selectedJob && (
           <div className="space-y-6 text-xs">
+            {hasPermission('jobs.assign') && <section className="space-y-2 rounded-lg border p-3">
+              <h4 className="font-bold">Completion & customer sign-off</h4>
+              <button type="button" disabled={reviewBusy} onClick={loadCompletionReview} className="rounded bg-lcw-blue px-3 py-2 text-white">Load review</button>
+              {completionReview && <div className="space-y-2">
+                <StatusBadge status={completionReview.status} />
+                {completionReview.report && <>
+                  <p>Customer: {completionReview.report.customerSignOffName}</p><p>{completionReview.report.summary}</p>
+                  {completionReview.report.customerSignatureJson && <SignaturePreview value={completionReview.report.customerSignatureJson} />}
+                </>}
+                {completionReview.status === 'PENDING' && <><input className="w-full rounded border p-2" value={reviewNote} onChange={e => setReviewNote(e.target.value)} placeholder="Review note (required to reject)" />
+                  <div className="flex gap-2"><button type="button" disabled={reviewBusy} onClick={() => decideCompletion('APPROVED')} className="rounded bg-green-700 px-3 py-2 text-white">Approve completion</button><button type="button" disabled={reviewBusy} onClick={() => decideCompletion('REJECTED')} className="rounded border px-3 py-2">Return for correction</button></div></>}
+              </div>}
+            </section>}
             {hasPermission('jobs.assign') && (
               <form onSubmit={handleAssign} className="space-y-2 rounded-lg bg-lcw-bg p-4">
                 <h4 className="font-bold uppercase tracking-wider text-lcw-navy">
@@ -580,4 +616,15 @@ export default function JobsPage() {
       />
     </CrmShell>
   );
+}
+
+function SignaturePreview({ value }: { value: string }) {
+  try {
+    const lines = JSON.parse(value) as Array<Array<{ x: number; y: number }>>;
+    const points = lines.flat().filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
+    if (!points.length) return <p>Signature unavailable</p>;
+    const width = Math.max(1, ...points.map(p => p.x)) + 10;
+    const height = Math.max(1, ...points.map(p => p.y)) + 10;
+    return <svg className="h-28 w-full rounded border bg-white" viewBox={'0 0 ' + width + ' ' + height} aria-label="Customer signature">{lines.map((line, i) => <polyline key={i} points={line.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)).map(p => p.x + ',' + p.y).join(' ')} fill="none" stroke="#102542" strokeWidth="2" />)}</svg>;
+  } catch { return <p>Signature unavailable</p>; }
 }

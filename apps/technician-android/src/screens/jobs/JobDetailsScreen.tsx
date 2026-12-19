@@ -60,7 +60,7 @@ export function JobDetailsScreen({
 
   const division = detectJobDivision(job);
   const canRespond = isJobActionAllowed(job.status, 'ACCEPT');
-  const canWork = isJobActionAllowed(job.status, 'SITE_REPORT');
+  const canWork = isJobActionAllowed(job.status, 'SITE_REPORT') && job.completion_review_status !== 'PENDING';
   const isCompleted = job.status.toUpperCase() === JobStatus.COMPLETED;
 
   async function handleAcceptJob() {
@@ -124,7 +124,9 @@ export function JobDetailsScreen({
         <View style={styles.badgeRow}>
           <LcwBadge text={job.status} />
           <LcwBadge text={job.priority} />
+          {job.completion_review_status && <LcwBadge text={'REVIEW ' + job.completion_review_status} />}
         </View>
+        {!!job.completion_review_note && <Text style={styles.desc}>{job.completion_review_note}</Text>}
         {job.description ? (
           <Text style={styles.desc}>{job.description}</Text>
         ) : null}

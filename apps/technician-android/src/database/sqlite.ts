@@ -62,6 +62,8 @@ export interface CachedJobRow {
   description: string;
   priority: string;
   status: string;
+  completion_review_status?: string | null;
+  completion_review_note?: string | null;
   checklist_json: string;
   updated_at: string;
 }
@@ -93,6 +95,8 @@ export interface CachedMaterialRequestRow {
   received_qty: number;
   used_qty: number;
   remaining_qty: number;
+  returned_qty?: number;
+  return_status?: string | null;
   workflow_status: string;
 }
 
@@ -247,6 +251,7 @@ class OfflineDatabase {
     for (const sql of statements) {
       await this.exec(sql);
     }
+    for (const sql of ['ALTER TABLE cached_jobs ADD COLUMN completion_review_status TEXT;', 'ALTER TABLE cached_jobs ADD COLUMN completion_review_note TEXT;', 'ALTER TABLE cached_material_requests ADD COLUMN returned_qty REAL DEFAULT 0;', 'ALTER TABLE cached_material_requests ADD COLUMN return_status TEXT;']) { try { await this.exec(sql); } catch { /* already migrated */ } }
     try {
       await this.exec(`ALTER TABLE cached_session ADD COLUMN preferred_language TEXT;`);
     } catch {
@@ -383,8 +388,8 @@ class OfflineDatabase {
 
       await this.exec(
         `INSERT OR REPLACE INTO cached_jobs
-          (id, job_code, site_id, project_id, project_code, division, title, description, priority, status, checklist_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          (id, job_code, site_id, project_id, project_code, division, title, description, priority, status, checklist_json, updated_at, completion_review_status, completion_review_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           String(j._id),
           String(j.jobCode || ''),
@@ -398,6 +403,8 @@ class OfflineDatabase {
           String(j.status || 'ASSIGNED'),
           JSON.stringify(j.checklistTemplate || []),
           String(j.updatedAt || delta.serverTimestamp),
+          j.completionReviewStatus ? String(j.completionReviewStatus) : null,
+          j.completionReviewNote ? String(j.completionReviewNote) : null,
         ],
       );
     }
@@ -405,8 +412,8 @@ class OfflineDatabase {
     for (const m of delta.materialRequests || []) {
       await this.exec(
         `INSERT OR REPLACE INTO cached_material_requests
-          (id, request_code, job_id, site_id, material_name, unit, requested_qty, approved_qty, dispatched_qty, received_qty, used_qty, remaining_qty, workflow_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          (id, request_code, job_id, site_id, material_name, unit, requested_qty, approved_qty, dispatched_qty, received_qty, used_qty, remaining_qty, workflow_status, returned_qty, return_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           String(m._id),
           String(m.requestCode || ''),
@@ -421,6 +428,8 @@ class OfflineDatabase {
           Number(m.usedQty || 0),
           Number(m.remainingQty || 0),
           String(m.workflowStatus || 'REQUESTED'),
+          Number(m.returnedQty || 0),
+          m.returnStatus ? String(m.returnStatus) : null,
         ],
       );
     }

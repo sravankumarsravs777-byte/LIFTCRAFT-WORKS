@@ -1434,6 +1434,32 @@ operationsRoutes.get(
   },
 );
 
+operationsRoutes.get('/jobs/:id/completion-review', requireAuth, requirePermissions('jobs.assign'), async (c) => {
+  if (c.get('user')!.userType === UserType.TECHNICIAN) return fail(c, 403, 'Supervisor access required', 'ForbiddenException');
+  const oid = toObjectId(c.req.param('id'));
+  const db = new WorkerDb(c.env);
+  const job = oid && await db.findOne<Record<string, unknown>>(COLLECTIONS.JOBS, { _id: oid });
+  if (!job) return fail(c, 404, 'Job not found', 'NotFoundException');
+  const report = job.completionReportId ? await db.findOne<Record<string, unknown>>(COLLECTIONS.MOBILE_REPORTS, { _id: job.completionReportId, jobId: oid }) : null;
+  return ok(c, { status: job.completionReviewStatus || 'NOT_SUBMITTED', note: job.completionReviewNote, report: report ? serializeDoc(report) : null });
+});
+operationsRoutes.post('/jobs/:id/completion-review', requireAuth, requirePermissions('jobs.assign'), async (c) => {
+  const actor = c.get('user')!;
+  if (actor.userType === UserType.TECHNICIAN) return fail(c, 403, 'Supervisor access required', 'ForbiddenException');
+  const body = z.object({ reportId: z.string(), decision: z.enum(['APPROVED','REJECTED']), note: z.string().trim().max(500).optional() }).safeParse(await c.req.json().catch(() => null));
+  if (!body.success || (body.data.decision === 'REJECTED' && !body.data.note)) return fail(c, 400, 'Decision and rejection reason required', 'BadRequestException');
+  const oid = toObjectId(c.req.param('id')), reportId = toObjectId(body.data.reportId);
+  if (!oid || !reportId) return fail(c, 400, 'Invalid job or report', 'BadRequestException');
+  const db = new WorkerDb(c.env);
+  const report = await db.findOne<Record<string, unknown>>(COLLECTIONS.MOBILE_REPORTS, { _id: reportId, jobId: oid, customerConfirmed: true });
+  if (!report) return fail(c, 409, 'Signed completion report not found', 'ConflictException');
+  const now = new Date(), approved = body.data.decision === 'APPROVED';
+  const job = await db.findOneAndUpdate<Record<string, unknown>>(COLLECTIONS.JOBS, { _id: oid, completionReportId: reportId, completionReviewStatus: 'PENDING' }, { $set: { completionReviewStatus: body.data.decision, completionReviewNote: body.data.note || '', completionReviewedBy: toObjectId(actor.userId), completionReviewedAt: now, status: approved ? JobStatus.COMPLETED : JobStatus.FOLLOW_UP_REQUIRED, updatedAt: now } });
+  if (!job) return fail(c, 409, 'Review already processed or superseded', 'ConflictException');
+  if (approved) await db.updateMany(COLLECTIONS.ASSIGNMENTS, { jobId: oid, status: AssignmentStatus.ACTIVE }, { $set: { status: AssignmentStatus.COMPLETED, endedAt: now, updatedAt: now } });
+  await recordAuditLog(db, { actorUserId: actor.userId, actorRole: actor.role, action: approved ? 'JOB_COMPLETION_APPROVED' : 'JOB_COMPLETION_REJECTED', entityType: 'Job', entityId: String(oid), afterState: { reportId: String(reportId) } });
+  return ok(c, { status: body.data.decision });
+});
 operationsRoutes.post(
   '/jobs',
   requireAuth,
@@ -2262,6 +2288,36 @@ operationsRoutes.post(
   },
 );
 
+operationsRoutes.post('/material-requests/:id/return-decision', requireAuth, requirePermissions('materials.approve'), async (c) => {
+  const actor = c.get('user')!;
+  if (actor.userType === UserType.TECHNICIAN) return fail(c, 403, 'Stock supervisor access required', 'ForbiddenException');
+  const parsed = z.object({ operationId: z.string().min(1), decision: z.enum(['APPROVED','REJECTED']) }).safeParse(await c.req.json().catch(() => null));
+  const oid = toObjectId(c.req.param('id'));
+  if (!oid || !parsed.success) return fail(c, 400, 'Invalid return decision', 'BadRequestException');
+  const db = new WorkerDb(c.env), now = new Date(), op = parsed.data.operationId;
+  const req = await db.findOne<Record<string, unknown>>(COLLECTIONS.MATERIAL_REQUESTS, { _id: oid, returnOperationId: op });
+  if (!req || !['PENDING','PROCESSING'].includes(String(req.returnStatus))) return fail(c, 409, 'No pending return', 'ConflictException');
+  const qty = Number(req.returnQty);
+  if (!req.materialId || !Number.isFinite(qty) || qty <= 0 || qty > Number(req.remainingQty)) return fail(c, 409, 'Invalid stock balance', 'ConflictException');
+  if (parsed.data.decision === 'REJECTED') {
+    const rejected = await db.findOneAndUpdate(COLLECTIONS.MATERIAL_REQUESTS, { _id: oid, returnOperationId: op, returnStatus: 'PENDING' }, { $set: { returnStatus: 'REJECTED', updatedAt: now } });
+    if (!rejected) return fail(c, 409, 'Return is being processed', 'ConflictException');
+  } else {
+    if (req.returnStatus === 'PENDING') {
+      const claimed = await db.findOneAndUpdate(COLLECTIONS.MATERIAL_REQUESTS, { _id: oid, returnOperationId: op, returnStatus: 'PENDING' }, { $set: { returnStatus: 'PROCESSING', updatedAt: now } });
+      if (!claimed) return fail(c, 409, 'Return changed; refresh', 'ConflictException');
+    }
+    const marker = String(oid) + ':' + op;
+    const mat = await db.findOne<Record<string, unknown>>(COLLECTIONS.MATERIALS, { _id: req.materialId });
+    if (!mat) return fail(c, 409, 'Inventory item unavailable', 'ConflictException');
+    await db.updateOne(COLLECTIONS.MATERIALS, { _id: req.materialId, returnedOperationIds: { $ne: marker } }, { $inc: { currentStock: qty }, $addToSet: { returnedOperationIds: marker }, $set: { updatedAt: now } });
+    const remaining = Number(req.remainingQty) - qty;
+    const complete = await db.findOneAndUpdate(COLLECTIONS.MATERIAL_REQUESTS, { _id: oid, returnOperationId: op, returnStatus: 'PROCESSING' }, { $set: { returnStatus: 'APPROVED', remainingQty: remaining, returnedQty: Number(req.returnedQty || 0) + qty, ...(remaining === 0 ? { workflowStatus: MaterialRequestStatus.CLOSED, status: MaterialRequestStatus.CLOSED } : {}), returnReviewedBy: toObjectId(actor.userId), returnReviewedAt: now, updatedAt: now } });
+    if (!complete) return fail(c, 409, 'Return already reviewed; refresh', 'ConflictException');
+  }
+  await recordAuditLog(db, { actorUserId: actor.userId, actorRole: actor.role, action: 'MATERIAL_RETURN_' + parsed.data.decision, entityType: 'MaterialRequest', entityId: String(oid), afterState: { qty } });
+  return ok(c, { status: parsed.data.decision });
+});
 operationsRoutes.get(
   '/inventory/transactions',
   requireAuth,
@@ -2417,38 +2473,32 @@ operationsRoutes.get(
     const filter: Record<string, unknown> = {};
     applySearchFilter(filter, searchRegex, ['technicianCode', 'firstName', 'lastName', 'mobile']);
     const db = new WorkerDb(c.env);
-    const [techs, total, allJobs, allGps] = await Promise.all([
-      db.find<Record<string, unknown>>(COLLECTIONS.TECHNICIANS, filter, {
-        sort: { createdAt: -1 },
-        skip,
-        limit,
-      }),
+    const [techs, total] = await Promise.all([
+      db.find<Record<string, unknown>>(COLLECTIONS.TECHNICIANS, filter, { sort: { createdAt: -1 }, skip, limit }),
       db.count(COLLECTIONS.TECHNICIANS, filter),
-      db.find<Record<string, unknown>>(COLLECTIONS.JOBS, {}, { limit: 1000 }),
-      db.find<Record<string, unknown>>(COLLECTIONS.GPS_EVENTS, {}, { limit: 1000 }),
     ]);
-
-    return paginatedOk(c, techs, total, page, limit, (t) => {
-      const tid = String(t._id);
-      const myJobs = allJobs.filter(
-        (j) =>
-          Array.isArray(j.activeTechnicianIds) &&
-          j.activeTechnicianIds.some((id) => String(id) === tid),
-      );
-      return {
-        _id: tid,
-        technicianCode: t.technicianCode,
-        name: `${String(t.firstName || '')} ${String(t.lastName || '')}`.trim(),
-        mobile: t.mobile,
-        verificationStatus: t.verificationStatus,
-        activeJobs: myJobs.filter((j) => j.status !== JobStatus.COMPLETED).length,
-        completedJobs: myJobs.filter((j) => j.status === JobStatus.COMPLETED).length,
-        totalGpsEvents: allGps.filter((g) => String(g.technicianId) === tid).length,
-      };
-    });
+    const rows = await Promise.all(techs.map(async (t) => {
+      const scope = { activeTechnicianIds: t._id };
+      const [assignedJobs, completedJobs, totalGpsEvents] = await Promise.all([
+        db.count(COLLECTIONS.JOBS, { ...scope, status: { $ne: 'CANCELLED' } }),
+        db.count(COLLECTIONS.JOBS, { ...scope, status: JobStatus.COMPLETED }),
+        db.count(COLLECTIONS.GPS_EVENTS, { technicianId: t._id }),
+      ]);
+      return { _id: String(t._id), technicianCode: t.technicianCode, name: String(t.firstName || '') + ' ' + String(t.lastName || ''), mobile: t.mobile, verificationStatus: t.verificationStatus, assignedJobs, pendingJobs: assignedJobs - completedJobs, activeJobs: assignedJobs - completedJobs, completedJobs, totalGpsEvents };
+    }));
+    return paginatedOk(c, rows, total, page, limit, (row) => row);
   },
 );
 
+operationsRoutes.get('/reports/activity', requireAuth, async (c) => {
+  if (c.get('user')!.role !== UserRole.SUPER_ADMIN) return fail(c, 403, 'Super Admin access required', 'ForbiddenException');
+  const { page, limit, skip, searchRegex } = parseWorkerPagination(c, { defaultLimit: 10 });
+  const filter: Record<string, unknown> = {};
+  applySearchFilter(filter, searchRegex, ['action', 'entityType', 'entityId']);
+  const db = new WorkerDb(c.env);
+  const [items, total] = await Promise.all([db.find<Record<string, unknown>>(COLLECTIONS.AUDIT_LOGS, filter, { sort: { createdAt: -1 }, skip, limit }), db.count(COLLECTIONS.AUDIT_LOGS, filter)]);
+  return paginatedOk(c, items, total, page, limit, (row) => ({ _id: String(row._id), action: row.action, entityType: row.entityType, entityId: row.entityId, actorUserId: row.actorUserId ? String(row.actorUserId) : undefined, actorRole: row.actorRole, createdAt: row.createdAt }));
+});
 operationsRoutes.get(
   '/reports/jobs',
   requireAuth,

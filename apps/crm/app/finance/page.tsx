@@ -277,6 +277,7 @@ export default function FinancePage() {
 
   // Expense modal state
   const [expModalOpen, setExpModalOpen] = useState(false);
+  const [expProjectId, setExpProjectId] = useState('');
   const [expTitle, setExpTitle] = useState('');
   const [expCategory, setExpCategory] = useState<ExpenseCategory>(
     ExpenseCategory.MATERIAL_PURCHASE,
@@ -324,11 +325,11 @@ export default function FinancePage() {
   }, [canFinanceEnabled, canCustomersRead, invModalOpen, advModalOpen, tab, setError]);
 
   useEffect(() => {
-    if (!canFinanceEnabled || !(invModalOpen || advModalOpen) || !canProjectsRead) return;
+    if (!canFinanceEnabled || !(invModalOpen || advModalOpen || expModalOpen) || !canProjectsRead) return;
     fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 })
       .then((res) => setProjects(res.data))
       .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load projects'));
-  }, [canFinanceEnabled, canProjectsRead, invModalOpen, advModalOpen, setError]);
+  }, [canFinanceEnabled, canProjectsRead, invModalOpen, advModalOpen, expModalOpen, setError]);
 
   useEffect(() => {
     if (!canFinanceEnabled || !invModalOpen || !canQuotationsRead) return;
@@ -526,12 +527,14 @@ export default function FinancePage() {
         body: JSON.stringify({
           title: expTitle,
           category: expCategory,
+          projectId: expProjectId || undefined,
           amount: Number(expAmount),
           vendorName: expVendor.trim() || undefined,
         }),
       });
       setExpModalOpen(false);
       setExpTitle('');
+      setExpProjectId('');
       setExpAmount('');
       setExpVendor('');
       await loadFinance();
@@ -1559,6 +1562,7 @@ export default function FinancePage() {
         onClose={() => setExpModalOpen(false)}
       >
         <form onSubmit={handleCreateExpense} className="space-y-4">
+          {canProjectsRead && <select aria-label="Project (optional)" className="w-full rounded-lg border p-2" value={expProjectId} onChange={e => setExpProjectId(e.target.value)}><option value="">No project (optional)</option>{projects.map(p => <option key={p._id} value={p._id}>{p.projectCode} — {p.title}</option>)}</select>}
           <input
             required
             value={expTitle}

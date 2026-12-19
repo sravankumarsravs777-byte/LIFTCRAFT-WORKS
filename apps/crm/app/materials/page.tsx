@@ -34,6 +34,10 @@ interface MaterialRequestRecord {
   receivedQty: number;
   usedQty: number;
   remainingQty: number;
+  returnedQty?: number;
+  returnQty?: number;
+  returnStatus?: string;
+  returnOperationId?: string;
   workflowStatus: MaterialRequestStatus;
   siteId?: { siteCode: string; siteName: string };
   jobId?: { jobCode: string; title: string };
@@ -167,6 +171,13 @@ export default function MaterialsPage() {
     }
   }
 
+  async function handleReturnDecision(req: MaterialRequestRecord, decision: 'APPROVED' | 'REJECTED') {
+    if (!window.confirm(decision === 'APPROVED' ? 'Confirm physical receipt of unused stock?' : 'Reject this return?')) return;
+    try {
+      await apiFetch('/material-requests/' + req._id + '/return-decision', { method: 'POST', body: JSON.stringify({ operationId: req.returnOperationId, decision }) });
+      await loadData();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to review return'); }
+  }
   async function handleApprove(req: MaterialRequestRecord) {
     try {
       await apiFetch(`/material-requests/${req._id}/approve`, {
@@ -245,7 +256,7 @@ export default function MaterialsPage() {
     {
       key: 'status',
       header: 'Status',
-      render: (r) => <StatusBadge status={r.workflowStatus} />,
+      render: (r) => <><StatusBadge status={r.workflowStatus} />{r.returnStatus && <p>Return: {r.returnStatus} ({r.returnQty})</p>}{!!r.returnedQty && <p>Returned: {r.returnedQty}</p>}</>,
     },
     {
       key: 'actions',
@@ -253,6 +264,7 @@ export default function MaterialsPage() {
       render: (r) =>
         canApprove ? (
           <div className="flex flex-wrap gap-1.5">
+            {['PENDING','PROCESSING'].includes(r.returnStatus || '') && <><button type="button" onClick={() => handleReturnDecision(r, 'APPROVED')} className="rounded bg-green-700 px-2 py-1 text-white">Confirm return</button>{r.returnStatus === 'PENDING' && <button type="button" onClick={() => handleReturnDecision(r, 'REJECTED')} className="rounded border px-2 py-1">Reject return</button>}</>}
             {r.workflowStatus === MaterialRequestStatus.REQUESTED && (
               <>
                 <button
