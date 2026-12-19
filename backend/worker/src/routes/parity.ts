@@ -37,18 +37,6 @@ const routes: RouteSpec[] = [
   { method:'POST', path:'/customers', collection:COLLECTIONS.CUSTOMERS, permission:'customers.write', action:'create' },
   { method:'PATCH', path:'/customers/:id', collection:COLLECTIONS.CUSTOMERS, permission:'customers.write', action:'update' },
 
-  { method:'GET', path:'/quotations', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.read', action:'list' },
-  { method:'GET', path:'/quotations/:id', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.read', action:'get' },
-  { method:'GET', path:'/quotations/:id/pdf', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.read', action:'pdf' },
-  { method:'POST', path:'/quotations', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.write', action:'create' },
-  { method:'PATCH', path:'/quotations/:id', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.write', action:'update' },
-  { method:'POST', path:'/quotations/:id/send', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.write', action:'action' },
-  { method:'POST', path:'/quotations/:id/viewed', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.write', action:'action' },
-  { method:'POST', path:'/quotations/:id/accept', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.approve', action:'action' },
-  { method:'POST', path:'/quotations/:id/approve', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.approve', action:'action' },
-  { method:'POST', path:'/quotations/:id/reject', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.approve', action:'action' },
-  { method:'POST', path:'/quotations/:id/expire', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.write', action:'action' },
-  { method:'POST', path:'/quotations/:id/convert-to-project', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.write', action:'action' },
 
   { method:'GET', path:'/projects', collection:COLLECTIONS.PROJECTS, permission:'projects.read', action:'list' },
   { method:'GET', path:'/projects/:id', collection:COLLECTIONS.PROJECTS, permission:'projects.read', action:'get' },

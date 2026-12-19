@@ -8,6 +8,7 @@ import { enquiriesRoutes } from './routes/enquiries';
 import { healthRoutes } from './routes/health';
 import { mediaRoutes } from './routes/media';
 import { publicCmsRoutes } from './routes/public-cms';
+import { quotationRoutes } from './routes/quotations';
 import { parityRoutes } from './routes/parity';
 import { technicianOnboardingRoutes } from './routes/technician-onboarding';
 import type { AppVariables, WorkerEnv } from './types';
@@ -109,6 +110,7 @@ export function createApp() {
   v1.route('/', mediaRoutes);
   v1.route('/', enquiriesRoutes);
   v1.route('/', technicianOnboardingRoutes);
+  v1.route('/', quotationRoutes);
   v1.route('/', parityRoutes);
 
   app.route('/api/v1', v1);
