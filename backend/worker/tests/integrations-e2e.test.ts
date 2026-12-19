@@ -8,6 +8,8 @@ vi.mock('cloudflare:workers', () => ({
 import {
   BusinessDivision,
   GstSupplyType,
+  QuotationItemType,
+  freshQuoteLayout,
   InvoiceStatus,
   JobPriority,
   JobType,
@@ -1077,32 +1079,45 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     const { token: adminToken } = await seedAdminUser(pool);
     const env = makeEnv(pool, { withSupabase: true });
 
-    // Quotation with inline customer
-    const quoRes = await app.request(
-      'https://api.test/api/v1/quotations',
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: '6-Passenger MRL Elevator Supply & Install',
-          newCustomer: {
-            fullName: 'Greenview Villas',
-            primaryMobile: '9700000001',
-            address: 'Gachibowli, Hyderabad',
-          },
-          items: [
-            { title: 'Elevator Equipment', quantity: 1, unitPrice: 1000000 },
-          ],
-          gstRatePercent: 18,
-          supplyType: GstSupplyType.INTRA_STATE,
-          issueImmediately: true,
-        }),
-      },
-      env,
-    );
-    expect(quoRes.status).toBe(201);
-    const quo = ((await quoRes.json()) as { data: { _id: string; grandTotal: number } }).data;
+    // Dynamic quotation saves a draft and cannot be issued without explicit review.
+    const layout = freshQuoteLayout();
+    const payload = {
+      title: '6-Passenger MRL Elevator Supply & Install',
+      division: BusinessDivision.LIFTS_ELEVATORS,
+      newCustomer: { name: 'Greenview Villas', primaryMobile: '9700000001', billingAddress: 'Gachibowli, Hyderabad' },
+      items: [{ itemType: QuotationItemType.MATERIAL, description: 'Elevator Equipment', unit: 'set', quantity: 1, unitPrice: 1000000 }],
+      discountPercent: 0,
+      gstRatePercent: 18,
+      termsAndConditions: 'Subject to signed commercial agreement.',
+      layout,
+    };
+    const headers = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const quoRes = await app.request('https://api.test/api/v1/quotations', {
+      method: 'POST', headers, body: JSON.stringify(payload),
+    }, env);
+    const quoBody = await quoRes.json() as { data: { _id: string; grandTotal: number; status: string; customerId: { _id: string } } };
+    expect(quoRes.status, JSON.stringify(quoBody)).toBe(201);
+    const quo = quoBody.data;
     expect(quo.grandTotal).toBe(1180000);
+    expect(quo.status).toBe('DRAFT');
+
+    const approveUrl = `https://api.test/api/v1/quotations/${quo._id}/approve`;
+    const premature = await app.request(approveUrl, { method: 'POST', headers }, env);
+    expect(premature.status).toBe(400);
+
+    const safety = layout.sections.find(s => s.id === 'safety')!;
+    safety.fields.find(f => f.id === 'ard')!.value = 'Reviewed specification';
+    layout.engineeringReviewed = true;
+    const { newCustomer: _newCustomer, ...edited } = payload;
+    const patched = await app.request(`https://api.test/api/v1/quotations/${quo._id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ ...edited, customerId: quo.customerId._id }),
+    }, env);
+    expect(patched.status, await patched.text()).toBe(200);
+
+    const approved = await app.request(approveUrl, { method: 'POST', headers }, env);
+    const approvedBody = await approved.json() as { data?: { status: string } };
+    expect(approved.status, JSON.stringify(approvedBody)).toBe(200);
+    expect(approvedBody.data?.status).toBe('APPROVED');
 
     const quoPdf = await app.request(
       `https://api.test/api/v1/quotations/${quo._id}/pdf`,
@@ -1111,7 +1126,11 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     );
     expect(quoPdf.status).toBe(200);
     expect(quoPdf.headers.get('Content-Type')).toContain('application/pdf');
-    expect((await quoPdf.text()).startsWith('%PDF-1.4')).toBe(true);
+    const downloaded = new Uint8Array(await quoPdf.arrayBuffer());
+    expect(new TextDecoder().decode(downloaded).startsWith('%PDF-1.4')).toBe(true);
+    const archived = [...supaStore.objects.entries()].find(([key]) => key.startsWith('lcw-private-documents:quotations/'));
+    expect(archived).toBeDefined();
+    expect(downloaded).toEqual(archived![1].data);
 
     // Invoice + Partial payment
     const invRes = await app.request(
@@ -1121,7 +1140,7 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
         headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           quotationId: quo._id,
-          newCustomer: { fullName: 'Greenview Villas', primaryMobile: '9700000001' },
+          customerId: quo.customerId._id,
           items: [{ title: 'Advance Milestone', quantity: 1, unitPrice: 100000 }],
           gstRatePercent: 18,
         }),
