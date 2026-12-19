@@ -33,10 +33,12 @@ describe('Dynamic quotation content',()=>{
     expect(quotationFieldSuggestions('hoistway','wellWidth')).toContain('To be confirmed after site survey');
     const field=q.layout.sections.find(s=>s.id==='components')!.fields.find(f=>f.id==='guideRails')!;
     field.value='Manual custom rail specification';
-    expect(renderQuotationPdf(q)).toContain('Manual custom rail specification');
+    // PDF table cells wrap across separate text operators. Compare their rendered text in order.
+    const renderedText=(pdf:string)=>Array.from(pdf.matchAll(/\(((?:\\.|[^\\()])*)\) Tj ET/g),m=>m[1]).join(' ');
+    expect(renderedText(renderQuotationPdf(q))).toContain('Manual custom rail specification');
     field.include=false;
     const pdf=renderQuotationPdf(q);
-    expect(pdf).not.toContain('Manual custom rail specification');
+    expect(renderedText(pdf)).not.toContain('Manual custom rail');
     expect(pdf).toContain('/GSWatermark gs');
     expect(pdf).toContain('/ca 0.055 /CA 0.055');
     expect(pdf).toContain('Client acceptance / seal & date');
