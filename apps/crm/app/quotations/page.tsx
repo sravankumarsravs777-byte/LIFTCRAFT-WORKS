@@ -22,7 +22,7 @@ import { TableFilters } from '../../components/ui/TableFilters';
 import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
-import { apiFetch, authorizedFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
+import { apiFetch, authorizedFetch, apiResponseError, downloadApiFile, fetchPaginated } from '../../modules/api-client';
 
 interface ProjectOption {
   _id: string;
@@ -226,7 +226,7 @@ export default function QuotationsPage() {
   async function sharePdf(q:QuotationRecord){
     try{
       const res=await authorizedFetch('/quotations/'+q._id+'/pdf');
-      if(!res.ok)throw new Error('Unable to download PDF');
+      if(!res.ok)throw new Error(await apiResponseError(res,'Unable to download PDF'));
       const file=new File([await res.blob()],q.quotationCode+'-v'+q.version+'.pdf',{type:'application/pdf'});
       if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:'LCW quotation'});return;}
       await downloadApiFile('/quotations/'+q._id+'/pdf',file.name);
@@ -605,7 +605,7 @@ export default function QuotationsPage() {
                 <div className="flex items-center justify-between"><p className="text-xs font-semibold text-slate-700">Line item {idx+1}</p>{items.length>1&&<button type="button" onClick={()=>setItems(prev=>prev.filter((_,i)=>i!==idx))} className="text-xs font-semibold text-red-700">Remove</button>}</div>
                 <div className="grid gap-2 sm:grid-cols-[minmax(100px,0.8fr)_minmax(0,2fr)]">
                   <label className="text-xs font-semibold text-slate-700">Item type<select value={item.itemType} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,itemType:e.target.value as QuotationItemType}:row))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm">{Object.values(QuotationItemType).map(t=><option key={t} value={t}>{t}</option>)}</select></label>
-                  <label className="text-xs font-semibold text-slate-700">Description<input value={item.description} maxLength={300} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,description:e.target.value}:row))} placeholder="Supply and installation" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"/></label>
+                  <label className="text-xs font-semibold text-slate-700">Description<select aria-label={'Description suggestion '+(idx+1)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs" value="" onChange={e=>{if(e.target.value)setItems(prev=>prev.map((row,i)=>i===idx?{...row,description:e.target.value}:row))}}><option value="">Select suggestion (optional)</option>{['Supply, installation and commissioning of elevator','Elevator supply','Installation and commissioning','Transportation','Additional works'].map(v=><option key={v} value={v}>{v}</option>)}</select><input value={item.description} maxLength={300} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,description:e.target.value}:row))} placeholder="Type or edit description" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"/></label>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <label className="min-w-0 text-xs font-semibold text-slate-700">Quantity<input type="number" min="0.01" step="0.01" value={item.quantity} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,quantity:Number(e.target.value)}:row))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"/></label>
@@ -673,7 +673,7 @@ export default function QuotationsPage() {
             value={termsAndConditions}
             onChange={(e) => setTermsAndConditions(e.target.value)}
             rows={2}
-            placeholder="Terms & conditions..."
+            placeholder="Terms & conditions (write or paste selected terms)..."
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
 

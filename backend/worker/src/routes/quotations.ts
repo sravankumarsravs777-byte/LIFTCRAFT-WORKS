@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { WorkerDb, COLLECTIONS, serializeDoc, toObjectId } from '../lib/db';
 import { recordAuditLog } from '../lib/audit';
 import { fail, ok, HttpApiError, type WorkerContext } from '../lib/http';
-import { renderQuotationPdf, type QuotationPdfData } from '../lib/quotation-pdf';
+import { renderQuotationPdf, quotationPdfTextIssue, type QuotationPdfData } from '../lib/quotation-pdf';
 import { applySearchFilter, paginatedOk, parseWorkerPagination } from '../lib/pagination';
 import { uploadFileToSupabase, downloadFromSupabase, deleteFromSupabase } from '../lib/supabase-storage';
 import { requireAuth, requirePermissions } from '../middleware/auth';
@@ -17,6 +17,7 @@ const fieldSchema=z.object({id:str(80).min(1),label:str(100).min(1),value:str(60
 const layoutSchema=z.object({
   sections:z.array(z.object({id:str(80).min(1),title:str(90).min(1),include:z.boolean(),fields:z.array(fieldSchema).max(40)})).max(16),
   pricingMode:z.enum(['itemized','total','technical']),includeScope:z.boolean(),includeTerms:z.boolean(),includeSignature:z.boolean(),engineeringReviewed:z.boolean(),company:companySchema,
+  illustration:z.object({include:z.boolean(),caption:str(180)}).optional(),includeCustomerContact:z.boolean().optional(),
 }).superRefine((layout,ctx)=>{
   if(new Set(layout.sections.map(s=>s.id)).size!==layout.sections.length)ctx.addIssue({code:'custom',message:'Duplicate sections'});
   for(const s of layout.sections)if(new Set(s.fields.map(f=>f.id)).size!==s.fields.length)ctx.addIssue({code:'custom',message:'Duplicate fields'});
@@ -65,7 +66,7 @@ async function resolveCustomer(db:WorkerDb,p:Payload,actor:string,create:boolean
     const mobile=normalizeIndianMobile(p.newCustomer.primaryMobile);
     if(!mobile)bad('Enter a valid Indian mobile number');
     const existing=await db.findOne(COLLECTIONS.CUSTOMERS,{primaryMobile:mobile});
-    if(existing)bad('Customer already exists with this mobile; select the existing customer');
+    if(existing&&create)bad('Customer already exists with this mobile; select the existing customer');
     const data={...p.newCustomer,primaryMobile:mobile};
     if(!create)return {_id:null,...data};
     const now=new Date();
@@ -82,22 +83,21 @@ function makePayload(p:Payload,customer:Doc){
   return {customerId:customer._id,projectId:p.projectId?oid(p.projectId):null,title:p.title,division:p.division,projectDescription:p.projectDescription||'',termsAndConditions:p.termsAndConditions||'',notes:p.notes||'',validUntil:p.validUntil?new Date(p.validUntil):null,layout:p.layout||freshQuoteLayout(),...computeQuotePrice(p.items,p.discountPercent,p.gstRatePercent)};
 }
 function pdfData(doc:Doc,customer:Doc|null,draft:boolean):QuotationPdfData {
-  return {quotationCode:String(doc.quotationCode||'Draft'),version:Number(doc.version||1),title:String(doc.title||'Quotation'),customer:{name:String(customer?.name||'Customer'),companyName:String(customer?.companyName||''),billingAddress:String(customer?.billingAddress||'')},createdAt:String(doc.createdAt||new Date()),validUntil:doc.validUntil?String(doc.validUntil):undefined,projectDescription:typeof doc.projectDescription==='string'?doc.projectDescription:undefined,termsAndConditions:typeof doc.termsAndConditions==='string'?doc.termsAndConditions:undefined,layout:oldLayout(doc),...pricingOf(doc),draft};
+  return {quotationCode:String(doc.quotationCode||'Draft'),version:Number(doc.version||1),title:String(doc.title||'Quotation'),customer:{name:String(customer?.name||'Customer'),companyName:String(customer?.companyName||''),billingAddress:String(customer?.billingAddress||''),primaryMobile:String(customer?.primaryMobile||''),email:String(customer?.email||'')},createdAt:String(doc.createdAt||new Date()),validUntil:doc.validUntil?String(doc.validUntil):undefined,projectDescription:typeof doc.projectDescription==='string'?doc.projectDescription:undefined,termsAndConditions:typeof doc.termsAndConditions==='string'?doc.termsAndConditions:undefined,layout:oldLayout(doc),...pricingOf(doc),draft};
 }
 function pdf(c:WorkerContext,data:QuotationPdfData){
   checkPdfCharacters(data);
   return c.body(renderQuotationPdf(data),200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="quotation.pdf"','Cache-Control':'private, no-store'});
 }
 function checkPdfCharacters(data:QuotationPdfData){
-  const selected=visibleQuoteSections(data.layout);
-  const strings=[data.title,data.customer.name,data.customer.companyName,data.customer.billingAddress,...Object.values(data.layout.company),...selected.flatMap(s=>[s.title,...s.fields.flatMap(f=>[f.label,f.value])]),...(data.layout.includeScope?[data.projectDescription]:[]),...(data.layout.includeTerms?[data.termsAndConditions]:[]),...(data.layout.pricingMode==='itemized'?data.items.flatMap(i=>[i.description,i.unit]):[])];
-  if(strings.some(v=>v && /[^\x20-\x7e\n\r₹–—‘’“”•]/.test(v)))bad('The PDF currently supports English text and common punctuation only. Use English for customer-facing fields; internal notes can retain other text.');
+  const issue=quotationPdfTextIssue(data);
+  if(issue)bad(issue);
 }
 async function nextUnusedCode(db:WorkerDb,collection:string,field:string,key:string,prefix:string){
   for(let i=0;i<100;i++){const code=await db.nextCode(key,prefix);if(!await db.findOne(collection,{[field]:code}))return code;}
   throw new HttpApiError(409,'Unable to allocate unique reference');
 }
-async function parse(c:WorkerContext){const result=payloadSchema.safeParse(await c.req.json().catch(()=>null));if(!result.success)throw new HttpApiError(400,result.error.issues[0]?.message||'Invalid quotation');return result.data;}
+async function parse(c:WorkerContext){const result=payloadSchema.safeParse(await c.req.json().catch(()=>null));if(!result.success){const issue=result.error.issues[0];throw new HttpApiError(400,issue?((issue.path.length?issue.path.join('.')+': ':'')+issue.message):'Invalid quotation');}return result.data;}
 async function log(c:WorkerContext,db:WorkerDb,action:string,doc:Doc){const actor=c.get('user');await recordAuditLog(db,{actorUserId:actor?.userId,actorRole:actor?.role,action,entityType:'quotations',entityId:String(doc._id),afterState:{quotationCode:doc.quotationCode,status:doc.status,version:doc.version,grandTotal:doc.grandTotal}});}
 function approvedChecks(doc:Doc){
   const layout=oldLayout(doc);

@@ -10,6 +10,8 @@ export interface QuoteLayout {
   includeSignature: boolean;
   engineeringReviewed: boolean;
   company: QuoteCompany;
+  illustration?: { include: boolean; caption: string };
+  includeCustomerContact?: boolean;
 }
 export const LIFT_CATEGORIES = ['Passenger Elevator','Home Elevator','Commercial Elevator','Hospital Elevator','Goods Elevator','Car Elevator','Capsule / Panoramic Elevator','Hydraulic Elevator','Dumbwaiter'];
 export const QUOTE_COMPANY: QuoteCompany = { name: 'LIFTCRAFT WORKS', website: 'liftcraftworks.in', email: 'contact@liftcraftworks.in', phone: '+91 9440409484', address: '', gstin: '' };
@@ -51,11 +53,14 @@ export function quotationFieldSuggestions(sectionId:string, fieldId:string): str
   if(sectionId==='safety')return QUOTE_OPTIONS.feature;
   if(['hoistway','components','elevator','doors','cabin','project'].includes(sectionId))
     return ['As per approved specification','To be confirmed after site survey'];
-  if(sectionId==='commercial')return ['As per mutually agreed terms','To be confirmed'];
+  if(sectionId==='commercial'){
+    const options:Record<string,string[]>={payment:['40% advance / 40% dispatch / 15% installation / 5% handover','30% advance / 40% dispatch / 20% installation / 10% handover'],warranty:['12 months from handover','24 months from handover'],amc:['AMC available separately','As per agreed maintenance contract'],delivery:['As per confirmed delivery schedule'],installationSchedule:['Subject to site readiness'],exclusions:['Civil and electrical works excluded unless specified'],responsibilities:['Site readiness and power supply by customer']};
+    return [...(options[fieldId]||[]),'As per mutually agreed terms','To be confirmed'];
+  }
   return [];
 }
 export function freshQuoteLayout(): QuoteLayout {
-  return { pricingMode: 'itemized', includeScope: true, includeTerms: true, includeSignature: true, engineeringReviewed: false, company: {...QUOTE_COMPANY},
+  return { pricingMode: 'itemized', includeScope: true, includeTerms: true, includeSignature: true, engineeringReviewed: false, company: {...QUOTE_COMPANY}, illustration: {include:false,caption:'Illustrative elevator image - final design as selected'}, includeCustomerContact:false,
     sections: catalog.map(([id,title,fields]) => ({id,title,include:true,fields:fields.map(([key,label]) => ({id:key,label,value:'',include:true}))})) };
 }
 export function visibleQuoteSections(layout: QuoteLayout) {
