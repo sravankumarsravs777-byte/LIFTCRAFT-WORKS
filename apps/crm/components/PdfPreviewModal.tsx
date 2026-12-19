@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { authorizedFetch } from '../modules/api-client';
 
 interface PdfPreviewModalProps {
@@ -13,6 +14,7 @@ interface PdfPreviewModalProps {
   previewPayload?: Record<string, unknown>;
   previewEndpoint?: string;
   onClose: () => void;
+  topLevel?: boolean;
 }
 
 export function PdfPreviewModal({
@@ -23,6 +25,7 @@ export function PdfPreviewModal({
   previewPayload,
   previewEndpoint = '/documents/preview-pdf',
   onClose,
+  topLevel = false,
 }: PdfPreviewModalProps) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -77,7 +80,7 @@ export function PdfPreviewModal({
     };
   }, [open, pdfPath, previewPayload, previewEndpoint]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   function handleDownload() {
     if (!blobUrl) return;
@@ -105,8 +108,8 @@ export function PdfPreviewModal({
     w?.print();
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+  const dialog = (
+    <div role="dialog" aria-modal="true" aria-label={title} className={"fixed inset-0 flex items-center justify-center bg-slate-900/60 p-4 "+(topLevel?"z-[130]":"z-50")}>
       <div className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-lcw-navy px-4 py-3 text-white">
           <div>
@@ -169,4 +172,5 @@ export function PdfPreviewModal({
       </div>
     </div>
   );
+  return topLevel ? createPortal(dialog, document.body) : dialog;
 }

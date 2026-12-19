@@ -437,7 +437,7 @@ export default function QuotationsPage() {
         onClose={() => setCreateOpen(false)}
       >
         <form onSubmit={handleCreate} noValidate className="space-y-4">
-          <nav ref={stepNav} aria-label="Quotation steps" className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 sm:grid-cols-4">
+          <nav ref={stepNav} aria-label="Quotation steps" className="sticky top-0 z-20 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 shadow-sm sm:grid-cols-4">
             {stages.map((name,i)=><button key={name} type="button" onClick={()=>goStep(i)} aria-current={step===i?'step':undefined} className={'flex items-center gap-2 rounded-lg px-3 py-3 text-left text-xs font-bold sm:text-sm '+(step===i?'bg-lcw-navy text-white':'bg-white text-lcw-navy hover:bg-sky-50')}><span className={'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs '+(step===i?'bg-lcw-blue text-white':i<step?'bg-sky-100 text-lcw-blue':'bg-slate-100 text-slate-500')}>{i<step?'✓':i+1}</span>{name}</button>)}
           </nav>
           {formError && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{formError}</div>}
@@ -906,8 +906,9 @@ export default function QuotationsPage() {
         )}
       </Modal>
 
-      <PdfPreviewModal open={Boolean(draftPreview)} title="Draft PDF preview" fileName="LCW-draft.pdf" previewEndpoint="/quotations/preview-pdf" previewPayload={draftPreview||undefined} onClose={()=>setDraftPreview(null)}/>
+      <PdfPreviewModal topLevel open={Boolean(draftPreview)} title="Draft PDF preview" fileName="LCW-draft.pdf" previewEndpoint="/quotations/preview-pdf" previewPayload={draftPreview||undefined} onClose={()=>setDraftPreview(null)}/>
       <PdfPreviewModal
+        topLevel
         open={Boolean(previewDoc)}
         title={previewDoc ? `Quotation Preview — ${previewDoc.quotationCode}` : ''}
         fileName={`${previewDoc?.quotationCode || 'quotation'}-v${previewDoc?.version || 1}.pdf`}
