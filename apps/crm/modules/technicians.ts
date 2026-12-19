@@ -33,6 +33,7 @@ export interface TechnicianRegistrationRequestRecord {
   documents?: RegistrationDocumentRef[];
   submittedAt: string;
   approvedAt?: string;
+  pinRegistered?: boolean;
   technicianId?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -45,6 +46,7 @@ export interface RegistrationApprovalResult {
   setupUrl?: string;
   setupExpiresAt?: string;
   alreadyApproved?: boolean;
+  pinReady?: boolean;
 }
 
 export const PENDING_REGISTRATION_STATUSES = [
@@ -193,4 +195,5 @@ export async function fetchRegistrationDocumentBlob(
     contentType: res.headers.get('Content-Type') || blob.type || 'application/octet-stream',
   };
 }
+
 

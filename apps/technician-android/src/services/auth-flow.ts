@@ -57,12 +57,14 @@ export interface TechnicianRegistrationRequestRecord {
   reviewNotes?: string;
   rejectionReason?: string;
   informationRequest?: string;
+  pinRegistered?: boolean;
 }
 
 export interface RegistrationRequestResponse {
   request: TechnicianRegistrationRequestRecord;
   duplicate?: boolean;
   claimToken?: string;
+  deviceSecret?: string;
 }
 
 export const ACCOUNT_STATUS_MESSAGES = {
@@ -426,7 +428,7 @@ export function validateInviteActivationInput(input: {
 
 /** Submits a new technician access request to the Worker admin-approval workflow. */
 export async function submitTechnicianRegistrationRequest(
-  payload: Omit<TechnicianRegistrationRequestPayload, 'employeeReference'>,
+  payload: Omit<TechnicianRegistrationRequestPayload, 'employeeReference'> & { pin?: string; confirmPin?: string },
   photos?: { identityType: string; PROFILE_PHOTO: PickedImageFile; IDENTITY_FRONT: PickedImageFile; IDENTITY_BACK: PickedImageFile },
 ): Promise<RegistrationRequestResponse> {
   if (photos) {
@@ -534,3 +536,4 @@ export async function correctRegistrationPhotos(requestId: string, claimToken: s
   }
   return mobileApiFetch<RegistrationRequestResponse>('/auth/technician/registration/correction', { method: 'POST', body: fd, timeoutMs: 60000 });
 }
+

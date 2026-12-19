@@ -606,127 +606,71 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     expect(convertJson.data.customer.customerCode).toBe('LCW-CUS-0001');
   });
 
-  it('Technician Register -> CRM Approve -> Website Setup-Password -> Login -> Reset Password -> KYC Approval -> Offline Sync -> Attendance & Deactivation', async () => {
+  it('Technician Register with PIN -> CRM Approve -> Login -> CRM Reset PIN -> KYC Approval -> Offline Sync -> Attendance & Deactivation', async () => {
     const pool = new InMemoryMongoPool();
     const { token: adminToken } = await seedAdminUser(pool);
     const env = makeEnv(pool, { withSupabase: true, nodeEnv: 'test' });
 
-    // 1. Register technician from Android app
-    const regRes = await app.request(
-      'https://api.test/api/v1/auth/technician/register',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fullName: 'Kiran Reddy',
-          mobile: '9502326793',
-          email: 'kiran@example.com',
-          address: 'Madhapur, Hyderabad',
-          experienceYears: 4,
-          skills: ['Elevator AMC', 'CCTV'],
-          preferredDepartment: 'Field Operations',
-          consentAccepted: true,
-        }),
-      },
-      env,
-    );
+    // 1. Submit three synthetic image files and the matching PIN pair.
+    const form = new FormData();
+    const initialPin = '638407';
+    form.append('details', JSON.stringify({
+      fullName:'Kiran Reddy', mobile:'9502326793', email:'kiran@example.com', address:'Madhapur, Hyderabad',
+      experienceYears:4, skills:['Elevator AMC','CCTV'], preferredDepartment:'Lifts & Elevators',consentAccepted:true,
+      pin:initialPin,confirmPin:initialPin,
+    }));
+    form.append('identityType','PASSPORT');
+    const jpeg = new Uint8Array([0xff,0xd8,0xff,0xe0,0,0x10,0x4a,0x46,0x49,0x46,0,1,0,0xff,0xd9]);
+    for (const slot of ['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK']) form.append(slot,new File([jpeg],slot+'.jpg',{type:'image/jpeg'}));
+    const regRes=await app.request('https://api.test/api/v1/auth/technician/register',{method:'POST',body:form},env);
     expect(regRes.status).toBe(201);
-    const regJson = (await regRes.json()) as {
-      data: { request: { _id: string; requestCode: string; status: string } };
-    };
+    const regJson=await regRes.json() as {data:{deviceSecret:string;request:{_id:string;requestCode:string;status:string;pinRegistered:boolean;documents:unknown[]}}};
     expect(regJson.data.request.requestCode).toBe('LCW-REG-0001');
     expect(regJson.data.request.status).toBe(TechnicianRegistrationStatus.PENDING_APPROVAL);
+    expect(regJson.data.request.pinRegistered).toBe(true);
+    expect(regJson.data.request.documents).toHaveLength(3);
+    expect(JSON.stringify(regJson.data.request)).not.toContain('registrationPinHash');
+    const initialSecret=regJson.data.deviceSecret;
+    const login=(pin:string, pinDeviceSecret:string)=>app.request('https://api.test/api/v1/auth/technician/login',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mobile:'9502326793',pin,pinDeviceSecret})
+    },env);
+    expect((await login(initialPin,initialSecret)).status).toBe(401);
 
-    // 2. Super Admin approves in CRM
-    const approveRes = await app.request(
-      `https://api.test/api/v1/technician-registration-requests/${regJson.data.request._id}/approve`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ remarks: 'Approved for staging ops' }),
-      },
-      env,
-    );
+    // 2. Approval enables PIN login without an invitation.
+    const approveRes=await app.request(`https://api.test/api/v1/technician-registration-requests/${regJson.data.request._id}/approve`,{
+      method:'POST',headers:{Authorization:`Bearer ${adminToken}`,'Content-Type':'application/json'},body:'{}'
+    },env);
     expect(approveRes.status).toBe(201);
-    const approveJson = (await approveRes.json()) as {
-      data: { technicianId: string; technicianCode: string; setupUrl: string };
-    };
-    const techId = approveJson.data.technicianId;
-    const setupUrl = new URL(approveJson.data.setupUrl);
-    expect(setupUrl.pathname).toBe('/technician/setup-password');
-    const setupToken = setupUrl.searchParams.get('token')!;
-    expect(setupToken.length).toBeGreaterThanOrEqual(32);
+    const approveJson=await approveRes.json() as {data:{technicianId:string;pinReady:boolean;setupUrl?:string}};
+    const techId=approveJson.data.technicianId;
+    expect(approveJson.data.pinReady).toBe(true);
+    expect(approveJson.data.setupUrl).toBeUndefined();
+    const signIn=await login(initialPin,initialSecret);
+    expect(signIn.status).toBe(201);
+    const originalToken=(await signIn.json() as {data:{accessToken:string}}).data.accessToken;
 
-    // 3. Website Setup Password rejects short password & succeeds on 12+ chars
-    const badSetup = await app.request(
-      'https://api.test/api/v1/auth/technician/setup-password',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: setupToken, password: 'short' }),
-      },
-      env,
-    );
-    expect(badSetup.status).toBe(400);
-
-    const okSetup = await app.request(
-      'https://api.test/api/v1/auth/technician/setup-password',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: setupToken, password: 'TechPassword@2026' }),
-      },
-      env,
-    );
-    expect(okSetup.status).toBe(201);
-
-    // 4. Technician forgot/reset password flow works
-    const resetReq = await app.request(
-      'https://api.test/api/v1/auth/password-reset/request',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile: '9502326793' }),
-      },
-      env,
-    );
-    expect(resetReq.status).toBe(201);
-    const resetReqJson = (await resetReq.json()) as { data: { devResetOtp: string } };
-
-    const resetConfirm = await app.request(
-      'https://api.test/api/v1/auth/password-reset/confirm',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mobile: '9502326793',
-          token: resetReqJson.data.devResetOtp,
-          newPassword: 'TechNewPass@2026',
-        }),
-      },
-      env,
-    );
-    expect(resetConfirm.status).toBe(201);
-
-    // 5. Technician logs in with new password
-    const loginRes = await app.request(
-      'https://api.test/api/v1/auth/technician/login',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mobile: '9502326793',
-          password: 'TechNewPass@2026',
-        }),
-      },
-      env,
-    );
+    // 3. Authorized CRM reset revokes existing sessions and device PIN.
+    const reset=await app.request(`https://api.test/api/v1/technicians/${techId}/setup-invitation`,{method:'POST',headers:{Authorization:`Bearer ${adminToken}`}},env);
+    expect(reset.status).toBe(201);
+    const setupToken=new URL((await reset.json() as {data:{setupUrl:string}}).data.setupUrl).searchParams.get('token')!;
+    expect([401,403]).toContain((await login(initialPin,initialSecret)).status);
+    expect([401,403]).toContain((await app.request('https://api.test/api/v1/auth/me',{headers:{Authorization:`Bearer ${originalToken}`}},env)).status);
+    const newPin='482731';
+    const postSetup=(pin:string)=>app.request('https://api.test/api/v1/auth/technician/setup-pin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:setupToken,pin})},env);
+    expect((await postSetup('123')).status).toBe(400);
+    const newSetup=await postSetup(newPin);
+    expect(newSetup.status).toBe(201);
+    const newDeviceSecret=(await newSetup.json() as {data:{deviceSecret:string}}).data.deviceSecret;
+    expect((await postSetup(newPin)).status).toBe(400);
+    const loginRes=await login(newPin,newDeviceSecret);
     expect(loginRes.status).toBe(201);
-    const loginJson = (await loginRes.json()) as { data: { accessToken: string } };
-    const techToken = loginJson.data.accessToken;
+    const techToken=(await loginRes.json() as {data:{accessToken:string}}).data.accessToken;
+    const dossier=await app.request(`https://api.test/api/v1/technicians/${techId}/registration`,{headers:{Authorization:`Bearer ${adminToken}`}},env);
+    expect(dossier.status).toBe(200);
+    const dossierJson=await dossier.json() as {data:{pinStatus:string;request:{documents:unknown[]}}};
+    expect(dossierJson.data.pinStatus).toBe('Enrolled');
+    expect(dossierJson.data.request.documents).toHaveLength(3);
+    expect(JSON.stringify(dossierJson)).not.toContain(newDeviceSecret);
 
     // 6. Technician KYC photo & document upload -> Admin pending review -> Signed URL -> Verify
     const statusRes = await app.request(
@@ -1067,7 +1011,7 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile: '9502326793', password: 'TechNewPass@2026' }),
+        body: JSON.stringify({ mobile: '9502326793', pin:newPin,pinDeviceSecret:newDeviceSecret }),
       },
       env,
     );
@@ -1579,3 +1523,4 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     expect(((await gadsDup.json()) as { data: { duplicate: boolean } }).data.duplicate).toBe(true);
   });
 });
+

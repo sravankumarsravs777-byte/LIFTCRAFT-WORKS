@@ -498,7 +498,8 @@ describe('@lcw/worker core compatibility & security', () => {
   it('supports technician registration and login routes for the Android app', async () => {
     const app = createApp();
     const { hashPasswordPbkdf2 } = await import('../src/lib/crypto');
-    const passwordHash = await hashPasswordPbkdf2('TechPass123!');
+    const deviceSecret = 'synthetic-test-device-secret-1234567890';
+    const passwordHash = await hashPasswordPbkdf2('638407:'+deviceSecret);
     const techUserId = '675700000000000000000011';
     const techProfileId = '675700000000000000000012';
     const roleId = '675700000000000000000013';
@@ -512,7 +513,7 @@ describe('@lcw/worker core compatibility & security', () => {
             fullName: 'Ravi Kumar',
             mobile: '9000000001',
             email: 'tech@liftcraftworks.in',
-            passwordHash,
+            passwordHash, credentialMode:'DEVICE_PIN', pinDeviceHash:await sha256Hex(deviceSecret), pinFailedAttempts:0,
             userType: 'TECHNICIAN',
             status: 'ACTIVE',
             roleId: { $oid: roleId },
@@ -551,7 +552,7 @@ describe('@lcw/worker core compatibility & security', () => {
       new Request('https://lcw-api-worker-staging.sravankumarsravs777.workers.dev/api/v1/auth/technician/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile: '9000000001', password: 'TechPass123!' }),
+        body: JSON.stringify({ mobile: '9000000001', pin: '638407', pinDeviceSecret:deviceSecret }),
       }),
       env,
     );
@@ -565,3 +566,4 @@ describe('@lcw/worker core compatibility & security', () => {
     expect(body.data.technician.technicianCode).toBe('LCW-TECH-0001');
   });
 });
+

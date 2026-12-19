@@ -37,7 +37,7 @@ import {
 } from '../../services/api-client';
 import { useTechnicianAuth } from '../../services/auth-context';
 import { secureStorage } from '../../services/secure-storage';
-import { activateDevicePin } from '../../services/device-pin';
+import { activateDevicePin, saveRegistrationDevicePin } from '../../services/device-pin';
 import { pickFromGallery, pickFromCamera, type PickedImageFile } from '../../services/media';
 import {
   extractSetupToken,
@@ -195,7 +195,6 @@ export function LiquidAuthScreen({
   const [identifier, setIdentifier] = useState('');
   const [loginMobileError, setLoginMobileError] = useState<string | null>(null);
   const [loginPassword, setLoginPassword] = useState('');
-  const [legacyLogin, setLegacyLogin] = useState(false);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [loginLoading, setLoginLoading] = useState(false);
@@ -220,6 +219,10 @@ export function LiquidAuthScreen({
   const [lastName, setLastName] = useState('');
   const [firstNameError, setFirstNameError] = useState<string | null>(null);
   const [lastNameError, setLastNameError] = useState<string | null>(null);
+  const [regPin, setRegPin] = useState('');
+  const [regConfirmPin, setRegConfirmPin] = useState('');
+  const [showRegPin, setShowRegPin] = useState(false);
+  const [showRegConfirmPin, setShowRegConfirmPin] = useState(false);
   const [regEmail, setRegEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
   const [regMobile, setRegMobile] = useState('');
@@ -403,14 +406,14 @@ export function LiquidAuthScreen({
     }
     setLoginMobileError(null);
 
-    if (!loginPassword || (!legacyLogin && !/^\d{6}$/.test(loginPassword))) {
-      setLoginError(legacyLogin ? 'Enter your existing password.' : 'Enter your six-digit PIN.');
+    if (!/^\d{6}$/.test(loginPassword)) {
+      setLoginError('Enter your six-digit PIN.');
       return;
     }
 
     setLoginLoading(true);
     try {
-      await login(idCheck.normalized, loginPassword, { rememberMe, devicePin: !legacyLogin });
+      await login(idCheck.normalized, loginPassword, { rememberMe, devicePin: true });
     } catch (err) {
       setLoginError(
         err instanceof Error ? err.message : 'Unable to sign in right now.',
@@ -457,17 +460,25 @@ export function LiquidAuthScreen({
       return;
     }
 
+    if (!/^\d{6}$/.test(regPin) || regPin !== regConfirmPin) { setRegError('Enter matching six-digit PINs.'); return; }
+    if (!secureStorage.isDeviceBacked()) { setRegError('Secure device storage is required.'); return; }
     const { PROFILE_PHOTO, IDENTITY_FRONT, IDENTITY_BACK } = registrationPhotos;
     if (!PROFILE_PHOTO || !IDENTITY_FRONT || !IDENTITY_BACK) { setRegError('Select your profile photo and both identity photos.'); return; }
     setRegLoading(true);
     try {
       const response = await submitTechnicianRegistrationRequest(
-        validated.payload, { identityType, PROFILE_PHOTO, IDENTITY_FRONT, IDENTITY_BACK },
+        { ...validated.payload, pin: regPin, confirmPin: regConfirmPin }, { identityType, PROFILE_PHOTO, IDENTITY_FRONT, IDENTITY_BACK },
       );
       setClaimToken(response.claimToken);
-      setRegistrationPhotos({});
       setSubmittedRequest(response.request);
       await persistRegistration(response.request, response.claimToken);
+      setRegistrationPhotos({});
+      setRegPin(''); setRegConfirmPin('');
+      if (response.deviceSecret) {
+        await saveRegistrationDevicePin(response.request.mobile, response.deviceSecret);
+      } else {
+        setRegError('Registration received. Ask LCW for a PIN activation invitation.');
+      }
       setDuplicateNotice(Boolean(response.duplicate));
     } catch (err) {
       setRegError(
@@ -531,7 +542,6 @@ export function LiquidAuthScreen({
     try {
       const mobile = await activateDevicePin(token, invitePassword);
       setIdentifier(normalizeTypedMobileInput(mobile).slice(0, 10));
-      setLegacyLogin(false);
       setInvitePassword('');
       setInviteConfirmPassword('');
       setInviteToken('');
@@ -667,19 +677,18 @@ export function LiquidAuthScreen({
                     />
 
                     <PasswordField
-                      label={legacyLogin ? 'Existing password' : '6-digit PIN'}
-                      pinMode={!legacyLogin}
+                      label="6-digit PIN"
+                      pinMode
                       value={loginPassword}
                       onChangeText={(text) => {
-                        setLoginPassword(legacyLogin ? text : text.replace(/\D/g, '').slice(0, 6));
+                        setLoginPassword(text.replace(/\D/g, '').slice(0, 6));
                         if (loginError) setLoginError(null);
                       }}
-                      placeholder={legacyLogin ? 'Enter existing password' : 'Enter PIN'}
+                      placeholder="Enter PIN"
                       visible={showLoginPassword}
                       onToggleVisible={() => setShowLoginPassword((v) => !v)}
-                      accessibilityHint={legacyLogin ? 'Existing password' : 'Enter six digits'}
+                      accessibilityHint="Enter six digits"
                     />
-                    <TouchableOpacity onPress={() => { setLegacyLogin(v => !v); setLoginPassword(''); setLoginError(null); }} accessibilityRole="button"><Text style={styles.inlineLinkText}>{legacyLogin ? 'Use PIN instead' : 'Existing password login'}</Text></TouchableOpacity>
 
                     <View style={styles.loginMetaRow}>
                       <TouchableOpacity
@@ -707,11 +716,11 @@ export function LiquidAuthScreen({
                           switchMode('forgot');
                         }}
                         accessibilityRole="button"
-                        accessibilityLabel="Forgot Password"
+                        accessibilityLabel="Forgot PIN"
                         style={styles.inlineActionBtn}
                       >
                         <Text style={styles.inlineLinkText}>
-                          {t('auth.login.forgotPassword')}
+                          Forgot PIN?
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -859,7 +868,7 @@ export function LiquidAuthScreen({
                             registerTab === 'invite' && styles.subTabTextActive,
                           ]}
                         >
-                          {t('auth.register.inviteTab')}
+                          Reset / Activate PIN
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -924,14 +933,19 @@ export function LiquidAuthScreen({
 
                             <TouchableOpacity
                               onPress={() => {
-                                setRegisterTab('invite');
-                                setRegError(null);
+                                if (submittedRequest.pinRegistered) {
+                                  setIdentifier(normalizeTypedMobileInput(submittedRequest.mobile).slice(0, 10));
+                                  switchMode('login');
+                                } else {
+                                  setRegisterTab('invite');
+                                  setRegError(null);
+                                }
                               }}
                               accessibilityRole="button"
                               style={[styles.primaryButton, styles.mt10]}
                             >
                               <Text style={styles.primaryButtonText}>
-                                Have an Approval Token? Activate Invite
+                                {submittedRequest.pinRegistered ? 'Sign in after approval' : 'Have a reset invitation? Activate PIN'}
                               </Text>
                             </TouchableOpacity>
                           </View>
@@ -1146,6 +1160,8 @@ export function LiquidAuthScreen({
                               )}
                             </View>
 
+                            <PasswordField label="Create 6-digit PIN" value={regPin} onChangeText={text => setRegPin(text.replace(/\D/g, '').slice(0, 6))} pinMode placeholder="Enter six digits" visible={showRegPin} onToggleVisible={() => setShowRegPin(v => !v)} textContentType="newPassword" />
+                            <PasswordField label="Confirm PIN" value={regConfirmPin} onChangeText={text => setRegConfirmPin(text.replace(/\D/g, '').slice(0, 6))} pinMode placeholder="Re-enter PIN" visible={showRegConfirmPin} onToggleVisible={() => setShowRegConfirmPin(v => !v)} textContentType="newPassword" />
                             <Text style={styles.fieldLabel}>Verification photos</Text>
                             <Text style={styles.fieldLabel}>Identity proof (masked Aadhaar or another ID)</Text>
                             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -1239,7 +1255,7 @@ export function LiquidAuthScreen({
                     {registerTab === 'invite' && (
                       <>
                         <Text style={styles.inviteNote}>
-                          {t('auth.register.subtitleInvite')}
+                          Use this only for a PIN reset, new phone or older registration.
                         </Text>
 
                         <View style={styles.fieldGroup}>
@@ -1342,8 +1358,8 @@ export function LiquidAuthScreen({
                     The current Worker does not deliver OTPs to devices. */}
                 {mode === 'forgot' && (
                   <View>
-                    <Text style={styles.formTitle}>{t('auth.forgot.recoveryTitle')}</Text>
-                    <Text style={styles.formSubtitle}>{t('auth.forgot.recoveryNote')}</Text>
+                    <Text style={styles.formTitle}>Reset PIN</Text>
+                    <Text style={styles.formSubtitle}>Ask LCW to reset your PIN. Use the one-time invitation to create a new PIN.</Text>
                     <TouchableOpacity
                       onPress={() => {
                         setRegisterTab('invite');
@@ -1352,7 +1368,7 @@ export function LiquidAuthScreen({
                       accessibilityRole="button"
                       style={styles.primaryButton}
                     >
-                      <Text style={styles.primaryButtonText}>{t('auth.register.inviteTab')}</Text>
+                      <Text style={styles.primaryButtonText}>Reset / Activate PIN</Text>
                     </TouchableOpacity>
                     <TouchableOpacity onPress={() => switchMode('login')}
                       accessibilityRole="button" style={styles.bottomSwitchRow}>
@@ -1934,3 +1950,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
+

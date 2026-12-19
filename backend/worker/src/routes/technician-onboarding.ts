@@ -96,6 +96,9 @@ interface RegistrationRequestRecord {
   rejectionReason?: string;
   informationRequest?: string;
   claimTokenHash?: string;
+  registrationPinHash?: string;
+  registrationPinDeviceHash?: string;
+  pinRegistered?: boolean;
   documents?: Array<{
     category: 'IDENTITY_PROOF' | 'PROFILE_PHOTO';
     slot?: 'PROFILE_PHOTO' | 'IDENTITY_FRONT' | 'IDENTITY_BACK';
@@ -152,7 +155,10 @@ const registrationSchema = z
     skills: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
     preferredDepartment: z.string().trim().min(2).max(100).refine(v => Boolean(registrationDivision(v)), 'Select a valid department'),
     consentAccepted: z.literal(true),
+    pin: z.string().regex(/^\d{6}$/).optional(),
+    confirmPin: z.string().regex(/^\d{6}$/).optional(),
   })
+  .refine(data => (!data.pin && !data.confirmPin) || (!!data.pin && data.pin === data.confirmPin), { message: "PINs must match" })
   .refine(
     (data) =>
       (Boolean(data.firstName?.trim()) && Boolean(data.lastName?.trim())) ||
@@ -216,11 +222,6 @@ const informationSchema = z.object({
   message: z.string().trim().min(10).max(500),
 });
 
-const setupPasswordSchema = z.object({
-  token: z.string().trim().min(32),
-  password: z.string().min(12).max(128),
-});
-
 function splitFullName(fullName: string): { firstName: string; lastName: string } {
   const parts = fullName.trim().split(/\s+/);
   return {
@@ -254,6 +255,8 @@ function publicRegistrationRequest(request: RegistrationRequestRecord) {
     documents: storedDocuments,
     activeRegistrationKey: _activeRegistrationKey,
     claimTokenHash: _claimTokenHash,
+    registrationPinHash: _registrationPinHash,
+    registrationPinDeviceHash: _registrationPinDeviceHash,
     approvalAttemptStartedAt: _approvalAttemptStartedAt,
     ...publicFields
   } = request;
@@ -431,6 +434,7 @@ async function issuePasswordSetupInvitation(
   env: WorkerEnv,
   userId: unknown,
   technicianId: unknown,
+  reset = false,
 ): Promise<{ setupToken: string; setupUrl: string; expiresAt: Date }> {
   const setupToken = randomSecret();
   const setupTokenHash = await sha256Hex(setupToken);
@@ -442,8 +446,10 @@ async function issuePasswordSetupInvitation(
       $set: {
         passwordSetupTokenHash: setupTokenHash,
         passwordSetupExpiresAt: expiresAt,
+        ...(reset ? { passwordHash: await hashPasswordPbkdf2(randomSecret()), credentialMode: 'DEVICE_PIN', pinFailedAttempts: 0, refreshTokenHashes: [], sessionVersion: crypto.randomUUID() } : {}),
         updatedAt: new Date(),
       },
+      ...(reset ? { $unset: { pinDeviceHash: '', resetTokenHash: '', resetTokenExpiresAt: '' } } : {}),
     },
   );
 
@@ -453,7 +459,7 @@ async function issuePasswordSetupInvitation(
       : env.WEBSITE_URL || 'http://localhost:3000';
   const setupUrl = `${baseUrl}/technician/setup-password?token=${encodeURIComponent(setupToken)}`;
   await recordAuditLog(db, {
-    action: 'TECHNICIAN_PASSWORD_SETUP_INVITED',
+    action: reset ? 'TECHNICIAN_PIN_RESET_INVITED' : 'TECHNICIAN_PIN_SETUP_INVITED',
     entityType: 'Technician',
     entityId: String(technicianId),
     afterState: { expiresAt: expiresAt.toISOString() },
@@ -476,9 +482,11 @@ technicianOnboardingRoutes.post(
     try { raw = isPhotoRegistration ? JSON.parse(String(form?.details || '')) : await c.req.json(); } catch { raw = null; }
     const parsed = registrationSchema.safeParse(raw);
     if (!parsed.success) {
-      return fail(c, 400, 'Complete and valid registration details are required', 'BadRequestException');
+      return fail(c, 400, 'Complete valid registration details and matching six-digit PINs are required', 'BadRequestException');
     }
     const dto = parsed.data;
+    if (dto.pin && !isPhotoRegistration) return fail(c, 400, 'PIN enrollment requires registration photos', 'BadRequestException');
+    if (isPhotoRegistration && !dto.pin) return fail(c, 400, 'Create and confirm a six-digit PIN in the updated APK.', 'BadRequestException');
     const slots = ['PROFILE_PHOTO', 'IDENTITY_FRONT', 'IDENTITY_BACK'] as const;
     const identityType = form?.identityType;
     if (isPhotoRegistration && (!form || typeof identityType !== 'string' ||
@@ -544,6 +552,9 @@ technicianOnboardingRoutes.post(
       LCW_ID_PREFIXES.TECHNICIAN_REGISTRATION,
     );
     const claimToken = isPhotoRegistration ? randomSecret() : undefined;
+    const deviceSecret = dto.pin ? randomSecret() : undefined;
+    const registrationPinHash = dto.pin && deviceSecret ? await hashPasswordPbkdf2(dto.pin + ':' + deviceSecret) : undefined;
+    const registrationPinDeviceHash = deviceSecret ? await sha256Hex(deviceSecret) : undefined;
     const documents: NonNullable<RegistrationRequestRecord['documents']> = [];
     let inserted;
     try {
@@ -558,6 +569,7 @@ technicianOnboardingRoutes.post(
       {
         requestCode,
         ...(claimToken ? { claimTokenHash: await sha256Hex(claimToken), documents } : {}),
+        ...(registrationPinHash && registrationPinDeviceHash ? { registrationPinHash, registrationPinDeviceHash, pinRegistered: true } : {}),
         firstName,
         lastName,
         fullName,
@@ -596,7 +608,7 @@ technicianOnboardingRoutes.post(
     });
 
     c.header('Cache-Control', 'no-store');
-    return ok(c, { request: publicRegistrationRequest(request), ...(claimToken ? { claimToken } : {}) }, 201);
+    return ok(c, { request: publicRegistrationRequest(request), ...(claimToken ? { claimToken } : {}), ...(deviceSecret ? { deviceSecret } : {}) }, 201);
   },
 );
 
@@ -775,7 +787,7 @@ technicianOnboardingRoutes.post(
     const updated = await db.updateOne(COLLECTIONS.USERS, {
       _id: user._id, passwordSetupTokenHash: tokenHash, passwordSetupExpiresAt: { $gt: new Date() }, status: UserStatus.ACTIVE,
     }, {
-      $set: { passwordHash, pinDeviceHash, pinFailedAttempts: 0, credentialMode: 'DEVICE_PIN', refreshTokenHashes: [], updatedAt: new Date() },
+      $set: { passwordHash, pinDeviceHash, pinFailedAttempts: 0, credentialMode: 'DEVICE_PIN', refreshTokenHashes: [], sessionVersion: crypto.randomUUID(), updatedAt: new Date() },
       $unset: { passwordSetupTokenHash: '', passwordSetupExpiresAt: '', resetTokenHash: '', resetTokenExpiresAt: '' },
     });
     if (updated.matchedCount !== 1) return fail(c, 409, 'Setup invitation was already used', 'ConflictException');
@@ -785,56 +797,9 @@ technicianOnboardingRoutes.post(
   },
 );
 
-technicianOnboardingRoutes.post(
-  '/auth/technician/setup-password',
-  rateLimit('auth-tech-password-setup', 10, 60_000),
-  async (c) => {
-    const parsed = setupPasswordSchema.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) {
-      return fail(c, 400, 'A valid setup token and 12+ character password are required', 'BadRequestException');
-    }
-    const tokenHash = await sha256Hex(parsed.data.token);
-    const db = new WorkerDb(c.env);
-    const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
-      passwordSetupTokenHash: tokenHash,
-      passwordSetupExpiresAt: { $gt: new Date() },
-      userType: UserType.TECHNICIAN,
-      credentialMode: { $ne: 'DEVICE_PIN' },
-    });
-    if (!user) {
-      return fail(c, 400, 'Setup invitation is invalid or expired', 'BadRequestException');
-    }
-    const passwordHash = await hashPasswordPbkdf2(parsed.data.password);
-    const updated = await db.updateOne(
-      COLLECTIONS.USERS,
-      {
-        _id: user._id,
-        passwordSetupTokenHash: tokenHash,
-        passwordSetupExpiresAt: { $gt: new Date() },
-      },
-      {
-        $set: {
-          passwordHash,
-          status: UserStatus.ACTIVE,
-          updatedAt: new Date(),
-        },
-        $unset: {
-          passwordSetupTokenHash: '',
-          passwordSetupExpiresAt: '',
-        },
-      },
-    );
-    if (updated.matchedCount !== 1) {
-      return fail(c, 409, 'Setup invitation was already used', 'ConflictException');
-    }
-    await recordAuditLog(db, {
-      actorUserId: String(user._id),
-      action: 'TECHNICIAN_PASSWORD_SETUP_COMPLETED',
-      entityType: 'User',
-      entityId: String(user._id),
-    });
-    return ok(c, { setupComplete: true }, 201);
-  },
+// Legacy technician password enrollment is intentionally retired.
+technicianOnboardingRoutes.post('/auth/technician/setup-password', rateLimit('auth-tech-password-setup', 10, 60_000), (c) =>
+  fail(c, 400, 'Use the LCW Technician APK to create a six-digit PIN with your invitation.', 'BadRequestException'),
 );
 
 technicianOnboardingRoutes.post(
@@ -989,8 +954,9 @@ technicianOnboardingRoutes.patch(
         return fail(c, 409, 'Mobile number already belongs to another technician', 'ConflictException');
       }
       $set.mobile = mobile;
-      await db.updateOne(COLLECTIONS.USERS, { _id: before.userId }, {
-        $set: { mobile, updatedAt: new Date() },
+      await db.updateOne(COLLECTIONS.USERS, { _id: before.userId, userType: UserType.TECHNICIAN }, {
+        $set: { mobile, updatedAt: new Date(), ...(mobile !== before.mobile ? { passwordHash: await hashPasswordPbkdf2(randomSecret()), credentialMode: 'DEVICE_PIN', pinFailedAttempts: 0, refreshTokenHashes: [], sessionVersion: crypto.randomUUID() } : {}) },
+        ...(mobile !== before.mobile ? { $unset: { pinDeviceHash: '', passwordSetupTokenHash: '', passwordSetupExpiresAt: '', resetTokenHash: '', resetTokenExpiresAt: '' } } : {}),
       });
     }
     if (dto.email) {
@@ -1106,19 +1072,39 @@ technicianOnboardingRoutes.post(
     const db = new WorkerDb(c.env);
     const technician = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { _id: id });
     if (!technician) return fail(c, 404, 'Technician not found', 'NotFoundException');
-    if (technician.isActive === false) return fail(c, 409, 'Activate technician before inviting', 'ConflictException');
+    if (technician.isActive === false || technician.verificationStatus !== VerificationStatus.VERIFIED) return fail(c, 409, 'Active verified technician required', 'ConflictException');
+    const account = await db.findOne<UserRecord>(COLLECTIONS.USERS, { _id: technician.userId, userType: UserType.TECHNICIAN, status: UserStatus.ACTIVE });
+    if (!account) return fail(c, 409, 'Active technician login not found', 'ConflictException');
+    const actor = c.get('user')!;
     const invitation = await issuePasswordSetupInvitation(
       db,
       c.env,
       technician.userId,
       technician._id,
+      true,
     );
+    await recordAuditLog(db, { actorUserId: actor.userId, actorRole: actor.role, action: 'TECHNICIAN_PIN_RESET_REQUESTED', entityType: 'Technician', entityId: String(id) });
+    c.header('Cache-Control', 'no-store');
     return ok(c, {
       setupUrl: invitation.setupUrl,
       setupExpiresAt: invitation.expiresAt,
     }, 201);
   },
 );
+
+technicianOnboardingRoutes.get('/technicians/:id/registration', requireAuth, requirePermissions('technicians.verify'), async (c) => {
+  const id = toObjectId(c.req.param('id'));
+  if (!id) return fail(c, 400, 'Invalid technician ID', 'BadRequestException');
+  const db = new WorkerDb(c.env);
+  const technician = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { _id: id });
+  if (!technician) return fail(c, 404, 'Technician not found', 'NotFoundException');
+  const request = await db.findOne<RegistrationRequestRecord>(COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS, { technicianId: id, status: TechnicianRegistrationStatus.APPROVED });
+  c.header('Cache-Control', 'private, no-store');
+  const account = await db.findOne<UserRecord>(COLLECTIONS.USERS, { _id: technician.userId, userType: UserType.TECHNICIAN });
+  const pinStatus = !account || account.status !== UserStatus.ACTIVE || !technician.isActive ? 'Inactive'
+    : account.credentialMode === 'DEVICE_PIN' && account.pinDeviceHash ? 'Enrolled' : 'Activation required';
+  return ok(c, { request: request ? publicRegistrationRequest(request) : null, pinStatus });
+});
 
 technicianOnboardingRoutes.get(
   '/technicians/:id/history',
@@ -1397,12 +1383,15 @@ technicianOnboardingRoutes.post(
       created = { userId: existing.userId, technicianId: existing._id, technicianCode: existing.technicianCode };
     }
 
-    const invitation = await issuePasswordSetupInvitation(
-      db,
-      c.env,
-      created.userId,
-      created.technicianId,
-    );
+    const pinReady = Boolean(request.registrationPinHash && request.registrationPinDeviceHash);
+    const invitation = pinReady ? undefined : await issuePasswordSetupInvitation(db, c.env, created.userId, created.technicianId);
+    if (pinReady) {
+      const activated = await db.updateOne(COLLECTIONS.USERS, { _id: created.userId, registrationRequestId: String(id), userType: UserType.TECHNICIAN, status: UserStatus.ACTIVE }, {
+        $set: { passwordHash: request.registrationPinHash, pinDeviceHash: request.registrationPinDeviceHash, pinFailedAttempts: 0, credentialMode: 'DEVICE_PIN', refreshTokenHashes: [], sessionVersion: crypto.randomUUID(), updatedAt: new Date() },
+        $unset: { passwordSetupTokenHash: '', passwordSetupExpiresAt: '', resetTokenHash: '', resetTokenExpiresAt: '' },
+      });
+      if (activated.matchedCount !== 1) throw new Error('PIN enrollment could not be activated');
+    }
     const updatedRequest = await db.findOneAndUpdate<RegistrationRequestRecord>(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       { _id: id },
@@ -1413,6 +1402,7 @@ technicianOnboardingRoutes.post(
           status: TechnicianRegistrationStatus.APPROVED,
           updatedAt: new Date(),
         },
+        $unset: { registrationPinHash: '', registrationPinDeviceHash: '', approvalAttemptStartedAt: '' },
       },
     );
     await recordAuditLog(db, {
@@ -1431,8 +1421,8 @@ technicianOnboardingRoutes.post(
       request: publicRegistrationRequest(updatedRequest || request),
       technicianId: String(created.technicianId),
       technicianCode: created.technicianCode,
-      setupUrl: invitation.setupUrl,
-      setupExpiresAt: invitation.expiresAt,
+      pinReady,
+      ...(invitation ? { setupUrl: invitation.setupUrl, setupExpiresAt: invitation.expiresAt } : {}),
     }, 201);
   },
 );
@@ -1480,7 +1470,7 @@ technicianOnboardingRoutes.post(
           rejectedAt: new Date(),
           updatedAt: new Date(),
         },
-        $unset: { activeRegistrationKey: '' },
+        $unset: { activeRegistrationKey: '', registrationPinHash: '', registrationPinDeviceHash: '', pinRegistered: '' },
       },
     );
     if (!updated) return fail(c, 409, 'Registration request was already processed', 'ConflictException');
@@ -1540,3 +1530,4 @@ technicianOnboardingRoutes.post(
     return ok(c, { request: publicRegistrationRequest(updated) });
   },
 );
+

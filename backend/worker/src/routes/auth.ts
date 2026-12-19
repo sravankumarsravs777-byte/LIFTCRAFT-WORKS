@@ -81,10 +81,11 @@ const logoutSchema = z.object({
 
 const technicianLoginSchema = z.object({
   mobile: z.string().trim().min(1),
-  password: z.string().min(1).max(256),
+  pin: z.string().regex(/^\d{6}$/).optional(),
+  password: z.string().min(1).max(256).optional(),
   deviceId: z.string().optional(),
   pinDeviceSecret: z.string().min(32).max(128).optional(),
-});
+}).refine(v => !!(v.pin || v.password) && !(v.pin && v.password));
 
 const passwordResetRequestSchema = z.object({
   mobile: z.string().trim().min(1),
@@ -463,7 +464,7 @@ authRoutes.post('/technician/login', rateLimit('auth-tech-login', 20, 60_000), a
   const rawBody = await c.req.json().catch(() => null);
   const parsed = technicianLoginSchema.safeParse(rawBody);
   if (!parsed.success) {
-    return fail(c, 400, 'Mobile number and password are required', 'BadRequestException');
+    return fail(c, 400, 'Mobile number and six-digit PIN are required', 'BadRequestException');
   }
 
   const mobile = normalizeIndianMobile(parsed.data.mobile);
@@ -488,8 +489,9 @@ authRoutes.post('/technician/login', rateLimit('auth-tech-login', 20, 60_000), a
     return fail(c, 403, 'Account is inactive or suspended', 'ForbiddenException');
   }
 
-  let credential = parsed.data.password;
+  let credential = parsed.data.pin ?? parsed.data.password ?? '';
   if (user.credentialMode === 'DEVICE_PIN') {
+    if (!user.pinDeviceHash) return fail(c, 403, 'PIN reset required. Contact LCW for an activation invitation.', 'ForbiddenException');
     const secret = parsed.data.pinDeviceSecret;
     if (!secret || !/^\d{6}$/.test(credential) || await sha256Hex(secret) !== user.pinDeviceHash) return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
     credential += ':' + secret;
@@ -497,7 +499,7 @@ authRoutes.post('/technician/login', rateLimit('auth-tech-login', 20, 60_000), a
     // enforces at most five attempts; CRM can reissue a one-time activation invite.
     const attempt = await db.updateOne(COLLECTIONS.USERS, { _id: user._id, passwordHash: user.passwordHash, pinFailedAttempts: { $lt: 5 } }, { $inc: { pinFailedAttempts: 1 } });
     if (attempt.matchedCount !== 1) return fail(c, 403, 'PIN locked. Contact LCW for a new activation invitation.', 'ForbiddenException');
-  } else if (parsed.data.pinDeviceSecret) return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
+  } else return fail(c, 403, 'PIN setup required. Contact LCW for an activation invitation.', 'ForbiddenException');
   const valid = await verifyPasswordHash(credential, user.passwordHash);
   if (!valid) return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
   if (user.credentialMode === 'DEVICE_PIN') await db.updateOne(COLLECTIONS.USERS, { _id: user._id, passwordHash: user.passwordHash }, { $set: { pinFailedAttempts: 0 } });
@@ -546,7 +548,7 @@ authRoutes.post(
 
     const db = new WorkerDb(c.env);
     const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, { mobile });
-    if (!user || user.credentialMode === 'DEVICE_PIN') {
+    if (!user || user.userType === UserType.TECHNICIAN || user.credentialMode === 'DEVICE_PIN') {
       return ok(c, { accepted: true }, 201);
     }
 
@@ -612,6 +614,7 @@ authRoutes.post(
 
     if (
       !user ||
+      user.userType === UserType.TECHNICIAN ||
       user.credentialMode === 'DEVICE_PIN' ||
       !user.resetTokenHash ||
       !user.resetTokenExpiresAt ||
@@ -652,3 +655,4 @@ authRoutes.post(
     return ok(c, { reset: true }, 201);
   },
 );
+

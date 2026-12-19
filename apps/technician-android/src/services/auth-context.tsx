@@ -137,7 +137,7 @@ export function TechnicianAuthProvider({
         method: 'POST',
         body: JSON.stringify({
           mobile: parsed.normalized,
-          password,
+          ...(options?.devicePin ? { pin: password } : { password }),
           ...(pinDeviceSecret ? { pinDeviceSecret } : {}),
           deviceId: 'android-app',
         }),
@@ -295,3 +295,4 @@ export function useTechnicianAuth(): AuthContextValue {
   if (!ctx) throw new Error('useTechnicianAuth must be inside provider');
   return ctx;
 }
+

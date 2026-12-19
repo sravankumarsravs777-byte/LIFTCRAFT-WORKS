@@ -291,6 +291,37 @@ describe('technician onboarding routes', () => {
     expect(pool.collections.get('technicianRegistrationRequests') || []).toHaveLength(0);
   });
 
+  it('rejects mismatched PINs before uploading registration photos', async () => {
+    const form = new FormData();
+    form.append('details', JSON.stringify(registrationPayload({ pin: '638407', confirmPin: '638408' })));
+    form.append('identityType','AADHAAR');
+    const result=await createApp().fetch(new Request('https://api.example.com/api/v1/auth/technician/register',{method:'POST',body:form}),env);
+    expect(result.status).toBe(400);
+    expect(pool.collections.get('technicianRegistrationRequests') || []).toHaveLength(0);
+  });
+
+  it('activates an enrolled registration PIN only on CRM approval and never exposes hashes', async () => {
+    const app = createApp();
+    const admin = await adminToken(pool);
+    const pin = '638407', secret = 'synthetic-device-secret-for-test-1234567890';
+    const { sha256Hex } = await import('../src/lib/crypto');
+    const id = new ObjectId();
+    pool.collections.set('technicianRegistrationRequests',[{
+      _id:id, ...registrationPayload({preferredDepartment:'Lifts & Elevators'}), requestCode:'LCW-REG-PIN', status:TechnicianRegistrationStatus.PENDING_APPROVAL,
+      registrationPinHash:await hashPasswordPbkdf2(pin+':'+secret), registrationPinDeviceHash:await sha256Hex(secret), pinRegistered:true, submittedAt:new Date(), createdAt:new Date(), updatedAt:new Date(),
+    }]);
+    const login = () => app.fetch(new Request('https://api.example.com/api/v1/auth/technician/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mobile:'9876543210',password:pin,pinDeviceSecret:secret})}),env);
+    expect((await login()).status).toBe(401);
+    const approved = await app.fetch(new Request('https://api.example.com/api/v1/technician-registration-requests/'+id+'/approve',{method:'POST',headers:{Authorization:'Bearer '+admin}}),env);
+    expect(approved.status).toBe(201);
+    const data = await approved.json() as {data:{pinReady:boolean;setupUrl?:string}};
+    expect(data.data.pinReady).toBe(true);
+    expect(data.data.setupUrl).toBeUndefined();
+    expect(JSON.stringify(data)).not.toContain('registrationPinHash');
+    expect(pool.collections.get('technicianRegistrationRequests')?.[0]?.registrationPinHash).toBeUndefined();
+    expect((await login()).status).toBe(201);
+  });
+
   it('creates a pending registration request without creating a login account', async () => {
     const response = await createApp().fetch(
       new Request('https://api.example.com/api/v1/auth/technician/register', {
@@ -563,16 +594,17 @@ describe('technician onboarding routes', () => {
 
     const setupToken = new URL(createJson.data.setupUrl).searchParams.get('token');
     expect(setupToken).toBeTruthy();
-    const setupPassword = 'Manual-Technician-Password!';
+    const setupPin = '638407';
     const setupResponse = await app.fetch(
-      new Request('https://api.example.com/api/v1/auth/technician/setup-password', {
+      new Request('https://api.example.com/api/v1/auth/technician/setup-pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: setupToken, password: setupPassword }),
+        body: JSON.stringify({ token: setupToken, pin: setupPin }),
       }),
       env,
     );
     expect(setupResponse.status).toBe(201);
+    const deviceSecret = (await setupResponse.json() as {data:{deviceSecret:string}}).data.deviceSecret;
 
     const loginResponse = await app.fetch(
       new Request('https://api.example.com/api/v1/auth/technician/login', {
@@ -580,7 +612,7 @@ describe('technician onboarding routes', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mobile: '9876543212',
-          password: setupPassword,
+          password: setupPin, pinDeviceSecret: deviceSecret,
         }),
       }),
       env,
@@ -613,7 +645,7 @@ describe('technician onboarding routes', () => {
     expect(user?.passwordHash).not.toBe(pin);
   });
 
-  it('keeps existing technician login functional after password setup', async () => {
+  it('requires existing password-only technicians to enroll a PIN', async () => {
     const password = 'Existing-Technician-Password!';
     const passwordHash = await hashPasswordPbkdf2(password);
     const technicianId = new ObjectId();
@@ -657,11 +689,8 @@ describe('technician onboarding routes', () => {
       }),
       env,
     );
-    expect(response.status).toBe(201);
-    const json = (await response.json()) as {
-      data: { technician: { technicianCode: string } };
-    };
-    expect(json.data.technician.technicianCode).toBe('LCW-TECH-0001');
+    expect(response.status).toBe(403);
+    expect(pool.collections.get('technicians')?.[0]?.technicianCode).toBe('LCW-TECH-0001');
   });
 
   it('accepts firstName + lastName, optional empty emergencyContact, and fractional experienceYears, preserving names on approval', async () => {
@@ -1127,3 +1156,4 @@ describe('technician onboarding routes', () => {
     ]);
   });
 });
+

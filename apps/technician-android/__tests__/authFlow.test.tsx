@@ -583,7 +583,9 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     let allText = collectText(tree.root);
     expect(allText).not.toContain('Hello, Technician!');
     expect(allText).toContain('New Request');
-    expect(allText).toContain('Activate Invite');
+    expect(allText).toContain('Reset / Activate PIN');
+    expect(allText).toContain('Create 6-digit PIN');
+    expect(allText).toContain('Confirm PIN');
     expect(allText).toContain('First Name *');
     expect(allText).toContain('Last Name *');
     expect(allText).toContain('Emergency Mobile (Optional)');
@@ -597,7 +599,7 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     expect(allText).toContain('ID back');
 
     // Switch to Activate Invite sub-tab
-    const inviteTab = findButtonByText(tree.root, 'Activate Invite');
+    const inviteTab = findButtonByText(tree.root, 'Reset / Activate PIN');
     await ReactTestRenderer.act(async () => {
       inviteTab.props.onPress();
     });
@@ -617,11 +619,11 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     });
     expect(collectText(tree.root)).toContain('Sign In');
     await ReactTestRenderer.act(async () => {
-      findButtonByText(tree.root, 'Forgot Password?').props.onPress();
+      findButtonByText(tree.root, 'Forgot PIN?').props.onPress();
     });
-    expect(collectText(tree.root)).toContain('Ask your LCW CRM admin');
+    expect(collectText(tree.root)).toContain('Ask LCW to reset your PIN.');
     await ReactTestRenderer.act(async () => {
-      findButtonByText(tree.root, 'Activate Invite').props.onPress();
+      findButtonByText(tree.root, 'Reset / Activate PIN').props.onPress();
     });
     expect(collectText(tree.root)).toContain('Invitation Setup Token');
     expect(globalThis.fetch).not.toHaveBeenCalled();
@@ -875,3 +877,4 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     }
   });
 });
+
