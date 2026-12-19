@@ -99,6 +99,8 @@ interface PaymentRecord {
 
 interface ExpenseRecord {
   _id: string;
+  projectCode?: string;
+  projectTitle?: string;
   title: string;
   category: ExpenseCategory;
   amount: number;
@@ -843,6 +845,7 @@ export default function FinancePage() {
 
   const expenseColumns: ColumnDef<ExpenseRecord>[] = [
     { key: 'title', header: 'Expense', render: (r) => r.title },
+    { key: 'project', header: 'Project', render: (r) => r.projectCode ? r.projectCode + ' — ' + (r.projectTitle || '') : r.projectId?.projectCode || '—' },
     {
       key: 'category',
       header: 'Category',

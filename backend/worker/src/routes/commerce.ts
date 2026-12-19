@@ -413,8 +413,8 @@ commerceRoutes.post(
       quotationCode,
       isDraft: !issueImmediately,
       customerId: customer._id,
-      ...(typeof body.projectId === 'string' && toObjectId(body.projectId)
-        ? { projectId: toObjectId(body.projectId) }
+      ...(project && projectOid
+        ? { projectId: projectOid, projectCode: project.projectCode, projectTitle: project.title }
         : {}),
       title: String(body.title || 'Project Quotation').trim(),
       ...(body.projectDescription
@@ -1193,7 +1193,9 @@ commerceRoutes.post(
       return fail(c, 400, 'Expense title and positive amount are required', 'BadRequestException');
     }
     const db = new WorkerDb(c.env);
-    if (body.projectId) { const pid = toObjectId(String(body.projectId)); if (!pid || !(await db.findOne(COLLECTIONS.PROJECTS, { _id: pid }))) return fail(c, 404, 'Project not found', 'NotFoundException'); }
+    const projectOid = typeof body.projectId === 'string' ? toObjectId(body.projectId) : null;
+    const project = projectOid ? await db.findOne<Record<string, unknown>>(COLLECTIONS.PROJECTS, { _id: projectOid }) : null;
+    if (body.projectId && !project) return fail(c, 404, 'Project not found', 'NotFoundException');
     const expenseCode = await db.nextCode('EXP', 'LCW-EXP');
     const now = new Date();
     const doc = {

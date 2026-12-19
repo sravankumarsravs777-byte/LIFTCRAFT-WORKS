@@ -236,8 +236,8 @@ export function LiquidAuthScreen({
   const [regError, setRegError] = useState<string | null>(null);
   const [submittedRequest, setSubmittedRequest] =
     useState<TechnicianRegistrationRequestRecord | null>(null);
-  useEffect(() => { if (secureStorage.isDeviceBacked()) void getMobileApiBaseUrl().then(url => secureStorage.getItem('lcw_registration:' + url)).then(raw => { if (raw) { const saved = JSON.parse(raw); setSubmittedRequest(saved.request); setClaimToken(saved.claimToken); } }).catch(() => {}); }, []);
-  async function persistRegistration(request: TechnicianRegistrationRequestRecord, token?: string) { if (token && secureStorage.isDeviceBacked()) await secureStorage.setItem('lcw_registration:' + await getMobileApiBaseUrl(), JSON.stringify({ request, claimToken: token })).catch(() => {}); }
+  useEffect(() => { if (secureStorage.isDeviceBacked?.()) void getMobileApiBaseUrl().then(url => secureStorage.getItem('lcw_registration:' + url)).then(raw => { if (raw) { const saved = JSON.parse(raw); setSubmittedRequest(saved.request); setClaimToken(saved.claimToken); } }).catch(() => {}); }, []);
+  async function persistRegistration(request: TechnicianRegistrationRequestRecord, token?: string) { if (token && secureStorage.isDeviceBacked?.()) await secureStorage.setItem('lcw_registration:' + await getMobileApiBaseUrl(), JSON.stringify({ request, claimToken: token })).catch(() => {}); }
   const [duplicateNotice, setDuplicateNotice] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
 

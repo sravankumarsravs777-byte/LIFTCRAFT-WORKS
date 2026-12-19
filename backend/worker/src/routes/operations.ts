@@ -2458,7 +2458,7 @@ operationsRoutes.get(
       }),
       db.count(COLLECTIONS.MOBILE_REPORTS, filter),
     ]);
-    return paginatedOk(c, items, total, page, limit, serializeDoc);
+    return paginatedOk(c, items, total, page, limit, (row) => { const { customerSignatureJson: _signature, customerSignOffMobile: _mobile, ...publicReport } = row; return serializeDoc(publicReport); });
   },
 );
 

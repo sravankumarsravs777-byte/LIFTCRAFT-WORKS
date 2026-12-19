@@ -1008,6 +1008,39 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     };
     expect(matsAfterJson.data.items.find((m) => m._id === mat._id)?.currentStock).toBe(14);
 
+    // Signed completion is not a completed job until a supervisor approves it.
+    const post = (path: string, token: string, body: unknown) => app.request('https://api.test/api/v1' + path, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
+    const get = (path: string, token: string) => app.request('https://api.test/api/v1' + path, { headers: { Authorization: 'Bearer ' + token } }, env);
+    const receipt = await post('/sync/push', techToken, { operations: [{ operationId: 'receive-test', entityType: 'MATERIAL_RECEIPT', payload: { materialRequestId: matReqId, receivedQty: 6 } }] });
+    expect((await receipt.json() as { data: { results: Array<{ status: string }> } }).data.results[0].status).toBe('SYNCED');
+    const ret = await post('/sync/push', techToken, { operations: [{ operationId: 'return-test', entityType: 'MATERIAL_RETURN', payload: { materialRequestId: matReqId, quantity: 2 } }] });
+    expect((await ret.json() as { data: { results: Array<{ status: string }> } }).data.results[0].status).toBe('SYNCED');
+    const confirmReturn = await post('/material-requests/' + matReqId + '/return-decision', adminToken, { operationId: 'return-test', decision: 'APPROVED' });
+    expect(confirmReturn.status).toBe(200);
+    const duplicateReturn = await post('/material-requests/' + matReqId + '/return-decision', adminToken, { operationId: 'return-test', decision: 'APPROVED' });
+    expect(duplicateReturn.status).toBe(409);
+    const stock = (pool.collections.get('materials') || []).find(m => String(m._id) === mat._id);
+    expect(stock?.currentStock).toBe(16);
+    const unsigned = await post('/mobile/reports', techToken, { jobId: job._id, reportType: 'COMPLETION_REPORT', summary: 'Done' });
+    expect(unsigned.status).toBe(400);
+    const bypass = await post('/mobile/progress', techToken, { jobId: job._id, progressStatus: 'WORK_COMPLETED' });
+    expect(bypass.status).toBe(400);
+    const signed = await post('/mobile/reports', techToken, { jobId: job._id, reportType: 'COMPLETION_REPORT', summary: 'Completed work', customerSignOffName: 'Test customer', customerSignatureJson: JSON.stringify([[{ x: 4, y: 3 }, { x: 16, y: 8 }]]) });
+    expect(signed.status).toBe(201);
+    const reportId = (await signed.json() as { data: { _id: string } }).data._id;
+    const review = await get('/jobs/' + job._id + '/completion-review', adminToken);
+    expect(review.status).toBe(200);
+    expect((await review.json() as { data: { status: string } }).data.status).toBe('PENDING');
+    expect((pool.collections.get('jobs') || []).find(j => String(j._id) === job._id)?.status).not.toBe('COMPLETED');
+    const denied = await post('/jobs/' + job._id + '/completion-review', techToken, { reportId, decision: 'APPROVED' });
+    expect(denied.status).toBe(403);
+    const accepted = await post('/jobs/' + job._id + '/completion-review', adminToken, { reportId, decision: 'APPROVED' });
+    expect(accepted.status).toBe(200);
+    expect((pool.collections.get('jobs') || []).find(j => String(j._id) === job._id)?.status).toBe('COMPLETED');
+    const activity = await get('/reports/activity', adminToken);
+    expect(activity.status).toBe(200);
+    expect((await get('/reports/activity', techToken)).status).toBe(403);
+
     // 10. Deactivating technician immediately blocks sync pull & login
     const deactivateRes = await app.request(
       `https://api.test/api/v1/technicians/${techId}/status`,
