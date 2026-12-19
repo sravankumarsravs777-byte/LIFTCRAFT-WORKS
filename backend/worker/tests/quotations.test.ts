@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeQuotePrice, freshQuoteLayout, visibleQuoteSections } from '@lcw/shared';
+import { computeQuotePrice, freshQuoteLayout, visibleQuoteSections, quotationFieldSuggestions } from '@lcw/shared';
 import { renderQuotationPdf, type QuotationPdfData } from '../src/lib/quotation-pdf';
 
 function example():QuotationPdfData {
@@ -22,6 +22,25 @@ describe('Dynamic quotation content',()=>{
     expect(pdf).not.toContain('SS 304');
     expect(pdf).not.toContain('Cabin specifications');
     expect(pdf).not.toContain('Capacity (persons');
+  });
+  it('includes reference-based fields without prefilled dimensions and prints original-logo watermark',()=>{
+    const q=example();
+    const fresh=freshQuoteLayout();
+    expect(fresh.sections.map(s=>s.id)).toContain('hoistway');
+    expect(fresh.sections.map(s=>s.id)).toContain('components');
+    expect(fresh.sections.every(s=>s.fields.every(f=>f.value===''))).toBe(true);
+    expect(quotationFieldSuggestions('components','driveBrand')).toContain('Yaskawa');
+    expect(quotationFieldSuggestions('hoistway','wellWidth')).toContain('To be confirmed after site survey');
+    const field=q.layout.sections.find(s=>s.id==='components')!.fields.find(f=>f.id==='guideRails')!;
+    field.value='Manual custom rail specification';
+    expect(renderQuotationPdf(q)).toContain('Manual custom rail specification');
+    field.include=false;
+    const pdf=renderQuotationPdf(q);
+    expect(pdf).not.toContain('Manual custom rail specification');
+    expect(pdf).toContain('/GSWatermark gs');
+    expect(pdf).toContain('/ca 0.055 /CA 0.055');
+    expect(pdf).toContain('Client acceptance / seal & date');
+    expect(pdf).toContain('LCW authorized signatory / date');
   });
   it('calculates INR amounts and only shows the selected pricing mode',()=>{
     const q=example();

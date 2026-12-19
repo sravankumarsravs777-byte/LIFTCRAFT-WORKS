@@ -1,16 +1,18 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BusinessDivision,
   QuotationItemType,
   QuotationStatus,
   freshQuoteLayout,
   computeQuotePrice,
+  normalizeIndianMobile,
+  visibleQuoteSections,
   type QuoteLayout,
   type QuoteCompany,
 } from '@lcw/shared';
-import { QuotationConfiguration, QuotationLivePreview } from '../../components/quotations/QuotationConfiguration';
+import { QuotationConfiguration, QuotationLivePreview, QuotationPricingMode, QuotationPdfSettings } from '../../components/quotations/QuotationConfiguration';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
@@ -108,6 +110,10 @@ export default function QuotationsPage() {
   const loadData = quotationsTable.reload;
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [step,setStep]=useState(0);
+  const stages=['Customer','Specifications','Pricing','PDF'];
+  const stepNav=useRef<HTMLElement>(null);
+  useEffect(()=>{if(createOpen)stepNav.current?.scrollIntoView({block:'start',behavior:'auto'});},[step,createOpen]);
 
   useEffect(() => {
     if (
@@ -180,17 +186,39 @@ export default function QuotationsPage() {
     items:layout.pricingMode==='technical'?items.filter(i=>i.description.trim()):items,
   });
   async function startNew(){
-    setDivision(BusinessDivision.LIFTS_ELEVATORS);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
+    setStep(0);setDivision(BusinessDivision.LIFTS_ELEVATORS);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
     const next=freshQuoteLayout();setLayout(next);setCreateOpen(true);
     try{const company=await apiFetch<QuoteCompany>('/quotations/company-profile');setLayout(prev=>({...prev,company}));}catch{/* shared brand defaults remain */}
   }
   function editQuote(q:QuotationRecord, duplicate=false){
-    setEditingId(duplicate?null:q._id);setCustomerMode('existing');setCustomerId(q.customerId?._id||'');setProjectId(q.projectId?._id||'');setTitle(q.title);setDivision(q.division);setProjectDescription(q.projectDescription||'');setNotes(q.notes||'');setTermsAndConditions(q.termsAndConditions||'');setValidUntil(q.validUntil?.slice(0,10)||'');setDiscountPercent(String(q.discountPercent));setGstRatePercent(String(q.gstRatePercent));setItems(q.items.length?q.items.map(({itemType,description,quantity,unit,unitPrice})=>({itemType,description,quantity,unit,unitPrice})): [{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);
+    setStep(0);setEditingId(duplicate?null:q._id);setCustomerMode('existing');setCustomerId(q.customerId?._id||'');setProjectId(q.projectId?._id||'');setTitle(q.title);setDivision(q.division);setProjectDescription(q.projectDescription||'');setNotes(q.notes||'');setTermsAndConditions(q.termsAndConditions||'');setValidUntil(q.validUntil?.slice(0,10)||'');setDiscountPercent(String(q.discountPercent));setGstRatePercent(String(q.gstRatePercent));setItems(q.items.length?q.items.map(({itemType,description,quantity,unit,unitPrice})=>({itemType,description,quantity,unit,unitPrice})): [{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);
     setLayout({... (q.layout||freshQuoteLayout()),engineeringReviewed:false});setSelected(null);setFormError('');setCreateOpen(true);
   }
   async function saveCompany(){try{await apiFetch('/quotations/company-profile',{method:'PUT',body:JSON.stringify(layout.company)});setFormError('Company default saved.');}catch(err){setFormError(err instanceof Error?err.message:'Unable to save company details');}}
+  function stepError(index:number):string {
+    if(index===0){
+      if(!title.trim())return 'Enter a quotation title.';
+      if(title.trim().length>200)return 'Quotation title must be at most 200 characters.';
+      if(customerMode==='new'){
+        if(!newCustName.trim())return 'Enter the customer full name.';
+        if(!normalizeIndianMobile(newCustMobile))return 'Enter a valid Indian mobile number.';
+        if(newCustEmail.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newCustEmail))return 'Enter a valid customer email.';
+      }else if(!customerId&&!projectId)return 'Select an existing customer or linked project.';
+    }
+    if(index===1 && layout.sections.some(s=>!s.title.trim()||s.fields.some(f=>!f.label.trim())))return 'Enter a name for every section and field.';
+    if(index===2&&layout.pricingMode!=='technical'){
+      if(!items.length||items.some(i=>!i.description.trim()||!i.unit.trim()||!Number.isFinite(i.quantity)||i.quantity<0.01||i.quantity>10000||!Number.isFinite(i.unitPrice)||i.unitPrice<0||i.unitPrice>100000000))return 'Complete all commercial line items with valid quantities, descriptions and prices.';
+      if(gstRatePercent.trim()===''||!Number.isFinite(Number(gstRatePercent))||Number(gstRatePercent)<0||Number(gstRatePercent)>50)return 'Confirm the GST rate (0–50%).';
+      if(!Number.isFinite(Number(discountPercent))||Number(discountPercent)<0||Number(discountPercent)>100)return 'Enter a discount between 0 and 100%.';
+    }
+    if(index===3&&!layout.company.name.trim())return 'Enter the company name.';
+    return '';
+  }
+  function validateThrough(last:number){for(let i=0;i<=last;i++){const message=stepError(i);if(message){setStep(i);setFormError(message);return false;}}setFormError('');return true;}
+  function goStep(index:number){if(index<=step||validateThrough(index-1)){setFormError('');setStep(index);}}
+  function previewDraft(){if(validateThrough(3))setDraftPreview(payload());}
   async function handleCreate(e:React.FormEvent){
-    e.preventDefault();if(submitting)return;setSubmitting(true);setFormError('');
+    e.preventDefault();if(submitting||!validateThrough(3))return;setSubmitting(true);setFormError('');
     try{const saved=await apiFetch<QuotationRecord>(editingId?'/quotations/'+editingId:'/quotations',{method:editingId?'PATCH':'POST',body:JSON.stringify(payload())});setCreateOpen(false);setSelected(saved);await loadData();}
     catch(err){setFormError(err instanceof Error?err.message:'Failed to save quotation');}finally{setSubmitting(false);}
   }
@@ -408,9 +436,15 @@ export default function QuotationsPage() {
         wide
         onClose={() => setCreateOpen(false)}
       >
-        <form onSubmit={handleCreate} className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <form onSubmit={handleCreate} noValidate className="space-y-4">
+          <nav ref={stepNav} aria-label="Quotation steps" className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 sm:grid-cols-4">
+            {stages.map((name,i)=><button key={name} type="button" onClick={()=>goStep(i)} aria-current={step===i?'step':undefined} className={'flex items-center gap-2 rounded-lg px-3 py-3 text-left text-xs font-bold sm:text-sm '+(step===i?'bg-lcw-navy text-white':'bg-white text-lcw-navy hover:bg-sky-50')}><span className={'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs '+(step===i?'bg-lcw-blue text-white':i<step?'bg-sky-100 text-lcw-blue':'bg-slate-100 text-slate-500')}>{i<step?'✓':i+1}</span>{name}</button>)}
+          </nav>
+          {formError && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{formError}</div>}
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-4">
-          {formError && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{formError}</div>}
+          {step===0&&<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
+          <h3 className="text-base font-bold text-lcw-navy">Customer & project</h3>
           <div className="flex flex-wrap items-center gap-3 rounded-lg bg-lcw-bg p-2.5 text-xs">
             <label className="flex items-center gap-1.5 font-bold text-lcw-navy">
               <input
@@ -435,6 +469,7 @@ export default function QuotationsPage() {
             <div className="grid gap-2 sm:grid-cols-2">
               <input
                 required
+                maxLength={120}
                 value={newCustName}
                 onChange={(e) => setNewCustName(e.target.value)}
                 placeholder="Customer Full Name *"
@@ -442,18 +477,21 @@ export default function QuotationsPage() {
               />
               <input
                 required
+                maxLength={25}
                 value={newCustMobile}
                 onChange={(e) => setNewCustMobile(e.target.value)}
                 placeholder="Mobile (+91 / 10-digit) *"
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
               <input
+                maxLength={120}
                 value={newCustCompany}
                 onChange={(e) => setNewCustCompany(e.target.value)}
                 placeholder="Company Name (optional)"
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
               <input
+                maxLength={30}
                 value={newCustGst}
                 onChange={(e) => setNewCustGst(e.target.value)}
                 placeholder="GSTIN (optional)"
@@ -517,6 +555,7 @@ export default function QuotationsPage() {
             <label className="text-xs font-bold text-lcw-navy">Quotation Title *</label>
             <input
               required
+              maxLength={200}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., 2x 13-Passenger Elevator Supply & Commissioning"
@@ -525,13 +564,18 @@ export default function QuotationsPage() {
           </div>
 
           <input
+            maxLength={1500}
             value={projectDescription}
             onChange={(e) => setProjectDescription(e.target.value)}
             placeholder="Project Scope / Description (optional)"
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
 
-          <QuotationConfiguration layout={layout} onChange={setLayout} onSaveCompany={saveCompany} canManageCompany={hasPermission('settings.payment.manage')}/>
+          </section>}
+          {step===1&&<QuotationConfiguration layout={layout} onChange={setLayout}/>}
+          {step===2&&<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
+          <h3 className="text-base font-bold text-lcw-navy">Pricing & commercial terms</h3>
+          <QuotationPricingMode layout={layout} onChange={setLayout}/>
           {layout.pricingMode !== 'technical' && <div className="space-y-3"><div className="space-y-2 rounded-lg border border-slate-200 p-3">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold uppercase text-lcw-navy">
@@ -557,81 +601,18 @@ export default function QuotationsPage() {
               </button>
             </div>
             {items.map((item, idx) => (
-              <div key={idx} className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-12">
-                <select
-                  value={item.itemType}
-                  onChange={(e) =>
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx
-                          ? { ...row, itemType: e.target.value as QuotationItemType }
-                          : row,
-                      ),
-                    )
-                  }
-                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-3"
-                >
-                  {Object.values(QuotationItemType).map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  required
-                  value={item.description}
-                  onChange={(e) =>
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, description: e.target.value } : row,
-                      ),
-                    )
-                  }
-                  placeholder="Description"
-                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-3"
-                />
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  required
-                  value={item.quantity}
-                  onChange={(e) =>
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, quantity: Number(e.target.value) } : row,
-                      ),
-                    )
-                  }
-                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-2"
-                />
-                <input required aria-label="Unit" maxLength={24} value={item.unit} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,unit:e.target.value}:row))} className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-1"/>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  required
-                  value={item.unitPrice}
-                  onChange={(e) =>
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, unitPrice: Number(e.target.value) } : row,
-                      ),
-                    )
-                  }
-                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-2"
-                />
-                {items.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setItems((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                    className="text-xs font-bold text-slate-500 hover:text-lcw-navy sm:col-span-1"
-                  >
-                    X
-                  </button>
-                )}
+              <div key={idx} className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between"><p className="text-xs font-semibold text-slate-700">Line item {idx+1}</p>{items.length>1&&<button type="button" onClick={()=>setItems(prev=>prev.filter((_,i)=>i!==idx))} className="text-xs font-semibold text-red-700">Remove</button>}</div>
+                <div className="grid gap-2 sm:grid-cols-[minmax(100px,0.8fr)_minmax(0,2fr)]">
+                  <label className="text-xs font-semibold text-slate-700">Item type<select value={item.itemType} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,itemType:e.target.value as QuotationItemType}:row))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm">{Object.values(QuotationItemType).map(t=><option key={t} value={t}>{t}</option>)}</select></label>
+                  <label className="text-xs font-semibold text-slate-700">Description<input value={item.description} maxLength={300} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,description:e.target.value}:row))} placeholder="Supply and installation" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"/></label>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="min-w-0 text-xs font-semibold text-slate-700">Quantity<input type="number" min="0.01" step="0.01" value={item.quantity} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,quantity:Number(e.target.value)}:row))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"/></label>
+                  <label className="min-w-0 text-xs font-semibold text-slate-700">Unit<input maxLength={24} value={item.unit} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,unit:e.target.value}:row))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"/></label>
+                  <label className="min-w-0 text-xs font-semibold text-slate-700">Unit price (INR)<input type="number" min="0" step="0.01" value={item.unitPrice} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,unitPrice:Number(e.target.value)}:row))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"/></label>
+                </div>
+                <p className="text-right text-xs font-bold text-lcw-navy">Line total: Rs. {(Math.round(item.quantity*item.unitPrice*100)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</p>
               </div>
             ))}
           </div>
@@ -688,6 +669,7 @@ export default function QuotationsPage() {
           </div>
 
           <textarea
+            maxLength={3000}
             value={termsAndConditions}
             onChange={(e) => setTermsAndConditions(e.target.value)}
             rows={2}
@@ -695,7 +677,16 @@ export default function QuotationsPage() {
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
 
+          </section>}
+          {step===3&&<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
+          <h3 className="text-base font-bold text-lcw-navy">Review and generate PDF</h3>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Customer</p><p className="font-semibold text-lcw-navy">{customerMode==='new'?newCustName:customers.find(c=>c._id===customerId)?.name||'Linked project'}</p></div>
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Selected specifications</p><p className="font-semibold text-lcw-navy">{visibleQuoteSections(layout).reduce((n,s)=>n+s.fields.length,0)} fields · {visibleQuoteSections(layout).length} sections</p></div>
+          </div>
+          <QuotationPdfSettings layout={layout} onChange={setLayout} onSaveCompany={saveCompany} canManageCompany={hasPermission('settings.payment.manage')}/>
           <textarea
+            maxLength={2000}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
@@ -703,12 +694,17 @@ export default function QuotationsPage() {
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
 
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={e=>{if(e.currentTarget.form?.reportValidity()){setFormError('');setDraftPreview(payload());}}} className="rounded-lg border border-lcw-blue px-4 py-2.5 text-sm font-bold text-lcw-blue">Preview PDF</button>
-            <button type="submit" disabled={submitting} className="flex-1 rounded-lg bg-lcw-blue py-2.5 text-sm font-bold text-white hover:bg-lcw-navy disabled:opacity-50">{submitting?'Saving…':'Save draft'}</button>
-          </div>
+          </section>}
           </div>
           <QuotationLivePreview layout={layout} title={title} customer={customerMode==='new'?newCustName:customers.find(c=>c._id===customerId)?.name||''} scope={projectDescription} terms={termsAndConditions} items={items} discount={Number(discountPercent)||0} gst={Number(gstRatePercent)||0} validUntil={validUntil}/>
+          </div>
+          <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 p-3 shadow-sm">
+            <button type="button" onClick={()=>goStep(step-1)} disabled={step===0} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-lcw-navy disabled:opacity-40">← Back</button>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" disabled={submitting} className="rounded-lg border border-lcw-navy px-4 py-2.5 text-sm font-bold text-lcw-navy hover:bg-slate-50 disabled:opacity-50">{submitting?'Saving…':'Save draft'}</button>
+              {step<3?<button type="button" onClick={()=>goStep(step+1)} className="rounded-lg bg-lcw-blue px-4 py-2.5 text-sm font-bold text-white hover:bg-lcw-navy">Continue to {stages[step+1]} →</button>:<button type="button" onClick={previewDraft} className="rounded-lg bg-lcw-blue px-4 py-2.5 text-sm font-bold text-white hover:bg-lcw-navy">Preview PDF</button>}
+            </div>
+          </div>
         </form>
       </Modal>
 
