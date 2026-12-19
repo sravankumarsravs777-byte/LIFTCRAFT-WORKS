@@ -4,6 +4,7 @@ import { MongoPoolDO } from './do/mongo-pool.do';
 import { fail, HttpApiError } from './lib/http';
 import { authRoutes } from './routes/auth';
 import { cmsAdminRoutes } from './routes/cms-admin';
+import { quotationRoutes } from './routes/quotations';
 import { commerceRoutes } from './routes/commerce';
 import { enquiriesRoutes } from './routes/enquiries';
 import { healthRoutes } from './routes/health';
@@ -120,6 +121,7 @@ export function createApp() {
   v1.route('/', verificationRoutes);
   v1.route('/', syncRoutes);
   v1.route('/', operationsRoutes);
+  v1.route('/', quotationRoutes);
   v1.route('/', commerceRoutes);
   v1.route('/', integrationsRoutes);
   v1.route('/', parityRoutes);
@@ -131,3 +133,4 @@ export function createApp() {
 
 const app = createApp();
 export default app;
+

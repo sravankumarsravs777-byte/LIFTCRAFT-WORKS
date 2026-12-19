@@ -1,11 +1,16 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BusinessDivision,
   QuotationItemType,
   QuotationStatus,
+  freshQuoteLayout,
+  computeQuotePrice,
+  type QuoteLayout,
+  type QuoteCompany,
 } from '@lcw/shared';
+import { QuotationConfiguration, QuotationLivePreview } from '../../components/quotations/QuotationConfiguration';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
@@ -15,7 +20,7 @@ import { TableFilters } from '../../components/ui/TableFilters';
 import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
-import { apiFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
+import { apiFetch, authorizedFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
 
 interface ProjectOption {
   _id: string;
@@ -58,6 +63,10 @@ interface QuotationRecord {
   materialSubtotal: number;
   labourSubtotal: number;
   notes?: string;
+  layout?: QuoteLayout;
+  projectDescription?: string;
+  termsAndConditions?: string;
+  validUntil?: string;
   rejectionReason?: string;
   customerId?: CustomerOption;
   projectId?: { _id: string; projectCode: string; title: string };
@@ -119,26 +128,32 @@ export default function QuotationsPage() {
   const [newCustCompany, setNewCustCompany] = useState('');
   const [newCustMobile, setNewCustMobile] = useState('');
   const [newCustGst, setNewCustGst] = useState('');
+  const [newCustEmail,setNewCustEmail]=useState('');
+  const [newCustAddress,setNewCustAddress]=useState('');
   const [title, setTitle] = useState('');
   const [projectDescription, setProjectDescription] = useState('');
   const [division, setDivision] = useState<BusinessDivision>(
     BusinessDivision.LIFTS_ELEVATORS,
   );
   const [discountPercent, setDiscountPercent] = useState('0');
-  const [gstRatePercent, setGstRatePercent] = useState('18');
+  const [gstRatePercent, setGstRatePercent] = useState('');
   const [validUntil, setValidUntil] = useState('');
   const [termsAndConditions, setTermsAndConditions] = useState(
-    '50% advance, 40% material delivery, 10% commissioning handover. Validity 30 days.',
+    '',
   );
-  const [issueImmediately, setIssueImmediately] = useState(false);
+  const [layout, setLayout] = useState<QuoteLayout>(freshQuoteLayout);
+  const [editingId, setEditingId] = useState<string|null>(null);
+  const [submitting,setSubmitting] = useState(false);
+  const [draftPreview,setDraftPreview] = useState<Record<string,unknown>|null>(null);
+  const [formError,setFormError] = useState('');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<DraftLine[]>([
     {
       itemType: QuotationItemType.SERVICE,
-      description: 'Lift supply & installation package',
+      description: '',
       quantity: 1,
       unit: 'lot',
-      unitPrice: 250000,
+      unitPrice: 0,
     },
   ]);
 
@@ -151,70 +166,45 @@ export default function QuotationsPage() {
       .then(([cRes, pRes]) => {
         setCustomers(cRes.data);
         setProjects(pRes.data);
-        if (cRes.data.length > 0) {
-          setCustomerId((prev) => prev || cRes.data[0]._id);
-        }
+
       })
-      .catch(() => {});
+      .catch((err)=>setError(err instanceof Error?err.message:'Unable to load customers and projects'));
   }, [createOpen]);
 
-  const draftSubtotal = items.reduce(
-    (acc, item) => acc + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
-    0,
-  );
-  const draftDiscount = (draftSubtotal * (Number(discountPercent) || 0)) / 100;
-  const draftTaxable = Math.max(0, draftSubtotal - draftDiscount);
-  const draftGst = (draftTaxable * (Number(gstRatePercent) || 0)) / 100;
-  const draftTotal = draftTaxable + draftGst;
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    try {
-      await apiFetch('/quotations', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...(customerMode === 'new'
-            ? {
-                newCustomer: {
-                  name: newCustName.trim(),
-                  companyName: newCustCompany.trim() || undefined,
-                  primaryMobile: newCustMobile.trim(),
-                  gstNumber: newCustGst.trim() || undefined,
-                },
-              }
-            : { customerId: customerId || undefined }),
-          projectId: projectId || undefined,
-          title,
-          projectDescription: projectDescription.trim() || undefined,
-          division,
-          discountPercent: Number(discountPercent) || 0,
-          gstRatePercent: Number(gstRatePercent) || 0,
-          validUntil: validUntil || undefined,
-          termsAndConditions: termsAndConditions.trim() || undefined,
-          issueImmediately,
-          notes: notes.trim() || undefined,
-          items: items.map((i) => ({
-            ...i,
-            quantity: Number(i.quantity),
-            unitPrice: Number(i.unitPrice),
-          })),
-        }),
-      });
-      setCreateOpen(false);
-      setTitle('');
-      setProjectDescription('');
-      setNewCustName('');
-      setNewCustCompany('');
-      setNewCustMobile('');
-      setNewCustGst('');
-      setNotes('');
-      await loadData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create quotation');
-    }
+  const pricing = computeQuotePrice(items, Number(discountPercent)||0, Number(gstRatePercent)||0);
+  const draftSubtotal=pricing.subtotal, draftGst=pricing.gstAmount, draftTotal=pricing.grandTotal;
+  const payload = () => ({
+    ...(customerMode==='new'?{newCustomer:{name:newCustName.trim(),companyName:newCustCompany.trim()||undefined,primaryMobile:newCustMobile.trim(),gstNumber:newCustGst.trim()||undefined,email:newCustEmail.trim()||undefined,billingAddress:newCustAddress.trim()||undefined}}:{customerId:customerId||undefined,projectId:projectId||undefined}),
+    title, division, projectDescription, discountPercent:Number(discountPercent)||0, gstRatePercent:Number(gstRatePercent)||0,
+    validUntil:validUntil||undefined, termsAndConditions, notes, layout,
+    items:layout.pricingMode==='technical'?items.filter(i=>i.description.trim()):items,
+  });
+  async function startNew(){
+    setDivision(BusinessDivision.LIFTS_ELEVATORS);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
+    const next=freshQuoteLayout();setLayout(next);setCreateOpen(true);
+    try{const company=await apiFetch<QuoteCompany>('/quotations/company-profile');setLayout(prev=>({...prev,company}));}catch{/* shared brand defaults remain */}
+  }
+  function editQuote(q:QuotationRecord, duplicate=false){
+    setEditingId(duplicate?null:q._id);setCustomerMode('existing');setCustomerId(q.customerId?._id||'');setProjectId(q.projectId?._id||'');setTitle(q.title);setDivision(q.division);setProjectDescription(q.projectDescription||'');setNotes(q.notes||'');setTermsAndConditions(q.termsAndConditions||'');setValidUntil(q.validUntil?.slice(0,10)||'');setDiscountPercent(String(q.discountPercent));setGstRatePercent(String(q.gstRatePercent));setItems(q.items.length?q.items.map(({itemType,description,quantity,unit,unitPrice})=>({itemType,description,quantity,unit,unitPrice})): [{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);
+    setLayout({... (q.layout||freshQuoteLayout()),engineeringReviewed:false});setSelected(null);setFormError('');setCreateOpen(true);
+  }
+  async function saveCompany(){try{await apiFetch('/quotations/company-profile',{method:'PUT',body:JSON.stringify(layout.company)});setFormError('Company default saved.');}catch(err){setFormError(err instanceof Error?err.message:'Unable to save company details');}}
+  async function handleCreate(e:React.FormEvent){
+    e.preventDefault();if(submitting)return;setSubmitting(true);setFormError('');
+    try{const saved=await apiFetch<QuotationRecord>(editingId?'/quotations/'+editingId:'/quotations',{method:editingId?'PATCH':'POST',body:JSON.stringify(payload())});setCreateOpen(false);setSelected(saved);await loadData();}
+    catch(err){setFormError(err instanceof Error?err.message:'Failed to save quotation');}finally{setSubmitting(false);}
   }
 
+  async function sharePdf(q:QuotationRecord){
+    try{
+      const res=await authorizedFetch('/quotations/'+q._id+'/pdf');
+      if(!res.ok)throw new Error('Unable to download PDF');
+      const file=new File([await res.blob()],q.quotationCode+'-v'+q.version+'.pdf',{type:'application/pdf'});
+      if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:'LCW quotation'});return;}
+      await downloadApiFile('/quotations/'+q._id+'/pdf',file.name);
+      setError('PDF downloaded. Attach it in WhatsApp or email, then confirm sent.');
+    }catch(err){if(err instanceof Error&&err.name==='AbortError')return;setError(err instanceof Error?err.message:'PDF sharing unavailable');}
+  }
   async function runAction(path: string, body?: unknown) {
     setError(null);
     try {
@@ -348,7 +338,7 @@ export default function QuotationsPage() {
         hasPermission('quotations.write') && (
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
+            onClick={startNew}
             className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white hover:bg-lcw-navy"
           >
             + New Quotation
@@ -414,10 +404,13 @@ export default function QuotationsPage() {
 
       <Modal
         open={createOpen}
-        title="Create New Commercial Quotation"
+        title={editingId ? "Edit quotation draft" : "New quotation"}
+        wide
         onClose={() => setCreateOpen(false)}
       >
-        <form onSubmit={handleCreate} className="space-y-4">
+        <form onSubmit={handleCreate} className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-4">
+          {formError && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{formError}</div>}
           <div className="flex flex-wrap items-center gap-3 rounded-lg bg-lcw-bg p-2.5 text-xs">
             <label className="flex items-center gap-1.5 font-bold text-lcw-navy">
               <input
@@ -430,6 +423,7 @@ export default function QuotationsPage() {
             <label className="flex items-center gap-1.5 font-bold text-lcw-navy">
               <input
                 type="radio"
+                disabled={Boolean(editingId)}
                 checked={customerMode === 'new'}
                 onChange={() => setCustomerMode('new')}
               />
@@ -465,6 +459,8 @@ export default function QuotationsPage() {
                 placeholder="GSTIN (optional)"
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
+              <input type="email" value={newCustEmail} onChange={e=>setNewCustEmail(e.target.value)} placeholder="Email (optional)" maxLength={120} className="rounded-lg border border-slate-300 px-3 py-2 text-sm"/>
+              <input value={newCustAddress} onChange={e=>setNewCustAddress(e.target.value)} placeholder="Billing address (optional)" maxLength={300} className="rounded-lg border border-slate-300 px-3 py-2 text-sm"/>
             </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -535,7 +531,8 @@ export default function QuotationsPage() {
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
 
-          <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+          <QuotationConfiguration layout={layout} onChange={setLayout} onSaveCompany={saveCompany} canManageCompany={hasPermission('settings.payment.manage')}/>
+          {layout.pricingMode !== 'technical' && <div className="space-y-3"><div className="space-y-2 rounded-lg border border-slate-200 p-3">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold uppercase text-lcw-navy">
                 Line Items (Service / Material / Labour)
@@ -591,7 +588,7 @@ export default function QuotationsPage() {
                     )
                   }
                   placeholder="Description"
-                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-4"
+                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-3"
                 />
                 <input
                   type="number"
@@ -608,6 +605,7 @@ export default function QuotationsPage() {
                   }
                   className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-2"
                 />
+                <input required aria-label="Unit" maxLength={24} value={item.unit} onChange={e=>setItems(prev=>prev.map((row,i)=>i===idx?{...row,unit:e.target.value}:row))} className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-1"/>
                 <input
                   type="number"
                   min="0"
@@ -658,6 +656,8 @@ export default function QuotationsPage() {
                 min="0"
                 max="50"
                 step="0.1"
+                required
+                placeholder="Confirm GST rate"
                 value={gstRatePercent}
                 onChange={(e) => setGstRatePercent(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -673,6 +673,7 @@ export default function QuotationsPage() {
             </span>
           </div>
 
+          </div>}
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="text-xs font-bold text-lcw-navy">Valid Until</label>
@@ -683,14 +684,7 @@ export default function QuotationsPage() {
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
-            <label className="mt-5 flex items-center gap-2 text-xs font-semibold text-lcw-navy">
-              <input
-                type="checkbox"
-                checked={issueImmediately}
-                onChange={(e) => setIssueImmediately(e.target.checked)}
-              />
-              Issue quote (`LCW-QUO-...`) immediately (Sent)
-            </label>
+
           </div>
 
           <textarea
@@ -705,16 +699,16 @@ export default function QuotationsPage() {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
-            placeholder="Internal / proposal notes..."
+            placeholder="Internal notes (never shown in PDF)"
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
 
-          <button
-            type="submit"
-            className="w-full rounded-lg bg-lcw-blue py-2.5 text-sm font-bold text-lcw-white hover:bg-lcw-navy"
-          >
-            {issueImmediately ? 'Issue & Send Quotation' : 'Save Quotation Draft (No Number Consumed)'}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={e=>{if(e.currentTarget.form?.reportValidity()){setFormError('');setDraftPreview(payload());}}} className="rounded-lg border border-lcw-blue px-4 py-2.5 text-sm font-bold text-lcw-blue">Preview PDF</button>
+            <button type="submit" disabled={submitting} className="flex-1 rounded-lg bg-lcw-blue py-2.5 text-sm font-bold text-white hover:bg-lcw-navy disabled:opacity-50">{submitting?'Saving…':'Save draft'}</button>
+          </div>
+          </div>
+          <QuotationLivePreview layout={layout} title={title} customer={customerMode==='new'?newCustName:customers.find(c=>c._id===customerId)?.name||''} scope={projectDescription} terms={termsAndConditions} items={items} discount={Number(discountPercent)||0} gst={Number(gstRatePercent)||0} validUntil={validUntil}/>
         </form>
       </Modal>
 
@@ -725,6 +719,7 @@ export default function QuotationsPage() {
       >
         {selected && (
           <div className="space-y-4 text-sm">
+            {error&&<p role="alert" className="rounded bg-amber-50 p-2 text-sm text-amber-900">{error}</p>}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <StatusBadge status={selected.status} />
               <span className="text-xs font-bold text-lcw-navy">
@@ -779,6 +774,11 @@ export default function QuotationsPage() {
             </div>
 
             <div className="flex flex-wrap gap-2">
+              {hasPermission('quotations.write')&&<>
+                {selected.status===QuotationStatus.DRAFT&&<button type="button" className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-white" onClick={()=>editQuote(selected)}>Edit draft</button>}
+                <button type="button" className="rounded-lg border border-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-blue" onClick={()=>editQuote(selected,true)}>Duplicate</button>
+              </>}
+              <button type="button" className="rounded-lg border border-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-blue" onClick={()=>setPreviewDoc(selected)}>Preview PDF</button>
               <button
                 type="button"
                 onClick={() =>
@@ -794,14 +794,15 @@ export default function QuotationsPage() {
                 Download PDF
               </button>
 
-              {selected.status === QuotationStatus.DRAFT &&
+              {selected.status !== QuotationStatus.DRAFT && <button type="button" className="rounded-lg border border-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-blue" onClick={()=>sharePdf(selected)}>Share PDF</button>}
+              {selected.status === QuotationStatus.APPROVED &&
                 hasPermission('quotations.write') && (
                   <button
                     type="button"
-                    onClick={() => runAction(`/quotations/${selected._id}/send`, {})}
+                    onClick={() => {if(window.confirm("Confirm you have already sent the approved PDF to the customer."))runAction("/quotations/"+selected._id+"/send", {confirmed:true});}}
                     className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-white"
                   >
-                    Issue & Mark Sent
+                    Confirm sent
                   </button>
                 )}
 
@@ -821,25 +822,24 @@ export default function QuotationsPage() {
                 selected.status === QuotationStatus.VIEWED) &&
                 hasPermission('quotations.approve') && (
                   <>
-                    <button
+                    {selected.status!==QuotationStatus.DRAFT&&<button
                       type="button"
                       onClick={() => runAction(`/quotations/${selected._id}/accept`, {})}
                       className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-white"
                     >
                       Mark Accepted
-                    </button>
-                    <button
+                    </button>}
+                    {selected.status===QuotationStatus.DRAFT&&<button
                       type="button"
                       onClick={() => runAction(`/quotations/${selected._id}/approve`, {})}
                       className="rounded-lg bg-lcw-navy px-3 py-1.5 text-xs font-bold text-lcw-white"
                     >
                       Approve Quote
-                    </button>
+                    </button>}
                   </>
                 )}
 
-              {(selected.status === QuotationStatus.APPROVED ||
-                selected.status === QuotationStatus.ACCEPTED) &&
+              {selected.status === QuotationStatus.ACCEPTED &&
                 hasPermission('projects.write') && (
                   <button
                     type="button"
@@ -910,6 +910,7 @@ export default function QuotationsPage() {
         )}
       </Modal>
 
+      <PdfPreviewModal open={Boolean(draftPreview)} title="Draft PDF preview" fileName="LCW-draft.pdf" previewEndpoint="/quotations/preview-pdf" previewPayload={draftPreview||undefined} onClose={()=>setDraftPreview(null)}/>
       <PdfPreviewModal
         open={Boolean(previewDoc)}
         title={previewDoc ? `Quotation Preview — ${previewDoc.quotationCode}` : ''}
