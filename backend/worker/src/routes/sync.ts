@@ -383,7 +383,7 @@ async function recordMobileProgress(
   if (mappedStatus) {
     await db.updateOne(
       COLLECTIONS.JOBS,
-      { _id: job._id },
+      { _id: job._id, status: { $ne: JobStatus.COMPLETED }, completionReviewStatus: { $ne: 'PENDING' } },
       { $set: { status: mappedStatus, updatedAt: now } },
     );
   }
@@ -399,10 +399,7 @@ async function recordMobileProgress(
   }
 
   await notifyCrmAdmins(db, {
-    type:
-      dto.progressStatus === ProgressStatus.WORK_COMPLETED
-        ? NotificationType.JOB_COMPLETED
-        : NotificationType.SITE_PROGRESS_UPDATE,
+    type: NotificationType.SITE_PROGRESS_UPDATE,
     title: `${job.jobCode}: ${dto.progressStatus}`,
     message: dto.notes?.trim() || `Technician updated job ${job.jobCode}.`,
     entityType: 'Job',
@@ -440,7 +437,7 @@ async function submitMobileReport(
 ) {
   if (dto.operationId) {
     const existing = await db.findOne<Record<string, unknown>>(COLLECTIONS.MOBILE_REPORTS, {
-      operationId: dto.operationId,
+      operationId: dto.operationId, technicianId: toObjectId(actor.technicianId!), jobId: toObjectId(dto.jobId),
     });
     if (existing) return existing;
   }
@@ -495,7 +492,7 @@ async function submitMobileReport(
     const updated = await db.findOneAndUpdate<Record<string, unknown>>(COLLECTIONS.JOBS,
       { _id: job._id, status: { $ne: JobStatus.COMPLETED }, completionReviewStatus: { $ne: 'PENDING' } },
       { $set: { status: JobStatus.IN_PROGRESS, completionReviewStatus: 'PENDING', completionReportId: inserted.insertedId, updatedAt: now } });
-    if (!updated) throw new HttpApiError(409, 'Another completion report is already pending', 'ConflictException');
+    if (!updated) { await db.deleteOne(COLLECTIONS.MOBILE_REPORTS, { _id: inserted.insertedId }); throw new HttpApiError(409, 'Another completion report is already pending', 'ConflictException'); }
     await recordAuditLog(db, { actorUserId: actor.userId, actorRole: actor.role, action: 'CUSTOMER_SIGN_OFF_SUBMITTED', entityType: 'Job', entityId: String(job._id) });
   }
 
@@ -595,7 +592,8 @@ async function confirmMobileMaterialReceipt(
       'BadRequestException',
     );
   }
-  const qty = Math.max(0, Number(receivedQty || 0));
+  const qty = Number(receivedQty);
+  if (String(reqDoc.requestedByTechnicianId) !== actor.technicianId || !Number.isFinite(qty) || qty <= 0 || qty > Number(reqDoc.dispatchedQty)) throw new HttpApiError(400, 'Invalid receipt quantity or owner', 'BadRequestException');
   const usedQty = Number(reqDoc.usedQty || 0);
   const remainingQty = Math.max(0, qty - usedQty);
   const now = new Date();
@@ -893,7 +891,7 @@ syncRoutes.post('/sync/push', async (c) => {
       let serverCode: string | undefined;
       const payload = op.payload || {};
 
-      switch (op.entityType) {
+      switch (String(op.entityType)) {
         case 'JOB_RESPONSE': {
           const res = await respondToAssignment(db, actor, String(payload.jobId || ''), {
             decision: payload.decision === 'REJECT' ? 'REJECT' : 'ACCEPT',

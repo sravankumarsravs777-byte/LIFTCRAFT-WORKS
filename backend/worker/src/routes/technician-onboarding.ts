@@ -1072,22 +1072,16 @@ technicianOnboardingRoutes.patch(
     const technician = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { _id: id });
     if (!technician) return fail(c, 404, 'Technician not found', 'NotFoundException');
     const isActive = Boolean(body.isActive);
-    await db.updateOne(
-      COLLECTIONS.TECHNICIANS,
-      { _id: id },
-      { $set: { isActive, updatedAt: new Date() } },
-    );
-    await db.updateOne(
-      COLLECTIONS.USERS,
-      { _id: technician.userId },
-      {
-        $set: {
-          status: isActive ? UserStatus.ACTIVE : UserStatus.INACTIVE,
-          ...(!isActive ? { refreshTokenHashes: [], sessionVersion: crypto.randomUUID() } : {}),
-          updatedAt: new Date(),
-        },
-      },
-    );
+    if (!isActive) {
+      await db.updateOne(COLLECTIONS.USERS, { _id: technician.userId }, {
+        $set: { status: UserStatus.INACTIVE, refreshTokenHashes: [], sessionVersion: crypto.randomUUID(), passwordHash: await hashPasswordPbkdf2(randomSecret()), updatedAt: new Date() },
+        $unset: { passwordSetupTokenHash: '', passwordSetupExpiresAt: '', resetTokenHash: '', resetTokenExpiresAt: '', pinDeviceHash: '', pinFailedAttempts: '' },
+      });
+      await db.updateOne(COLLECTIONS.TECHNICIANS, { _id: id }, { $set: { isActive: false, updatedAt: new Date() } });
+    } else {
+      await db.updateOne(COLLECTIONS.TECHNICIANS, { _id: id }, { $set: { isActive: true, updatedAt: new Date() } });
+      await db.updateOne(COLLECTIONS.USERS, { _id: technician.userId }, { $set: { status: UserStatus.ACTIVE, updatedAt: new Date() } });
+    }
     const actor = c.get('user')!;
     await recordAuditLog(db, {
       actorUserId: actor.userId,

@@ -294,6 +294,7 @@ export default function TechniciansPage() {
   }
 
   async function handleToggleActive(tech: TechnicianRecord) {
+    if (!window.confirm(tech.isActive ? 'Deactivate this technician and revoke all sessions and PIN access?' : 'Reactivate this technician? A new setup invitation is required.')) return;
     try {
       await apiFetch(`/technicians/${tech._id}/status`, {
         method: 'PATCH',

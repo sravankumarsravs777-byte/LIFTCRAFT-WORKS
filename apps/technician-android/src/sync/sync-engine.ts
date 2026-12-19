@@ -147,6 +147,8 @@ class SyncEngine {
 
           const outcome = pushRes.results[0];
           if (outcome?.status === 'SYNCED') {
+            if (op.entity_type === 'SITE_REPORT' && payload.reportType === 'COMPLETION_REPORT') await offlineDb.markJobReviewPending(String(payload.jobId));
+            if (op.entity_type === 'MATERIAL_RETURN') await offlineDb.markMaterialReturnPending(String(payload.materialRequestId));
             await offlineDb.updateOperationStatus(
               op.operation_id,
               SyncStatus.SYNCED,

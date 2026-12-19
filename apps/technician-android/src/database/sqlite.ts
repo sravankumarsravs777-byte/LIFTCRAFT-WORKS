@@ -483,6 +483,9 @@ class OfflineDatabase {
     );
   }
 
+  async markJobReviewPending(jobId: string): Promise<void> { await this.ensureReady(); await this.exec('UPDATE cached_jobs SET completion_review_status = ?, completion_review_note = NULL WHERE id = ?;', ['PENDING', jobId]); }
+  async markMaterialReturnPending(id: string): Promise<void> { await this.ensureReady(); await this.exec('UPDATE cached_material_requests SET return_status = ? WHERE id = ?;', ['PENDING', id]); }
+
   async updateJobStatusLocally(jobId: string, status: string): Promise<void> {
     await this.ensureReady();
     await this.exec(

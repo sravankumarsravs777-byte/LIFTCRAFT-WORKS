@@ -1,5 +1,6 @@
 import { JobStatus } from '@lcw/shared';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import {
@@ -37,14 +38,14 @@ export function JobDetailsScreen({
   const [job, setJob] = useState<CachedJobRow | null>(null);
   const [site, setSite] = useState<CachedSiteRow | null>(null);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     offlineDb.getCachedJobById(jobId).then(async (j) => {
       setJob(j);
       if (j?.site_id) {
         setSite(await offlineDb.getCachedSiteById(j.site_id));
       }
     });
-  }, [jobId]);
+  }, [jobId]));
 
   if (!job) {
     return (
