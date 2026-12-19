@@ -7,6 +7,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
+import { technicianDivisions } from '../lib/technician-department';
 import {
   decryptTextCompat,
   hashPasswordPbkdf2,
@@ -35,6 +36,9 @@ interface UserRecord {
   email?: string;
   department?: string;
   passwordHash: string;
+  credentialMode?: string;
+  pinDeviceHash?: string;
+  pinFailedAttempts?: number;
   userType: string;
   status: string;
   roleId?: unknown;
@@ -42,6 +46,7 @@ interface UserRecord {
   mfaEnabled?: boolean;
   mfaSecretEncrypted?: string;
   mfaRecoveryCodeHashes?: string[];
+  sessionVersion?: string;
   refreshTokenHashes?: Array<{
     tokenHash: string;
     deviceId: string;
@@ -76,8 +81,9 @@ const logoutSchema = z.object({
 
 const technicianLoginSchema = z.object({
   mobile: z.string().trim().min(1),
-  password: z.string().min(1),
+  password: z.string().min(1).max(256),
   deviceId: z.string().optional(),
+  pinDeviceSecret: z.string().min(32).max(128).optional(),
 });
 
 const passwordResetRequestSchema = z.object({
@@ -91,6 +97,8 @@ const passwordResetConfirmSchema = z.object({
 });
 
 interface TechnicianProfileRecord {
+  department?: string;
+  specializations?: string[];
   _id: unknown;
   technicianCode: string;
   userId: unknown;
@@ -112,6 +120,7 @@ function buildTechnicianPayload(tech: TechnicianProfileRecord) {
     email: tech.email,
     verificationStatus: tech.verificationStatus,
     isActive: tech.isActive,
+    specializations: technicianDivisions(tech),
   };
 }
 
@@ -130,7 +139,7 @@ async function issueTokens(
 
   const accessTtl = parseExpiresInSeconds(env.JWT_ACCESS_EXPIRES_IN, 900);
   const refreshTtl = parseExpiresInSeconds(env.JWT_REFRESH_EXPIRES_IN, 30 * 86400);
-  const payload = { sub: String(user._id), userType: user.userType };
+  const payload = { sub: String(user._id), userType: user.userType, sessionVersion: user.sessionVersion };
 
   const accessToken = await signJwtHs256(payload, accessSecret, accessTtl);
   const refreshToken = await signJwtHs256(
@@ -479,10 +488,19 @@ authRoutes.post('/technician/login', rateLimit('auth-tech-login', 20, 60_000), a
     return fail(c, 403, 'Account is inactive or suspended', 'ForbiddenException');
   }
 
-  const valid = await verifyPasswordHash(parsed.data.password, user.passwordHash);
-  if (!valid) {
-    return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
-  }
+  let credential = parsed.data.password;
+  if (user.credentialMode === 'DEVICE_PIN') {
+    const secret = parsed.data.pinDeviceSecret;
+    if (!secret || !/^\d{6}$/.test(credential) || await sha256Hex(secret) !== user.pinDeviceHash) return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
+    credential += ':' + secret;
+    // Count only requests possessing the enrolled device secret. Atomic increment
+    // enforces at most five attempts; CRM can reissue a one-time activation invite.
+    const attempt = await db.updateOne(COLLECTIONS.USERS, { _id: user._id, passwordHash: user.passwordHash, pinFailedAttempts: { $lt: 5 } }, { $inc: { pinFailedAttempts: 1 } });
+    if (attempt.matchedCount !== 1) return fail(c, 403, 'PIN locked. Contact LCW for a new activation invitation.', 'ForbiddenException');
+  } else if (parsed.data.pinDeviceSecret) return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
+  const valid = await verifyPasswordHash(credential, user.passwordHash);
+  if (!valid) return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
+  if (user.credentialMode === 'DEVICE_PIN') await db.updateOne(COLLECTIONS.USERS, { _id: user._id, passwordHash: user.passwordHash }, { $set: { pinFailedAttempts: 0 } });
 
   const technician = await db.findOne<TechnicianProfileRecord>(COLLECTIONS.TECHNICIANS, {
     userId: user._id,
@@ -528,7 +546,7 @@ authRoutes.post(
 
     const db = new WorkerDb(c.env);
     const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, { mobile });
-    if (!user) {
+    if (!user || user.credentialMode === 'DEVICE_PIN') {
       return ok(c, { accepted: true }, 201);
     }
 
@@ -594,6 +612,7 @@ authRoutes.post(
 
     if (
       !user ||
+      user.credentialMode === 'DEVICE_PIN' ||
       !user.resetTokenHash ||
       !user.resetTokenExpiresAt ||
       new Date(user.resetTokenExpiresAt).getTime() < Date.now()

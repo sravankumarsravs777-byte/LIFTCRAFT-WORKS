@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { CrmUserProfile } from '../modules/api-client';
+import { useWorkspace } from '../hooks/useWorkspace';
+import { isWorkspaceHref } from '../modules/workspaces';
 import { CrmIcon, CrmIconName } from './CrmIcons';
 
 interface QuickActionItem {
@@ -37,11 +39,12 @@ export function MobileBottomNav({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { workspace } = useWorkspace();
   const [quickOpen, setQuickOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
   const visibleQuickActions = MOBILE_QUICK_ACTIONS.filter((a) =>
-    hasPermission(a.permission),
+    hasPermission(a.permission) && isWorkspaceHref(workspace, a.href),
   );
 
   useEffect(() => {
@@ -60,8 +63,8 @@ export function MobileBottomNav({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const showLeads = hasPermission('enquiries.read');
-  const showJobs = hasPermission('jobs.read');
+  const showLeads = workspace === 'sales' && hasPermission('enquiries.read');
+  const showJobs = workspace === 'operations' && hasPermission('jobs.read');
   const shortId = user.id ? user.id.slice(-6).toUpperCase() : 'STAFF';
 
   return (
@@ -149,8 +152,8 @@ export function MobileBottomNav({
           </div>
 
           <div className="space-y-1.5 text-xs">
-            {isSuperAdmin && (
-              <Link
+            {workspace === 'administration' && isSuperAdmin && (
+              <Link prefetch={false}
                 href="/settings/integrations"
                 onClick={() => setProfileOpen(false)}
                 className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-lcw-navy hover:bg-[#F5F6F8]"
@@ -159,8 +162,8 @@ export function MobileBottomNav({
                 <span>Lead Source Integrations</span>
               </Link>
             )}
-            {hasPermission('settings.payment.manage') && (
-              <Link
+            {workspace === 'administration' && hasPermission('settings.payment.manage') && (
+              <Link prefetch={false}
                 href="/settings/payment"
                 onClick={() => setProfileOpen(false)}
                 className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-lcw-navy hover:bg-[#F5F6F8]"
@@ -189,7 +192,7 @@ export function MobileBottomNav({
         aria-label="Mobile Bottom Navigation"
         className="fixed inset-x-0 bottom-0 z-40 flex h-16 items-center justify-around border-t border-slate-200 bg-lcw-white/95 px-1 shadow-[0_-4px_16px_rgba(7,26,50,0.06)] backdrop-blur md:hidden"
       >
-        <Link
+        <Link prefetch={false}
           href="/"
           className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
             pathname === '/' ? 'text-lcw-blue' : 'text-slate-500'
@@ -200,7 +203,7 @@ export function MobileBottomNav({
         </Link>
 
         {showLeads && (
-          <Link
+          <Link prefetch={false}
             href="/enquiries"
             className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
               pathname.startsWith('/enquiries') ? 'text-lcw-blue' : 'text-slate-500'
@@ -227,7 +230,7 @@ export function MobileBottomNav({
         )}
 
         {showJobs && (
-          <Link
+          <Link prefetch={false}
             href="/jobs"
             className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
               pathname.startsWith('/jobs') ? 'text-lcw-blue' : 'text-slate-500'
@@ -238,7 +241,7 @@ export function MobileBottomNav({
           </Link>
         )}
 
-        <Link
+        <Link prefetch={false}
           href="/notifications"
           aria-label="Notifications"
           className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${

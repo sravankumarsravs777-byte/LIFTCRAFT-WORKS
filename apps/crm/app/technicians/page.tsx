@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { VerificationStatus, normalizePaginatedPayload } from '@lcw/shared';
+import { TechnicianRegistrationStatus, VerificationStatus, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
@@ -62,7 +62,7 @@ export default function TechniciansPage() {
     { status: string }
   >({
     endpoint: '/technician-registration-requests',
-    enabled: authReady && canVerify,
+    enabled: authReady && canVerify && tab === 'requests',
     urlPrefix: 'reg',
     initialSortBy: 'submittedAt',
     initialSortOrder: 'desc',
@@ -73,7 +73,7 @@ export default function TechniciansPage() {
     { verificationStatus: string }
   >({
     endpoint: '/technicians',
-    enabled: authReady && canRead,
+    enabled: authReady && canRead && (tab === 'all' || !canVerify),
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
     initialFilters: { verificationStatus: '' },
@@ -116,12 +116,8 @@ export default function TechniciansPage() {
   const loadPending = useCallback(async () => {
     if (!authReady || !canVerify) return;
     try {
-      const [regPendingCount, pendRes] = await Promise.all([
-        fetchPendingRegistrationCount(),
-        apiFetch<unknown>('/verification/pending?limit=100'),
-      ]);
+      const pendRes = await apiFetch<unknown>('/verification/pending?limit=100');
       const normalized = normalizePaginatedPayload<TechnicianRecord>(pendRes);
-      setPendingRegTotal(regPendingCount);
       setPendingRows(normalized.data);
       setPendingTotal(normalized.totalRecords);
     } catch (err) {
@@ -131,15 +127,15 @@ export default function TechniciansPage() {
     }
   }, [authReady, canVerify]);
 
-  const loadData = useCallback(async () => {
-    if (canVerify) requestsTable.reload();
-    if (canRead) allTechTable.reload();
-    await loadPending();
-  }, [allTechTable, canRead, canVerify, loadPending, requestsTable]);
+  async function loadData() {
+    if (canVerify && tab === 'requests') requestsTable.reload();
+    else if (canVerify && tab === 'pending') await loadPending();
+    else if (canRead) allTechTable.reload();
+  }
 
   useEffect(() => {
-    loadPending();
-  }, [loadPending]);
+    if (tab === 'pending') void loadPending();
+  }, [tab, loadPending]);
 
   useEffect(() => {
     if (
@@ -167,15 +163,16 @@ export default function TechniciansPage() {
 
   async function handleViewRegistrationDocument(
     req: TechnicianRegistrationRequestRecord,
+    slot?: string,
   ) {
     setError(null);
     try {
-      const preview = await fetchRegistrationDocumentBlob(req._id);
+      const preview = await fetchRegistrationDocumentBlob(req._id, slot);
       setRegDocPreview((prev) => {
         if (prev?.url) URL.revokeObjectURL(prev.url);
         return {
           ...preview,
-          documentType: req.documents?.[0]?.documentType || 'IDENTITY_PROOF',
+          documentType: (slot ? req.documents?.find(doc => doc.slot === slot)?.documentType : req.documents?.[0]?.documentType) || 'IDENTITY_PROOF',
         };
       });
     } catch (err) {
@@ -297,6 +294,7 @@ export default function TechniciansPage() {
   }
 
   async function handleToggleActive(tech: TechnicianRecord) {
+    if (!window.confirm(tech.isActive ? 'Deactivate this technician and revoke all sessions and PIN access?' : 'Reactivate this technician? A new setup invitation is required.')) return;
     try {
       await apiFetch(`/technicians/${tech._id}/status`, {
         method: 'PATCH',
@@ -481,7 +479,7 @@ export default function TechniciansPage() {
                 Approved {approvalInvite.requestCode} — {approvalInvite.applicantName} ({approvalInvite.technicianCode})
               </p>
               <p className="mt-1 text-emerald-800">
-                Share this one-time password setup link with the technician so they can activate their account:
+                Share this one-time invitation privately. The technician opens Activate Invite in the APK and creates their own six-digit PIN. Do not ask for their PIN.
               </p>
             </div>
             <button
@@ -515,6 +513,7 @@ export default function TechniciansPage() {
       )}
 
       <div className="mb-4 flex flex-wrap gap-2">
+        {tab === 'pending' && <button type="button" onClick={() => void loadPending()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Refresh pending</button>}
         {canVerify && (
           <button
             type="button"
@@ -681,24 +680,10 @@ export default function TechniciansPage() {
 
             {selectedRequest.documents && selectedRequest.documents.length > 0 && (
               <div className="rounded-lg border border-slate-200 p-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="font-bold text-lcw-navy">
-                      Uploaded Identity Proof — {selectedRequest.documents[0].documentType}
-                    </p>
-                    <p className="text-slate-500">
-                      {selectedRequest.documents[0].mimeType} •{' '}
-                      {Math.max(1, Math.round(selectedRequest.documents[0].sizeBytes / 1024))} KB
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleViewRegistrationDocument(selectedRequest)}
-                    className="rounded bg-lcw-navy px-3 py-1.5 text-xs font-semibold text-lcw-white"
-                  >
-                    View Proof
-                  </button>
-                </div>
+                {selectedRequest.documents.map((doc, index) => <div key={doc.slot || index} className="flex flex-wrap items-center justify-between gap-2 border-b py-2">
+                  <div><p className="font-bold text-lcw-navy">{(doc.slot || doc.category).replace(/_/g, ' ')} · {doc.documentType}</p><p className="text-slate-500">{Math.max(1, Math.round(doc.sizeBytes / 1024))} KB</p></div>
+                  <button type="button" onClick={() => handleViewRegistrationDocument(selectedRequest, doc.slot)} className="rounded bg-lcw-navy px-3 py-1.5 text-xs font-semibold text-lcw-white">View photo</button>
+                </div>)}
                 {regDocPreview && (
                   <div className="mt-3 rounded border border-slate-200 bg-lcw-bg p-2">
                     {regDocPreview.contentType.startsWith('image/') ? (
@@ -722,6 +707,14 @@ export default function TechniciansPage() {
               </div>
             )}
 
+            {selectedRequest.status === TechnicianRegistrationStatus.APPROVED && !selectedRequest.technicianId && (
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-xs text-slate-600">Approval started but account creation did not finish. Retry after 10 minutes to avoid duplicate accounts.</p>
+                <button type="button" disabled={submittingRequestAction} onClick={handleApproveRegistration} className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white disabled:opacity-60">
+                  {submittingRequestAction ? 'Processing...' : 'Retry Approval & Issue Invite'}
+                </button>
+              </div>
+            )}
             {canReviewRegistrationRequest(selectedRequest.status) && (
               <div className="space-y-2 border-t pt-3">
                 <textarea

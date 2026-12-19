@@ -55,7 +55,7 @@ export function StatCard({
 
   if (href) {
     return (
-      <Link href={href} className="block h-full rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue">
+      <Link prefetch={false} href={href} className="block h-full rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue">
         {content}
       </Link>
     );

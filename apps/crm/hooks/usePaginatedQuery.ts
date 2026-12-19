@@ -8,6 +8,7 @@ import {
   SortOrder,
 } from '@lcw/shared';
 import { fetchPaginated } from '../modules/api-client';
+import { useAuth } from './useAuth';
 
 export interface UsePaginatedQueryOptions<
   F extends Record<string, string> = Record<string, string>,
@@ -218,6 +219,8 @@ export function useServerTable<
   F extends Record<string, string> = Record<string, string>,
 >(options: UseServerTableOptions<F>) {
   const { endpoint, enabled = true, ...queryOptions } = options;
+  const { user, loading: authLoading } = useAuth();
+  const ready = enabled && !authLoading && Boolean(user);
   const query = usePaginatedQuery<F>(queryOptions);
   const [rows, setRows] = useState<T[]>([]);
   const [meta, setMeta] = useState<Omit<PaginatedResponseData<T>, 'data' | 'items'>>({
@@ -238,7 +241,7 @@ export function useServerTable<
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!ready) return;
     let active = true;
     setLoading(true);
     setError(null);
@@ -275,7 +278,7 @@ export function useServerTable<
     };
   }, [
     endpoint,
-    enabled,
+    ready,
     query.page,
     query.limit,
     query.search,
@@ -297,6 +300,7 @@ export function useServerTable<
     hasNextPage: meta.hasNextPage,
     hasPreviousPage: meta.hasPreviousPage,
     tableProps: {
+      onRefresh: reload,
       rows,
       loading,
       error,

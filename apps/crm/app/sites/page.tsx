@@ -18,6 +18,7 @@ interface SiteRecord {
   siteCode: string;
   siteName: string;
   registeredAddress: string;
+  googleMapsUrl?: string;
   registeredCoordinates?: { lat: number; lng: number };
   contactPersonName?: string;
   contactPersonMobile?: string;
@@ -62,6 +63,7 @@ export default function SitesPage() {
   const [selected, setSelected] = useState<SiteRecord | null>(null);
   const [timeline, setTimeline] = useState<SiteTimeline | null>(null);
   const [progressInput, setProgressInput] = useState(0);
+  const [mapsInput, setMapsInput] = useState('');
   const [statusInput, setStatusInput] = useState<SiteStatus>(SiteStatus.NOT_STARTED);
   const error = sitesTable.error;
   const setError = sitesTable.setError;
@@ -71,6 +73,7 @@ export default function SitesPage() {
     projectId: '',
     siteName: '',
     registeredAddress: '',
+    googleMapsUrl: '',
     lat: '',
     lng: '',
     contactPersonName: '',
@@ -78,6 +81,7 @@ export default function SitesPage() {
   });
 
   useEffect(() => {
+    if (!createOpen) return;
     fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 })
       .then((projRes) => {
         setProjects(projRes.data);
@@ -86,11 +90,12 @@ export default function SitesPage() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [createOpen]);
 
   async function openSiteDetail(site: SiteRecord) {
     setSelected(site);
     setProgressInput(site.progressPercent);
+    setMapsInput(site.googleMapsUrl || '');
     setStatusInput(site.status);
     try {
       const tl = await apiFetch<SiteTimeline>(`/sites/${site._id}/timeline`);
@@ -113,6 +118,7 @@ export default function SitesPage() {
         body: JSON.stringify({
           siteName: form.siteName,
           registeredAddress: form.registeredAddress,
+          googleMapsUrl: form.googleMapsUrl.trim() || undefined,
           registeredCoordinates: coords,
           contactPersonName: form.contactPersonName || undefined,
           contactPersonMobile: form.contactPersonMobile || undefined,
@@ -123,6 +129,7 @@ export default function SitesPage() {
         ...f,
         siteName: '',
         registeredAddress: '',
+    googleMapsUrl: '',
         lat: '',
         lng: '',
         contactPersonName: '',
@@ -143,6 +150,7 @@ export default function SitesPage() {
         body: JSON.stringify({
           progressPercent: progressInput,
           status: statusInput,
+          googleMapsUrl: mapsInput.trim() || null,
         }),
       });
       setSelected(updated);
@@ -317,6 +325,7 @@ export default function SitesPage() {
             }
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
+          <input type="url" placeholder="Google Maps share link (optional)" aria-label="Google Maps share link" value={form.googleMapsUrl} onChange={(e) => setForm(f => ({ ...f, googleMapsUrl: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           <div className="grid grid-cols-2 gap-3">
             <input
               type="number"
@@ -371,6 +380,7 @@ export default function SitesPage() {
       >
         {selected && (
           <div className="space-y-5">
+            {selected.googleMapsUrl && <p className="break-all text-sm text-slate-700">Google Maps: {selected.googleMapsUrl}</p>}
             <SiteMapView
               siteName={selected.siteName}
               registeredAddress={selected.registeredAddress}
@@ -383,6 +393,7 @@ export default function SitesPage() {
                 onSubmit={handleUpdateProgress}
                 className="flex flex-wrap items-center gap-3 rounded-lg bg-lcw-bg p-3"
               >
+                <input type="url" value={mapsInput} onChange={e => setMapsInput(e.target.value)} aria-label="Google Maps share link" placeholder="Google Maps share link (optional)" className="w-full rounded border border-slate-300 px-2 py-1 text-xs" />
                 <label className="text-xs font-bold text-lcw-navy">
                   Progress %:
                 </label>

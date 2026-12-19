@@ -1,8 +1,13 @@
+'use client';
+
 import Link from 'next/link';
-import React from 'react';
-import { LCW_BRAND } from '@lcw/shared';
+import React, { useState } from 'react';
+import { LCW_BRAND, safeCmsUrl } from '@lcw/shared';
+import { CmsVideo } from '../components/CmsVideo';
+import { CmsSections, usePublishedPage } from '../components/CmsPageSections';
 import { BrandWatermark } from '../components/BrandWatermark';
 import { FaqAccordion } from '../components/FaqAccordion';
+import { TechnicianShowcase } from '../components/TechnicianShowcase';
 import { HeroEnquiryCard } from '../components/HeroEnquiryCard';
 import { HomeLivePortfolio } from '../components/HomeLivePortfolio';
 import { ImageGallerySection } from '../components/ImageGallerySection';
@@ -11,13 +16,14 @@ import { VideoTestimonialsSection } from '../components/VideoTestimonialsSection
 import {
   getPublishedPortfolio,
   getPublishedTestimonials,
-  getPublishedWebsitePage,
   resolveCmsMediaUrl,
+  PublicPortfolioProject,
+  PublicTestimonial,
 } from '../lib/cms-api';
 import { LCW_CONTACT } from '../lib/contact-config';
+import type { GalleryMediaItem } from '../lib/gallery-data';
 import { SERVICE_PAGES } from '../lib/services-data';
 
-export const dynamic = 'force-static';
 
 function isVideoMediaUrl(url?: string): boolean {
   if (!url) return false;
@@ -147,12 +153,14 @@ const WORK_PROCESS_STEPS = [
   },
 ];
 
-export default async function HomePage() {
-  const [homePage, cmsPortfolio, cmsTestimonials] = await Promise.all([
-    getPublishedWebsitePage('home'),
-    getPublishedPortfolio(),
-    getPublishedTestimonials(),
-  ]);
+export default function HomePage() {
+  const homePage = usePublishedPage('home');
+  const [cmsPortfolio, setCmsPortfolio] = useState<PublicPortfolioProject[]>([]);
+  const [cmsTestimonials, setCmsTestimonials] = useState<PublicTestimonial[]>([]);
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  const [loadingTestimonials, setLoadingTestimonials] = useState(false);
+  async function loadProjects() { setLoadingProjects(true); try { setCmsPortfolio(await getPublishedPortfolio(undefined, 6)); } finally { setLoadingProjects(false); } }
+  async function loadTestimonials() { setLoadingTestimonials(true); try { setCmsTestimonials(await getPublishedTestimonials(undefined, 3)); } finally { setLoadingTestimonials(false); } }
 
   const homeSections = new Map(
     (homePage?.sections || []).map((s) => [s.key, s]),
@@ -164,18 +172,36 @@ export default async function HomePage() {
   const testimonialsSec = homeSections.get('testimonials');
   const sectorsSec = homeSections.get('sectors');
   const aboutSec = homeSections.get('about');
+  const whySec = homeSections.get('why');
+  const processSec = homeSections.get('process');
+  const faqSec = homeSections.get('faqs');
+  const ctaSec = homeSections.get('cta');
+  const capabilitySec = homeSections.get('capabilities');
+  const workSteps = processSec?.items ? processSec.items.map((item,i) => ({step:String(i+1).padStart(2,'0'),title:item.label,description:item.description || ''})) : WORK_PROCESS_STEPS;
 
-  const heroBgMedia = resolveCmsMediaUrl(heroSec?.mediaUrl) || '/images/hero-elevator.jpg';
+  const referenceItems: GalleryMediaItem[] | undefined = gallerySec?.items?.flatMap((item,index) => {
+    const src = resolveCmsMediaUrl(item.href);
+    if (!src) return [];
+    const division: GalleryMediaItem['division'] = item.value === 'cctv' ? 'cctv' : item.value === 'electrical' ? 'electrical' : 'lifts';
+    return [{id:'reference-'+index,division,divisionLabel:division === 'cctv' ? 'CCTV Services' : division === 'electrical' ? 'Electrical Services' : 'Lift Services',category:'Reference visual',title:item.label,alt:item.label,caption:item.description || '',src,isActualProject:false}];
+  });
+  const heroMedia = resolveCmsMediaUrl(heroSec?.mediaUrl);
+  const heroBgMedia = heroMedia && !isVideoMediaUrl(heroMedia) ? heroMedia : '/images/hero-elevator.jpg';
+  const heroVideo = resolveCmsMediaUrl(heroSec?.videoUrl) || (isVideoMediaUrl(heroMedia) ? heroMedia : undefined);
 
+  const withCardOverrides = (svc: typeof SERVICE_PAGES[number]) => {
+    const card = homeSections.get('card-' + svc.slug);
+    return {...svc, title: card?.heading || svc.title, shortTitle: card?.heading || svc.shortTitle, summary: card?.body || svc.summary, image: resolveCmsMediaUrl(card?.mediaUrl) || svc.image};
+  };
   const featuredServices = FEATURED_SIX_SLUGS.map((slug) =>
     SERVICE_PAGES.find((svc) => svc.slug === slug),
-  ).filter((svc): svc is NonNullable<typeof svc> => Boolean(svc));
+  ).filter((svc): svc is NonNullable<typeof svc> => Boolean(svc)).map(withCardOverrides);
 
   const lifecycleServices = SERVICE_PAGES.filter(
     (svc) =>
       svc.slug === 'elevator-installation' ||
       svc.slug === 'elevator-maintenance',
-  );
+  ).map(withCardOverrides);
 
   return (
     <div>
@@ -183,23 +209,7 @@ export default async function HomePage() {
       <section className="relative overflow-hidden bg-lcw-navy text-lcw-white">
         {/* Full-bleed architectural background (supports CRM uploaded photo OR MP4 video) */}
         <div className="absolute inset-0">
-          {isVideoMediaUrl(heroBgMedia) ? (
-            <video
-              src={heroBgMedia}
-              autoPlay
-              muted
-              loop
-              playsInline
-              className="h-full w-full object-cover object-center"
-            />
-          ) : (
-            <img
-              src={heroBgMedia}
-              alt="Modern architectural glass and stainless steel passenger elevator inside a contemporary commercial building atrium"
-              className="h-full w-full object-cover object-center"
-              loading="eager"
-            />
-          )}
+          <img src={heroBgMedia} alt={heroSec?.mediaAlt || 'Modern architectural elevator inside a commercial building'} className="h-full w-full object-cover object-center" loading="eager" />
           <div className="absolute inset-0 bg-gradient-to-r from-[#071A32]/95 via-[#071A32]/82 to-[#071A32]/55" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#071A32]/85 via-transparent to-[#071A32]/40" />
         </div>
@@ -239,7 +249,7 @@ export default async function HomePage() {
 
               <div className="mt-8 flex flex-wrap items-center gap-4">
                 <a
-                  href={heroSec?.ctaHref || '#services'}
+                  href={safeCmsUrl(heroSec?.ctaHref) || '#services'}
                   className="inline-flex items-center gap-2 rounded-full bg-lcw-blue px-6 py-3.5 text-sm font-bold text-lcw-white shadow-lg transition-all hover:bg-blue-700"
                 >
                   {heroSec?.ctaLabel || 'Explore Our Services'}
@@ -293,11 +303,12 @@ export default async function HomePage() {
         </div>
       </section>
 
+      {heroVideo && <div className="mx-auto max-w-4xl px-4 py-8"><CmsVideo key={heroVideo} src={heroVideo} poster={heroBgMedia} title={heroSec?.heading || 'LCW video'} /></div>}
       {/* 2. Verified Capabilities & Engineering Standards Bar */}
       <section className="border-b border-slate-200 bg-lcw-white">
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {CAPABILITY_PILLARS.map((item) => (
+            {(capabilitySec?.items ? capabilitySec.items.map(i => ({label:i.label,value:i.value || '',detail:i.description || ''})) : CAPABILITY_PILLARS).map((item) => (
               <div
                 key={item.label}
                 className="flex items-start gap-3.5 rounded-2xl border border-slate-100 bg-lcw-bg p-4"
@@ -420,19 +431,18 @@ export default async function HomePage() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl">
             <p className="text-xs font-bold uppercase tracking-widest text-blue-400">
-              Engineering &amp; Safety Standard
+              {whySec?.subheading || 'Engineering & Safety Standard'}
             </p>
             <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
-              Why Choose LiftCraft Works?
+              {whySec?.heading || 'Why Choose LiftCraft Works?'}
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-300 sm:text-base">
-              Built around safety, code-compliant engineering, verified field
-              teams, and responsive post-handover maintenance.
+              {whySec?.body || 'Built around safety, code-compliant engineering, verified field teams, and responsive post-handover maintenance.'}
             </p>
           </div>
 
           <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {WHY_CHOOSE_ITEMS.map((item) => (
+            {(whySec?.items ? whySec.items.map((i,index) => ({title:i.label,description:i.description || '',icon:WHY_CHOOSE_ITEMS[index % WHY_CHOOSE_ITEMS.length].icon})) : WHY_CHOOSE_ITEMS).map((item) => (
               <div
                 key={item.title}
                 className="rounded-2xl border border-white/10 bg-lcw-navy-light p-6 transition-colors hover:border-blue-400/50"
@@ -452,6 +462,8 @@ export default async function HomePage() {
         </div>
       </section>
 
+      <TechnicianShowcase section={homeSections.get('technician-app')} />
+
       {/* 5. Our Work Process Timeline */}
       <section
         id="process"
@@ -460,10 +472,10 @@ export default async function HomePage() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl">
             <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
-              Our Work Process
+              {processSec?.subheading || 'Our Work Process'}
             </p>
             <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-lcw-navy sm:text-4xl">
-              From Planning to Performance
+              {processSec?.heading || 'From Planning to Performance'}
             </h2>
           </div>
 
@@ -474,12 +486,12 @@ export default async function HomePage() {
               aria-hidden="true"
             />
             <div className="grid gap-8 lg:grid-cols-4">
-              {WORK_PROCESS_STEPS.map((item, index) => (
+              {workSteps.map((item, index) => (
                 <div
                   key={item.step}
                   className="relative flex gap-4 lg:flex-col lg:gap-0"
                 >
-                  {index < WORK_PROCESS_STEPS.length - 1 && (
+                  {index < workSteps.length - 1 && (
                     <div
                       className="absolute left-5 top-11 h-[calc(100%+0.75rem)] w-0.5 bg-slate-200 lg:hidden"
                       aria-hidden="true"
@@ -504,6 +516,7 @@ export default async function HomePage() {
       </section>
 
       {/* 6. Projects Section — Live CRM-published projects (build snapshot + browser refresh) */}
+      <div className="mx-auto max-w-7xl px-4 pt-6 text-center"><button type="button" disabled={loadingProjects} onClick={loadProjects} className="rounded-lg border border-lcw-blue px-5 py-2 text-sm font-bold text-lcw-blue">{loadingProjects ? 'Loading…' : 'Load recent projects'}</button></div>
       <HomeLivePortfolio
         initialProjects={cmsPortfolio}
         subheading={portfolioSec?.subheading}
@@ -516,10 +529,12 @@ export default async function HomePage() {
           heading={gallerySec?.heading || 'Engineering & Installation Gallery'}
           subtitle={gallerySec?.body}
           liveProjects={cmsPortfolio}
+          referenceItems={referenceItems}
         />
       </section>
 
       {/* Customer Video Testimonials (Live CRM Published Stories — hidden cleanly if none published) */}
+      <div className="mx-auto max-w-7xl px-4 pt-4 text-center"><button type="button" disabled={loadingTestimonials} onClick={loadTestimonials} className="rounded-lg border border-lcw-blue px-5 py-2 text-sm font-bold text-lcw-blue">{loadingTestimonials ? 'Loading…' : 'Load customer stories'}</button></div>
       <VideoTestimonialsSection
         maxItems={3}
         heading={testimonialsSec?.heading || 'Customer Video Testimonials'}
@@ -530,6 +545,7 @@ export default async function HomePage() {
         wrapSection
       />
 
+      <CmsSections sections={(homePage?.sections || []).filter(s => s.key.startsWith('custom-') || (s.key !== 'hero' && !s.key.startsWith('card-') && (s.videoUrl || (s.mediaUrl && s.key !== 'gallery')))).map(s => s.key.startsWith('custom-') ? s : {...s,body:undefined,items:undefined,ctaHref:undefined,ctaLabel:undefined})} />
       {/* Industries We Serve */}
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -550,7 +566,7 @@ export default async function HomePage() {
           </Link>
         </div>
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
+          {(sectorsSec?.items ? sectorsSec.items.map(i => i.label) : [
             'Residential Apartments & Housing Societies',
             'Villas & Independent Residences',
             'Commercial Towers & IT Offices',
@@ -559,7 +575,7 @@ export default async function HomePage() {
             'Industrial Plants & Warehouses',
             'Schools, Colleges & Institutions',
             'Retail Showrooms & Malls',
-          ].map((sector) => (
+          ]).map((sector) => (
             <div
               key={sector}
               className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-lcw-white p-5 text-sm font-bold text-lcw-navy shadow-sm"
@@ -661,20 +677,20 @@ export default async function HomePage() {
       <section className="bg-lcw-navy py-16 text-lcw-white">
         <div className="mx-auto max-w-7xl px-4 text-center sm:px-6 lg:px-8">
           <p className="text-xs font-bold uppercase tracking-widest text-blue-400">
-            Start Your Project With LCW
+            {ctaSec?.subheading || 'Start Your Project With LCW'}
           </p>
           <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
-            Have a Project in Mind?
+            {ctaSec?.heading || 'Have a Project in Mind?'}
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-base text-slate-300">
-            Let&apos;s discuss the right solution for your building.
+            {ctaSec?.body || "Let's discuss the right solution for your building."}
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
             <Link
-              href="/quote"
+              href={safeCmsUrl(ctaSec?.ctaHref) || '/quote'}
               className="rounded-full bg-lcw-blue px-7 py-3.5 text-sm font-bold text-lcw-white shadow-lg transition-colors hover:bg-blue-700"
             >
-              Get a Free Quote
+              {ctaSec?.ctaLabel || 'Get a Free Quote'}
             </Link>
             <Link
               href="/contact"
@@ -698,7 +714,7 @@ export default async function HomePage() {
         </div>
 
         <div className="mt-10">
-          <FaqAccordion />
+          <FaqAccordion items={faqSec?.items?.map(item => ({question:item.label,answer:item.description || ''}))} />
         </div>
       </section>
 

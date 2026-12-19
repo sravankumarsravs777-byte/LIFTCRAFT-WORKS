@@ -14,6 +14,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
+import { technicianDivisions } from '../lib/technician-department';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
 import { fail, HttpApiError, ok } from '../lib/http';
 import { notifyCrmAdmins } from '../lib/notifications';
@@ -60,7 +61,7 @@ function mapProgressToJobStatus(progress: ProgressStatus): JobStatus | null {
     case ProgressStatus.WAITING_FOR_MATERIAL:
       return JobStatus.WAITING_MATERIAL;
     case ProgressStatus.WORK_COMPLETED:
-      return JobStatus.COMPLETED;
+      return JobStatus.IN_PROGRESS;
     case ProgressStatus.FOLLOW_UP_REQUIRED:
       return JobStatus.FOLLOW_UP_REQUIRED;
     default:
@@ -215,6 +216,7 @@ async function respondToAssignment(
   const technicianId = actor.technicianId!;
   const techOid = toObjectId(technicianId)!;
   const job = await loadAssignedJobOrThrow(db, jobId, technicianId);
+  if (job.status === JobStatus.COMPLETED || job.completionReviewStatus === 'PENDING') throw new HttpApiError(409, 'Job completed or awaiting review', 'ConflictException');
 
   const assignment = await db.findOne<Record<string, unknown>>(COLLECTIONS.ASSIGNMENTS, {
     jobId: job._id,
@@ -346,6 +348,8 @@ async function recordMobileProgress(
       ? new Date(dto.recordedAt)
       : now;
 
+  if (job.status === JobStatus.COMPLETED || job.completionReviewStatus === 'PENDING') throw new HttpApiError(409, 'Job is completed or awaiting supervisor review', 'ConflictException');
+  if (dto.progressStatus === ProgressStatus.WORK_COMPLETED) throw new HttpApiError(400, 'Submit a signed completion report instead', 'BadRequestException');
   const progressDoc = {
     ...(dto.operationId ? { operationId: dto.operationId } : {}),
     jobId: job._id,
@@ -379,7 +383,7 @@ async function recordMobileProgress(
   if (mappedStatus) {
     await db.updateOne(
       COLLECTIONS.JOBS,
-      { _id: job._id },
+      { _id: job._id, status: { $ne: JobStatus.COMPLETED }, completionReviewStatus: { $ne: 'PENDING' } },
       { $set: { status: mappedStatus, updatedAt: now } },
     );
   }
@@ -395,10 +399,7 @@ async function recordMobileProgress(
   }
 
   await notifyCrmAdmins(db, {
-    type:
-      dto.progressStatus === ProgressStatus.WORK_COMPLETED
-        ? NotificationType.JOB_COMPLETED
-        : NotificationType.SITE_PROGRESS_UPDATE,
+    type: NotificationType.SITE_PROGRESS_UPDATE,
     title: `${job.jobCode}: ${dto.progressStatus}`,
     message: dto.notes?.trim() || `Technician updated job ${job.jobCode}.`,
     entityType: 'Job',
@@ -430,12 +431,13 @@ async function submitMobileReport(
     customerSignOffName?: string;
     customerSignOffMobile?: string;
     customerSignatureNote?: string;
+    customerSignatureJson?: string;
     submittedAt?: string;
   },
 ) {
   if (dto.operationId) {
     const existing = await db.findOne<Record<string, unknown>>(COLLECTIONS.MOBILE_REPORTS, {
-      operationId: dto.operationId,
+      operationId: dto.operationId, technicianId: toObjectId(actor.technicianId!), jobId: toObjectId(dto.jobId),
     });
     if (existing) return existing;
   }
@@ -449,6 +451,14 @@ async function submitMobileReport(
       ? new Date(dto.submittedAt)
       : now;
 
+  if (job.status === JobStatus.COMPLETED || job.completionReviewStatus === 'PENDING') throw new HttpApiError(409, 'Job is completed or awaiting supervisor review', 'ConflictException');
+  if (dto.reportType === 'COMPLETION_REPORT') {
+    let strokes: unknown;
+    try { strokes = JSON.parse(dto.customerSignatureJson || 'null'); } catch { strokes = null; }
+    if (!dto.customerSignOffName?.trim() || !dto.customerSignatureJson || dto.customerSignatureJson.length > 200000 || !Array.isArray(strokes) || !strokes.some((line) => Array.isArray(line) && line.length >= 2) || !strokes.every(line => Array.isArray(line) && line.every(point => point && typeof point.x === 'number' && typeof point.y === 'number' && Number.isFinite(point.x) && Number.isFinite(point.y) && Math.abs(point.x) <= 5000 && Math.abs(point.y) <= 5000))) {
+      throw new HttpApiError(400, 'Customer name and touch signature required', 'BadRequestException');
+    }
+  }
   const reportDoc = {
     ...(dto.operationId ? { operationId: dto.operationId } : {}),
     jobId: job._id,
@@ -470,6 +480,7 @@ async function submitMobileReport(
     ...(dto.customerSignatureNote?.trim()
       ? { customerSignatureNote: dto.customerSignatureNote.trim() }
       : {}),
+    ...(dto.reportType === 'COMPLETION_REPORT' ? { customerSignatureJson: dto.customerSignatureJson, customerConfirmed: true } : {}),
     submittedAt,
     createdAt: now,
     updatedAt: now,
@@ -477,21 +488,12 @@ async function submitMobileReport(
 
   const inserted = await db.insertOne(COLLECTIONS.MOBILE_REPORTS, reportDoc);
 
-  if (dto.reportType === 'COMPLETION_REPORT' && job.status !== JobStatus.COMPLETED) {
-    await db.updateOne(
-      COLLECTIONS.JOBS,
-      { _id: job._id },
-      { $set: { status: JobStatus.COMPLETED, updatedAt: now } },
-    );
-    await db.updateMany(
-      COLLECTIONS.ASSIGNMENTS,
-      {
-        jobId: job._id,
-        technicianId: techOid,
-        status: AssignmentStatus.ACTIVE,
-      },
-      { $set: { status: AssignmentStatus.COMPLETED, endedAt: now, updatedAt: now } },
-    );
+  if (dto.reportType === 'COMPLETION_REPORT') {
+    const updated = await db.findOneAndUpdate<Record<string, unknown>>(COLLECTIONS.JOBS,
+      { _id: job._id, status: { $ne: JobStatus.COMPLETED }, completionReviewStatus: { $ne: 'PENDING' } },
+      { $set: { status: JobStatus.IN_PROGRESS, completionReviewStatus: 'PENDING', completionReportId: inserted.insertedId, updatedAt: now } });
+    if (!updated) { await db.deleteOne(COLLECTIONS.MOBILE_REPORTS, { _id: inserted.insertedId }); throw new HttpApiError(409, 'Another completion report is already pending', 'ConflictException'); }
+    await recordAuditLog(db, { actorUserId: actor.userId, actorRole: actor.role, action: 'CUSTOMER_SIGN_OFF_SUBMITTED', entityType: 'Job', entityId: String(job._id) });
   }
 
   return { _id: inserted.insertedId, ...reportDoc };
@@ -590,7 +592,8 @@ async function confirmMobileMaterialReceipt(
       'BadRequestException',
     );
   }
-  const qty = Math.max(0, Number(receivedQty || 0));
+  const qty = Number(receivedQty);
+  if (String(reqDoc.requestedByTechnicianId) !== actor.technicianId || !Number.isFinite(qty) || qty <= 0 || qty > Number(reqDoc.dispatchedQty)) throw new HttpApiError(400, 'Invalid receipt quantity or owner', 'BadRequestException');
   const usedQty = Number(reqDoc.usedQty || 0);
   const remainingQty = Math.max(0, qty - usedQty);
   const now = new Date();
@@ -642,13 +645,15 @@ async function logMobileMaterialUsage(
     throw new HttpApiError(404, 'Material request not found', 'NotFoundException');
   }
   await loadAssignedJobOrThrow(db, String(reqDoc.jobId || ''), actor.technicianId!);
+  if (String(reqDoc.requestedByTechnicianId) !== actor.technicianId || ['PENDING','PROCESSING'].includes(String(reqDoc.returnStatus))) throw new HttpApiError(409, 'Material is not yours or return is pending', 'ConflictException');
   const delta = Number(usedQtyDelta || 0);
-  if (delta <= 0) {
+  if (!Number.isFinite(delta) || delta <= 0) {
     throw new HttpApiError(400, 'Used quantity must be positive', 'BadRequestException');
   }
   const prevUsed = Number(reqDoc.usedQty || 0);
   const receivedQty = Number(reqDoc.receivedQty || 0);
-  if (prevUsed + delta > receivedQty) {
+  const returnedQty = Number(reqDoc.returnedQty || 0);
+  if (prevUsed + delta + returnedQty > receivedQty) {
     throw new HttpApiError(
       400,
       'Used quantity cannot exceed received quantity',
@@ -656,15 +661,14 @@ async function logMobileMaterialUsage(
     );
   }
   const nextUsed = prevUsed + delta;
-  const remainingQty = Math.max(0, receivedQty - nextUsed);
+  const remainingQty = Math.max(0, receivedQty - nextUsed - returnedQty);
   const nextStatus =
     remainingQty === 0
       ? MaterialRequestStatus.CLOSED
       : MaterialRequestStatus.PARTIALLY_USED;
   const now = new Date();
-  await db.updateOne(
-    COLLECTIONS.MATERIAL_REQUESTS,
-    { _id: oid },
+  const usage = await db.findOneAndUpdate(COLLECTIONS.MATERIAL_REQUESTS,
+    { _id: oid, usedQty: reqDoc.usedQty, remainingQty: reqDoc.remainingQty, returnStatus: { $nin: ['PENDING','PROCESSING'] } },
     {
       $set: {
         usedQty: nextUsed,
@@ -675,6 +679,7 @@ async function logMobileMaterialUsage(
       },
     },
   );
+  if (!usage) throw new HttpApiError(409, 'Material changed; refresh before retrying', 'ConflictException');
   await db.insertOne(COLLECTIONS.INVENTORY_TRANSACTIONS, {
     materialId: reqDoc.materialId,
     materialRequestId: oid,
@@ -835,6 +840,7 @@ syncRoutes.post('/mobile/reports', async (c) => {
       typeof body.customerSignOffMobile === 'string' ? body.customerSignOffMobile : undefined,
     customerSignatureNote:
       typeof body.customerSignatureNote === 'string' ? body.customerSignatureNote : undefined,
+    customerSignatureJson: typeof body.customerSignatureJson === 'string' ? body.customerSignatureJson : undefined,
     submittedAt: typeof body.submittedAt === 'string' ? body.submittedAt : undefined,
   });
   return ok(c, serializeDoc(saved), 201);
@@ -885,7 +891,7 @@ syncRoutes.post('/sync/push', async (c) => {
       let serverCode: string | undefined;
       const payload = op.payload || {};
 
-      switch (op.entityType) {
+      switch (String(op.entityType)) {
         case 'JOB_RESPONSE': {
           const res = await respondToAssignment(db, actor, String(payload.jobId || ''), {
             decision: payload.decision === 'REJECT' ? 'REJECT' : 'ACCEPT',
@@ -978,6 +984,7 @@ syncRoutes.post('/sync/push', async (c) => {
               typeof payload.customerSignatureNote === 'string'
                 ? payload.customerSignatureNote
                 : undefined,
+            customerSignatureJson: typeof payload.customerSignatureJson === 'string' ? payload.customerSignatureJson : undefined,
             submittedAt: op.deviceTimestamp,
           });
           serverId = String(saved._id);
@@ -1011,6 +1018,21 @@ syncRoutes.post('/sync/push', async (c) => {
             Number(payload.receivedQty || 0),
           );
           serverId = String(saved._id);
+          break;
+        }
+        case 'MATERIAL_RETURN': {
+          const oid = toObjectId(String(payload.materialRequestId || ''));
+          const qty = Number(payload.quantity);
+          if (!oid || !Number.isFinite(qty) || qty <= 0) throw new HttpApiError(400, 'Valid return quantity required', 'BadRequestException');
+          const request = await db.findOne<Record<string, unknown>>(COLLECTIONS.MATERIAL_REQUESTS, { _id: oid, requestedByTechnicianId: toObjectId(technicianId) });
+          if (!request) throw new HttpApiError(404, 'Material request not found', 'NotFoundException');
+          await loadAssignedJobOrThrow(db, String(request.jobId), technicianId);
+          if (request.returnOperationId === op.operationId) { serverId = String(oid); break; }
+          if (!request.materialId || qty > Number(request.remainingQty) || !['RECEIVED','PARTIALLY_USED'].includes(String(request.workflowStatus))) throw new HttpApiError(400, 'Return exceeds available stock or stock is not received', 'BadRequestException');
+          const pending = await db.findOneAndUpdate(COLLECTIONS.MATERIAL_REQUESTS, { _id: oid, remainingQty: { $gte: qty }, returnStatus: { $nin: ['PENDING','PROCESSING'] } }, { $set: { returnStatus: 'PENDING', returnOperationId: op.operationId, returnQty: qty, returnRequestedAt: new Date(), updatedAt: new Date() } });
+          if (!pending) throw new HttpApiError(409, 'Return already pending or quantity changed', 'ConflictException');
+          await recordAuditLog(db, { actorUserId: actor.userId, actorRole: actor.role, action: 'MATERIAL_RETURN_REQUESTED', entityType: 'MaterialRequest', entityId: String(oid), afterState: { qty } });
+          serverId = String(oid);
           break;
         }
         case 'MATERIAL_USAGE': {
@@ -1084,6 +1106,8 @@ syncRoutes.get('/sync/pull', async (c) => {
   const actor = c.get('user')!;
   const techOid = toObjectId(actor.technicianId!)!;
   const userOid = toObjectId(actor.userId)!;
+  const scope = c.req.query('scope') || 'all';
+  if (!['all', 'jobs', 'materials', 'notifications'].includes(scope)) return fail(c, 400, 'Invalid sync scope', 'BadRequestException');
   const sinceRaw = c.req.query('since');
   const sinceDate = sinceRaw ? new Date(sinceRaw) : undefined;
   const updatedFilter =
@@ -1094,28 +1118,33 @@ syncRoutes.get('/sync/pull', async (c) => {
   const db = new WorkerDb(c.env);
   const [technician, jobs, materialRequests, notifications] = await Promise.all([
     db.findOne<Record<string, unknown>>(COLLECTIONS.TECHNICIANS, { _id: techOid }),
-    db.find<JobDoc>(COLLECTIONS.JOBS, {
+    (scope === 'all' || scope === 'jobs') ? db.find<JobDoc>(COLLECTIONS.JOBS, {
       activeTechnicianIds: techOid,
       ...updatedFilter,
-    }),
-    db.find<Record<string, unknown>>(COLLECTIONS.MATERIAL_REQUESTS, {
+    }) : Promise.resolve([]),
+    (scope === 'all' || scope === 'materials') ? db.find<Record<string, unknown>>(COLLECTIONS.MATERIAL_REQUESTS, {
       requestedByTechnicianId: techOid,
       ...updatedFilter,
-    }),
-    db.find<Record<string, unknown>>(
+    }) : Promise.resolve([]),
+    (scope === 'all' || scope === 'notifications') ? db.find<Record<string, unknown>>(
       COLLECTIONS.NOTIFICATIONS,
       { recipientUserId: userOid },
       { sort: { createdAt: -1 }, limit: 30 },
-    ),
+    ) : Promise.resolve([]),
   ]);
 
   const populatedJobs = await populateJobsForMobile(db, jobs);
 
   return ok(c, {
     serverTimestamp: new Date().toISOString(),
-    technician: technician ? serializeDoc(technician) : undefined,
-    jobs: populatedJobs,
-    materialRequests: materialRequests.map(serializeDoc),
-    notifications: notifications.map(serializeDoc),
+    technician: technician ? {
+      verificationStatus: technician.verificationStatus,
+      isActive: technician.isActive,
+      preferredLanguage: technician.preferredLanguage,
+      specializations: technicianDivisions({ department: technician.department, specializations: technician.specializations }),
+    } : undefined,
+    ...(scope === 'all' || scope === 'jobs' ? { jobs: populatedJobs } : {}),
+    ...(scope === 'all' || scope === 'materials' ? { materialRequests: materialRequests.map(serializeDoc) } : {}),
+    ...(scope === 'all' || scope === 'notifications' ? { notifications: notifications.map(serializeDoc) } : {}),
   });
 });

@@ -212,7 +212,7 @@ export default function AgreementTemplatesPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link
+          <Link prefetch={false}
             href="/agreements"
             className="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-bold text-lcw-navy hover:bg-slate-50"
           >

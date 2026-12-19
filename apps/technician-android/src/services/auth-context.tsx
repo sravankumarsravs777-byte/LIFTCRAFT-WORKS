@@ -17,10 +17,22 @@ import {
   subscribeAuthSessionExpired,
 } from './api-client';
 import { parseLoginIdentifier } from './auth-flow';
+import { getPinDeviceSecret } from './device-pin';
 import { syncEngine } from '../sync/sync-engine';
 
 interface LoginOptions {
   rememberMe?: boolean;
+  devicePin?: boolean;
+}
+
+interface TechnicianVerificationDetails {
+  technicianCode: string;
+  verificationStatus: string;
+  isActive: boolean;
+  verificationRemarks?: string;
+  hasProfilePhoto: boolean;
+  hasIdentityProof: boolean;
+  hasAddressProof: boolean;
 }
 
 interface AuthContextValue {
@@ -42,7 +54,7 @@ interface AuthContextValue {
     specializations: BusinessDivision[];
     consentAccepted: boolean;
   }) => Promise<void>;
-  refreshSessionFromServer: () => Promise<void>;
+  refreshSessionFromServer: () => Promise<TechnicianVerificationDetails | null>;
   logout: () => Promise<void>;
 }
 
@@ -105,6 +117,7 @@ export function TechnicianAuthProvider({
       }
 
       const rememberMe = options?.rememberMe ?? true;
+      const pinDeviceSecret = options?.devicePin ? await getPinDeviceSecret(parsed.normalized) : undefined;
       const res = await mobileApiFetch<{
         accessToken: string;
         refreshToken: string;
@@ -118,12 +131,14 @@ export function TechnicianAuthProvider({
           verificationStatus: string;
           isActive: boolean;
           preferredLanguage?: string;
+          specializations?: string[];
         };
       }>('/auth/technician/login', {
         method: 'POST',
         body: JSON.stringify({
           mobile: parsed.normalized,
           password,
+          ...(pinDeviceSecret ? { pinDeviceSecret } : {}),
           deviceId: 'android-app',
         }),
       });
@@ -175,12 +190,12 @@ export function TechnicianAuthProvider({
         verificationStatus: res.technician.verificationStatus,
         isActive: res.technician.isActive,
         preferredLanguage: profilePreferredLanguage,
+        specializations: res.technician.specializations || [],
       };
       await offlineDb.saveSession(nextSession);
       setSessionNotice(null);
       setSession(nextSession);
       await syncEngine.init();
-      await syncEngine.syncNow().catch(() => {});
     },
     [],
   );
@@ -234,11 +249,8 @@ export function TechnicianAuthProvider({
 
   const refreshSessionFromServer = useCallback(async () => {
     const current = await offlineDb.getSession();
-    if (!current) return;
-    const status = await mobileApiFetch<{
-      verificationStatus: string;
-      isActive: boolean;
-    }>('/verification/my-status');
+    if (!current) return null;
+    const status = await mobileApiFetch<TechnicianVerificationDetails>('/verification/my-status');
     const updated: CachedSessionRecord = {
       ...current,
       verificationStatus: status.verificationStatus,
@@ -246,9 +258,7 @@ export function TechnicianAuthProvider({
     };
     await offlineDb.saveSession(updated);
     setSession(updated);
-    if (updated.verificationStatus === 'VERIFIED' && updated.isActive) {
-      await syncEngine.syncNow().catch(() => {});
-    }
+    return status;
   }, []);
 
   const logout = useCallback(async () => {

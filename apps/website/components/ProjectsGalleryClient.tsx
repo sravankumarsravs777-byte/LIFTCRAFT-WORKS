@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import React, { useEffect, useMemo, useState } from 'react';
+import { CmsVideo } from './CmsVideo';
 import { BusinessDivision, LCW_BRAND } from '@lcw/shared';
 import {
   getPublishedPortfolio,
@@ -61,7 +62,7 @@ export function ProjectsGalleryClient({
   useEffect(() => {
     getPublishedPortfolio()
       .then((rows) => {
-        if (Array.isArray(rows) && rows.length > 0) {
+        if (Array.isArray(rows)) {
           setLiveProjects(rows);
         }
       })
@@ -282,13 +283,7 @@ export function ProjectsGalleryClient({
                       key={idx}
                       className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
                     >
-                      <video
-                        src={vid.url}
-                        poster={vid.thumbnailUrl}
-                        controls
-                        preload="metadata"
-                        className="aspect-video w-full bg-lcw-navy"
-                      />
+                      <CmsVideo key={vid.url} src={vid.url} poster={vid.thumbnailUrl} title={vid.caption} />
                       <p className="p-2.5 text-xs font-semibold text-lcw-navy">
                         {vid.caption}
                       </p>

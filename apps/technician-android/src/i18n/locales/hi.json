@@ -80,7 +80,9 @@
     "offlineSyncStatus": "ऑफ़लाइन सिंक स्थिति",
     "languageSettings": "भाषा सेटिंग्स",
     "profileDetails": "प्रोफ़ाइल फ़ोटो और विवरण",
-    "documentUpload": "KYC दस्तावेज़ अपलोड"
+    "documentUpload": "KYC दस्तावेज़ अपलोड",
+    "payments": "भुगतान",
+    "paymentSlips": "भुगतान पर्चियाँ"
   },
   "syncBanner": {
     "online": "ऑनलाइन मोड • रीयल-टाइम CRM सिंक तैयार है",
@@ -126,7 +128,12 @@
       "installationsTitle": "इंस्टॉलेशन",
       "maintenanceTitle": "मेंटेनेंस कार्य",
       "breakdownTitle": "ब्रेकडाउन कॉल"
-    }
+    },
+    "manualRefresh": "कार्य रीफ़्रेश करें",
+    "refreshFailed": "रीफ़्रेश नहीं हो सका। फिर कोशिश करें।",
+    "workspace": "मेरा कार्यक्षेत्र",
+    "divisions": "सेवा विभाग",
+    "moreTools": "अन्य उपकरण"
   },
   "auth": {
     "splashSubtitle": "टेक्नीशियन फ़ील्ड ऑपरेशंस",
@@ -163,50 +170,56 @@
       "forgotPassword": "पासवर्ड भूल गए?",
       "signIn": "साइन इन करें",
       "signingIn": "साइन इन हो रहा है...",
-      "newToLcw": "LCW में नए हैं? खाता बनाएं",
-      "serverEndpointToggle": "सर्वर API एंडपॉइंट सेटिंग्स",
+      "newToLcw": "एक्सेस मांगें",
+      "serverEndpointToggle": "टेस्ट सर्वर सेटिंग्स",
       "useProduction": "प्रोडक्शन API",
       "useStaging": "स्टेजिंग API",
       "apiSaved": "API URL सुरक्षित रूप से सेव हो गया है।"
     },
     "register": {
-      "requestTab": "ऑनबोर्डिंग अनुरोध",
+      "requestTab": "नया अनुरोध",
       "inviteTab": "आमंत्रण सक्रिय करें",
       "titleRequest": "टेक्नीशियन खाता बनाएं",
       "subtitleRequest": "कार्य प्राप्त करने से पहले सुपर एडमिन सत्यापन हेतु विवरण जमा करें।",
       "titleInvite": "पासवर्ड आमंत्रण सक्रिय करें",
-      "subtitleInvite": "सुपर एडमिन द्वारा दिए गए सेटअप टोकन से पासवर्ड सेट करें।",
+      "subtitleInvite": "एडमिन से मिला आमंत्रण इस्तेमाल करें।",
       "firstNameLabel": "पहला नाम *",
-      "firstNamePlaceholder": "उदा., श्रवण",
+      "firstNamePlaceholder": "पहला नाम",
       "lastNameLabel": "अंतिम नाम *",
-      "lastNamePlaceholder": "उदा., कुमार",
+      "lastNamePlaceholder": "अंतिम नाम",
       "fullNameLabel": "पूरा नाम *",
       "fullNamePlaceholder": "उदा., श्रवण कुमार",
       "employeeIdLabel": "कर्मचारी ID (वैकल्पिक)",
       "employeeIdPlaceholder": "स्वीकृति के बाद HR द्वारा आवंटित",
       "emailLabel": "ईमेल पता *",
-      "emailPlaceholder": "name@example.com",
+      "emailPlaceholder": "ईमेल",
       "mobileLabel": "मोबाइल नंबर *",
       "mobilePlaceholder": "9876543210",
-      "emergencyLabel": "आपातकालीन संपर्क मोबाइल (वैकल्पिक)",
+      "emergencyLabel": "आपातकालीन मोबाइल (वैकल्पिक)",
       "emergencyPlaceholder": "वैकल्पिक 10-अंकीय मोबाइल",
       "addressLabel": "शहर / आवासीय पता *",
-      "addressPlaceholder": "हैदराबाद, तेलंगाना",
+      "addressPlaceholder": "पता",
       "departmentLabel": "मुख्य विभाग *",
       "experienceLabel": "अनुभव (वर्ष) *",
-      "experiencePlaceholder": "फ़ील्ड अनुभव वर्ष (उदा. 3)",
+      "experiencePlaceholder": "वर्ष",
       "consentText": "मैं LCW सेवा शर्तों और गोपनीयता नीति से सहमत हूँ।",
-      "submitRequest": "खाता अनुरोध जमा करें",
+      "submitRequest": "अनुरोध भेजें",
       "checkStatusTitle": "अनुरोध स्थिति जांचें",
       "checkStatusButton": "स्थिति देखें",
       "inviteTokenLabel": "आमंत्रण सेटअप टोकन या URL *",
-      "inviteTokenPlaceholder": "टोकन या setup-password लिंक पेस्ट करें",
+      "inviteTokenPlaceholder": "आमंत्रण कोड या लिंक",
       "newPasswordLabel": "पासवर्ड (12+ अक्षर) *",
       "newPasswordPlaceholder": "मजबूत पासवर्ड बनाएं",
       "confirmPasswordLabel": "पासवर्ड की पुष्टि करें *",
       "confirmPasswordPlaceholder": "पासवर्ड दोबारा दर्ज करें",
-      "activateAccount": "आमंत्रण से खाता बनाएं",
-      "alreadyHaveAccount": "पहले से खाता है? साइन इन करें"
+      "activateAccount": "खाता सक्रिय करें",
+      "alreadyHaveAccount": "साइन इन पर वापस जाएं",
+      "accessTab": "एक्सेस मांगें",
+      "requestConsent": "मैं LCW की शर्तों और गोपनीयता नीति को स्वीकार करता/करती हूं और सक्रियता से पहले रोजगार व KYC सत्यापन की अनुमति देता/देती हूं।",
+      "privacyPolicy": "गोपनीयता नीति",
+      "hideSummary": "सारांश छिपाएं",
+      "viewSummary": "सारांश देखें",
+      "policySummary": "जानकारी LCW तकनीशियन पंजीकरण और सत्यापन के लिए उपयोग होती है। पूरी जानकारी के लिए गोपनीयता नीति देखें।"
     },
     "forgot": {
       "title": "टेक्नीशियन पासवर्ड रीसेट करें",
@@ -218,7 +231,9 @@
       "newPasswordLabel": "नया पासवर्ड (न्यूनतम 8 अक्षर) *",
       "newPasswordPlaceholder": "नया पासवर्ड दर्ज करें",
       "confirmResetButton": "पासवर्ड रीसेट की पुष्टि करें",
-      "backToLogin": "साइन इन पर वापस जाएं"
+      "backToLogin": "साइन इन पर वापस जाएं",
+      "recoveryTitle": "पासवर्ड रीसेट",
+      "recoveryNote": "LCW CRM एडमिन से पासवर्ड सेटअप आमंत्रण लें। नया पासवर्ड सेट करने के लिए इसे यहां इस्तेमाल करें।"
     },
     "validation": {
       "enterMobile": "साइन इन करने के लिए अपना पंजीकृत 10-अंकीय मोबाइल नंबर दर्ज करें।",
@@ -297,6 +312,12 @@
         "DRIVING_LICENCE": "ड्राइविंग लाइसेंस",
         "AADHAAR": "आधार"
       }
+    },
+    "connection": {
+      "check": "कनेक्शन जांचें",
+      "connected": "कनेक्टेड",
+      "rateLimited": "सर्वर सीमा पूरी हुई। बाद में कोशिश करें (429)।",
+      "mobilePlaceholder": "10 अंकों का मोबाइल"
     }
   },
   "jobs": {
@@ -695,5 +716,31 @@
     "LIFTS_ELEVATORS": "लिफ़्ट और एलिवेटर",
     "CCTV_SECURITY": "CCTV और सुरक्षा",
     "ELECTRICAL": "इलेक्ट्रिकल"
+  },
+  "paymentSlips": {
+    "intro": "आपके प्रोजेक्ट भुगतान और PDF पर्चियाँ।",
+    "search": "प्रोजेक्ट या जॉब कोड",
+    "refresh": "पर्चियाँ रीफ़्रेश करें",
+    "load": "भुगतान पर्चियाँ लोड करें",
+    "loadFailed": "भुगतान पर्चियाँ लोड नहीं हुईं।",
+    "downloadUnavailable": "इस ऐप में PDF डाउनलोड उपलब्ध नहीं है।",
+    "downloadFailed": "PDF सहेज नहीं सके।",
+    "saved": "भुगतान पर्ची सहेजी गई।",
+    "empty": "कोई भुगतान पर्ची नहीं मिली।",
+    "reference": "संदर्भ",
+    "download": "PDF डाउनलोड",
+    "previous": "पिछला",
+    "next": "अगला",
+    "status": {
+      "ISSUED": "जारी",
+      "VOIDED": "रद्द"
+    },
+    "type": {
+      "ADVANCE": "अग्रिम",
+      "MILESTONE": "चरण",
+      "FINAL": "अंतिम",
+      "EXTRA": "अतिरिक्त कार्य",
+      "REIMBURSEMENT": "प्रतिपूर्ति"
+    }
   }
 }

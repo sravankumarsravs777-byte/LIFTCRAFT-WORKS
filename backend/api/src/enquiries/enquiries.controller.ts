@@ -37,13 +37,14 @@ import {
 } from '../common/decorators/auth.decorators';
 import { EnquiriesService } from './enquiries.service';
 
-class SubmitPublicEnquiryDto {
+class BaseEnquiryDto {
   @IsString()
   @MinLength(2)
   @MaxLength(100)
   customerName: string;
 
   @IsString()
+  @MaxLength(40)
   mobile: string;
 
   @IsOptional()
@@ -57,11 +58,6 @@ class SubmitPublicEnquiryDto {
   @MinLength(2)
   @MaxLength(200)
   location: string;
-
-  @IsString()
-  @MinLength(10)
-  @MaxLength(2000)
-  projectDescription: string;
 
   @IsOptional()
   @IsArray()
@@ -123,7 +119,19 @@ class SubmitPublicEnquiryDto {
   websiteHoneypot?: string;
 }
 
-class CreateManualEnquiryDto extends SubmitPublicEnquiryDto {
+class SubmitPublicEnquiryDto extends BaseEnquiryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  projectDescription?: string;
+}
+
+class CreateManualEnquiryDto extends BaseEnquiryDto {
+  @IsString()
+  @MinLength(10)
+  @MaxLength(2000)
+  projectDescription: string;
+
   @IsOptional()
   @IsEnum(EnquirySource)
   source?: EnquirySource;

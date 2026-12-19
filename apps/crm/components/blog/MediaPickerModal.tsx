@@ -85,6 +85,7 @@ export function MediaPickerModal({
   const [items, setItems] = useState<MediaAssetItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState('');
   const [folder, setFolder] = useState<string>('');
   const [mimeGroup, setMimeGroup] = useState<'' | 'image' | 'video' | 'pdf'>(defaultMimeGroup);
   const [selected, setSelected] = useState<MediaAssetItem | null>(null);
@@ -115,7 +116,7 @@ export function MediaPickerModal({
       const qs = new URLSearchParams();
       if (folder) qs.set('folder', folder);
       if (mimeGroup) qs.set('mimeGroup', mimeGroup);
-      if (search.trim()) qs.set('search', search.trim());
+      if (submittedSearch.trim()) qs.set('search', submittedSearch.trim());
       qs.set('limit', '48');
       const res = await apiFetch<{ items: MediaAssetItem[] }>(`/media?${qs.toString()}`);
       setItems(res.items || []);
@@ -124,7 +125,7 @@ export function MediaPickerModal({
     } finally {
       setLoading(false);
     }
-  }, [open, folder, mimeGroup, search]);
+  }, [open, folder, mimeGroup, submittedSearch]);
 
   useEffect(() => {
     loadMedia();
@@ -320,9 +321,11 @@ export function MediaPickerModal({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setSubmittedSearch(search); } }}
             placeholder="Search by title, filename, tags..."
             className="w-64 rounded-lg border border-slate-200 px-3 py-1.5 text-xs focus:border-lcw-blue focus:outline-none"
           />
+          <button type="button" onClick={() => setSubmittedSearch(search)} className="rounded-lg bg-lcw-blue px-3 py-2 text-xs font-bold text-white">Search</button>
           <select
             value={mimeGroup}
             onChange={(e) => setMimeGroup(e.target.value as '' | 'image' | 'video' | 'pdf')}

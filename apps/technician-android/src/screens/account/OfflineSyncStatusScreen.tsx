@@ -28,6 +28,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
   const [mediaQueue, setMediaQueue] = useState<SyncMediaRow[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [lastResult, setLastResult] = useState<string | null>(null);
+  const [legacyDrafts, setLegacyDrafts] = useState(0);
 
   const loadQueue = useCallback(async () => {
     const [allOps, allMedia] = await Promise.all([
@@ -36,6 +37,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
     ]);
     setOps([...allOps].reverse());
     setMediaQueue(allMedia);
+    setLegacyDrafts(await offlineDb.getUnownedPendingCount());
   }, []);
 
   useEffect(() => {
@@ -48,10 +50,10 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
     };
   }, [loadQueue]);
 
-  async function handleSyncNow() {
+  async function handleSyncNow(operationIds?: string[]) {
     setSyncing(true);
     setLastResult(null);
-    const res = await syncEngine.syncNow().catch(() => null);
+    const res = await syncEngine.syncNow({ pull: false, operationIds }).catch(() => null);
     await loadQueue();
     if (res?.skippedOffline) {
       setLastResult(t('account.sync.offlineResult'));
@@ -68,7 +70,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
 
   async function handleRetryOne(operationId: string) {
     await offlineDb.retryOperation(operationId);
-    await handleSyncNow();
+    await handleSyncNow([operationId]);
   }
 
   const pendingOpsCount = ops.filter((o) => o.sync_status !== SyncStatus.SYNCED).length;
@@ -93,6 +95,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
             <LcwOnlineStatusBanner pendingSyncCount={pendingOpsCount} />
             <LcwCard>
               <Text style={styles.title}>{t('account.sync.title')}</Text>
+              {legacyDrafts > 0 && <Text style={styles.sub}>{legacyDrafts} older drafts are preserved but need LCW recovery to confirm their owner.</Text>}
               <Text style={styles.sub}>
                 {t('account.sync.lastSynced', {
                   value: session?.lastSyncedAt
@@ -118,7 +121,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
               )}
               <LcwButton
                 title={t('account.sync.syncNowBtn')}
-                onPress={handleSyncNow}
+                onPress={() => handleSyncNow()}
                 loading={syncing}
                 variant="blue"
               />

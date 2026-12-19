@@ -264,8 +264,7 @@ export default function EnquiriesPage() {
     setLoadingTable(true);
     setError(null);
     try {
-      const [res, statsRes] = await Promise.all([
-        fetchPaginated<EnquiryRecord>('/enquiries', {
+      const res = await fetchPaginated<EnquiryRecord>('/enquiries', {
           page,
           limit,
           search,
@@ -280,15 +279,12 @@ export default function EnquiriesPage() {
             followUpDue: filters.followUpDue,
             needsDuplicateReview: filters.needsDuplicateReview,
           },
-        }),
-        apiFetch<LeadStats>('/enquiries/stats').catch(() => null),
-      ]);
+        });
       setRows(res.data);
       setTotalRecords(res.totalRecords);
       setTotalPages(res.totalPages);
       setHasNextPage(res.hasNextPage);
       setHasPreviousPage(res.hasPreviousPage);
-      if (statsRes) setStats(statsRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load leads');
     } finally {
@@ -299,6 +295,11 @@ export default function EnquiriesPage() {
   useEffect(() => {
     loadEnquiries();
   }, [loadEnquiries]);
+
+  async function refreshLeadStats() {
+    try { setStats(await apiFetch<LeadStats>('/enquiries/stats')); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Unable to load lead statistics'); }
+  }
 
   async function handleCreateManual(e: React.FormEvent) {
     e.preventDefault();
@@ -639,7 +640,7 @@ export default function EnquiriesPage() {
       actions={
         <div className="flex flex-wrap gap-2">
           {isSuperAdmin && (
-            <Link
+            <Link prefetch={false}
               href="/settings/integrations"
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-lcw-navy hover:bg-slate-50"
             >
@@ -684,6 +685,7 @@ export default function EnquiriesPage() {
       )}
 
       {/* Omnichannel KPI Strip */}
+      <button type="button" onClick={() => void refreshLeadStats()} className="mb-3 rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load lead totals</button>
       {stats && (
         <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           <StatCard label="Total Leads" value={stats.totalLeads} icon="leads" accent="navy" />
@@ -700,6 +702,7 @@ export default function EnquiriesPage() {
       )}
 
       <DataTable
+          onRefresh={() => void loadEnquiries()}
         columns={columns}
         rows={rows}
         rowKey={(r) => r._id}
@@ -1077,7 +1080,7 @@ export default function EnquiriesPage() {
                       </button>
                     )}
                   {selected.convertedCustomerId && (
-                    <Link
+                    <Link prefetch={false}
                       href={`/quotations?new=1&customerId=${selected.convertedCustomerId}&enquiryId=${selected._id}`}
                       className="rounded-lg bg-lcw-blue px-4 py-1.5 text-xs font-bold text-white hover:opacity-95"
                     >

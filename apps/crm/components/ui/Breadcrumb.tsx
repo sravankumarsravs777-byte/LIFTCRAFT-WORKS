@@ -27,7 +27,7 @@ export function Breadcrumb({ items }: BreadcrumbProps) {
               />
             )}
             {item.href && !isLast ? (
-              <Link
+              <Link prefetch={false}
                 href={item.href}
                 className="truncate font-medium text-slate-500 transition-colors hover:text-lcw-navy"
               >

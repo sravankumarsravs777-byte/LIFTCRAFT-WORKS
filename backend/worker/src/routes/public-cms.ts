@@ -19,38 +19,12 @@ export function normalizeSlug(input: string): string {
     .replace(/^-|-$/g, '');
 }
 
-async function promoteDueScheduledContent(db: WorkerDb): Promise<void> {
-  const now = new Date();
-  await Promise.all([
-    db.updateMany(
-      COLLECTIONS.WEBSITE_PAGES,
-      {
-        status: WebsiteContentStatus.SCHEDULED,
-        scheduledPublishAt: { $lte: now },
-      },
-      {
-        $set: {
-          status: WebsiteContentStatus.PUBLISHED,
-          publishedAt: now,
-          updatedAt: now,
-        },
-      },
-    ),
-    db.updateMany(
-      COLLECTIONS.BLOG_POSTS,
-      {
-        status: WebsiteContentStatus.SCHEDULED,
-        scheduledPublishAt: { $lte: now },
-      },
-      {
-        $set: {
-          status: WebsiteContentStatus.PUBLISHED,
-          publishedAt: now,
-          updatedAt: now,
-        },
-      },
-    ),
-  ]);
+// A public GET must remain read-only. Scheduled content becomes visible when due.
+function publicStatusFilter(): Record<string, unknown> {
+  return { $or: [
+    { status: WebsiteContentStatus.PUBLISHED },
+    { status: WebsiteContentStatus.SCHEDULED, scheduledPublishAt: { $lte: new Date() } },
+  ] };
 }
 
 export const publicCmsRoutes = new Hono<{
@@ -58,14 +32,19 @@ export const publicCmsRoutes = new Hono<{
   Variables: AppVariables;
 }>();
 
+// Public website content must reflect every published edit or deletion on the next request.
+publicCmsRoutes.use('*', async (c, next) => {
+  await next();
+  c.header('Cache-Control', 'no-store');
+});
+
 publicCmsRoutes.get('/pages/:slug', async (c) => {
   const slug = normalizeSlug(c.req.param('slug'));
   const db = new WorkerDb(c.env);
-  await promoteDueScheduledContent(db);
 
   const page = await db.findOne(
     COLLECTIONS.WEBSITE_PAGES,
-    { slug, status: WebsiteContentStatus.PUBLISHED },
+    { slug, ...publicStatusFilter() },
     {
       projection: {
         slug: 1,
@@ -84,6 +63,7 @@ publicCmsRoutes.get('/pages/:slug', async (c) => {
 });
 
 publicCmsRoutes.get('/portfolio', async (c) => {
+  const limit = Math.min(50, Math.max(1, Number(c.req.query('limit')) || 50));
   const category = c.req.query('category');
   const filter: Record<string, unknown> = {
     status: WebsiteContentStatus.PUBLISHED,
@@ -94,6 +74,7 @@ publicCmsRoutes.get('/portfolio', async (c) => {
 
   const db = new WorkerDb(c.env);
   const items = await db.find(COLLECTIONS.PORTFOLIO_PROJECTS, filter, {
+    limit,
     sort: { featured: -1, publishedAt: -1 },
     projection: {
       projectCode: 1,
@@ -118,6 +99,7 @@ publicCmsRoutes.get('/portfolio', async (c) => {
 });
 
 publicCmsRoutes.get('/testimonials', async (c) => {
+  const limit = Math.min(50, Math.max(1, Number(c.req.query('limit')) || 50));
   const category = c.req.query('category');
   const filter: Record<string, unknown> = {
     status: WebsiteContentStatus.PUBLISHED,
@@ -132,6 +114,7 @@ publicCmsRoutes.get('/testimonials', async (c) => {
 
   const db = new WorkerDb(c.env);
   const items = await db.find(COLLECTIONS.TESTIMONIALS, filter, {
+    limit,
     sort: { featured: -1, publishedAt: -1 },
     projection: {
       testimonialCode: 1,
@@ -176,19 +159,16 @@ publicCmsRoutes.get('/blog-authors', async (c) => {
 publicCmsRoutes.get('/blog', async (c) => {
   const categoryOrSlug = c.req.query('category');
   const db = new WorkerDb(c.env);
-  await promoteDueScheduledContent(db);
 
-  const filter: Record<string, unknown> = {
-    status: WebsiteContentStatus.PUBLISHED,
-  };
+  const filter: Record<string, unknown> = { $and: [publicStatusFilter()] };
   if (categoryOrSlug) {
     if (Object.values(BlogCategory).includes(categoryOrSlug as BlogCategory)) {
       filter.category = categoryOrSlug;
     } else {
-      filter.$or = [
+      (filter.$and as Record<string, unknown>[]).push({ $or: [
         { categorySlug: normalizeSlug(categoryOrSlug) },
         { category: categoryOrSlug.toUpperCase().replace(/-/g, '_') },
-      ];
+      ] });
     }
   }
 
@@ -225,7 +205,6 @@ publicCmsRoutes.get('/blog', async (c) => {
 publicCmsRoutes.get('/blog/:slug', async (c) => {
   const slug = normalizeSlug(c.req.param('slug'));
   const db = new WorkerDb(c.env);
-  await promoteDueScheduledContent(db);
 
   const post = await db.findOne<{
     _id: unknown;
@@ -236,7 +215,16 @@ publicCmsRoutes.get('/blog/:slug', async (c) => {
     readingTimeMinutes?: number;
   }>(COLLECTIONS.BLOG_POSTS, {
     slug,
-    status: WebsiteContentStatus.PUBLISHED,
+    ...publicStatusFilter(),
+  }, {
+    projection: {
+      postCode:1,title:1,slug:1,category:1,categorySlug:1,excerpt:1,contentHtml:1,
+      coverImageUrl:1,coverAlt:1,coverCaption:1,coverCredit:1,coverFocalPoint:1,
+      authorName:1,authorRoleTitle:1,authorAvatarUrl:1,tags:1,relatedServiceSlugs:1,
+      downloadableResources:1,tocItems:1,wordCount:1,readingTimeMinutes:1,featured:1,
+      seoTitle:1,metaDescription:1,canonicalUrl:1,ogTitle:1,ogDescription:1,ogImageUrl:1,
+      noIndex:1,includeInSitemap:1,publishedAt:1,updatedAt:1,
+    },
   });
   if (!post) {
     return fail(c, 404, 'Blog article not found', 'NotFoundException');

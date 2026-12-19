@@ -21,7 +21,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LCW_BRAND } from '@lcw/shared';
-import { LcwNavGlyph } from './LcwIcons';
+import { LcwIcon, LcwNavGlyph } from './LcwIcons';
 
 export const colors = {
   ...LCW_BRAND.COLORS,
@@ -319,12 +319,11 @@ export function LcwOnlineStatusBanner({
   );
 }
 
-export type BottomNavTab = 'HOME' | 'JOBS' | 'SCAN' | 'SYNC' | 'PROFILE';
+export type BottomNavTab = 'HOME' | 'JOBS' | 'SCAN' | 'SYNC' | 'PAYMENTS' | 'PROFILE';
 
 export function LcwBottomNav({
   activeTab,
   navigation,
-  pendingSyncCount = 0,
   assignedJobsCount = 0,
 }: {
   activeTab: BottomNavTab;
@@ -396,7 +395,7 @@ export function LcwBottomNav({
         onPress={() => navigation.navigate('QrScanner')}
       >
         <View style={styles.scanFab}>
-          <Text style={styles.scanFabPlus}>+</Text>
+          <LcwIcon name="scan" size={25} color={colors.WHITE} />
         </View>
         <Text
           numberOfLines={1}
@@ -412,27 +411,13 @@ export function LcwBottomNav({
 
       <TouchableOpacity
         accessibilityRole="button"
-        accessibilityLabel={t('nav.sync')}
+        accessibilityLabel={t('nav.payments')}
         style={styles.bottomNavItem}
-        onPress={() => navigation.navigate('OfflineSyncStatus')}
+        onPress={() => navigation.navigate('PaymentSlips')}
       >
-        <View style={styles.navIconWrap}>
-          <LcwNavGlyph name="sync" active={activeTab === 'SYNC'} />
-          {pendingSyncCount > 0 && (
-            <View style={[styles.miniBadge, { backgroundColor: colors.WARNING_AMBER }]}>
-              <Text style={styles.miniBadgeText}>{pendingSyncCount}</Text>
-            </View>
-          )}
-        </View>
-        <Text
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          style={[
-            styles.bottomNavLabel,
-            activeTab === 'SYNC' && styles.bottomNavLabelActive,
-          ]}
-        >
-          {t('nav.sync')}
+        <LcwNavGlyph name="payments" active={activeTab === 'PAYMENTS'} />
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.bottomNavLabel, activeTab === 'PAYMENTS' && styles.bottomNavLabelActive]}>
+          {t('nav.payments')}
         </Text>
       </TouchableOpacity>
 

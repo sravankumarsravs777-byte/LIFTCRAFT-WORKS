@@ -551,13 +551,13 @@ export default function AgreementsPage() {
         <div className="flex flex-wrap items-center gap-2">
           {canWrite && (
             <>
-              <Link
+              <Link prefetch={false}
                 href="/agreements/editor"
                 className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95"
               >
                 + Create Agreement
               </Link>
-              <Link
+              <Link prefetch={false}
                 href="/agreements/editor?mode=manual"
                 className="rounded-lg border border-lcw-navy bg-lcw-navy px-4 py-2 text-xs font-bold text-white hover:bg-lcw-navy/90"
               >
@@ -566,7 +566,7 @@ export default function AgreementsPage() {
             </>
           )}
           {canManageTemplates && (
-            <Link
+            <Link prefetch={false}
               href="/agreements/templates"
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-lcw-navy hover:bg-slate-50"
             >
@@ -631,6 +631,7 @@ export default function AgreementsPage() {
 
       {/* Agreements Table */}
       <DataTable
+          onRefresh={() => void loadAgreements()}
         rows={rows}
         columns={columns}
         rowKey={(r) => r._id}
@@ -754,7 +755,7 @@ export default function AgreementsPage() {
                 Download PDF
               </button>
               {canWrite && (
-                <Link
+                <Link prefetch={false}
                   href={`/agreements/editor?id=${selectedAgreement._id}`}
                   className="rounded-lg border border-slate-300 px-3 py-1.5 font-bold text-lcw-navy"
                 >

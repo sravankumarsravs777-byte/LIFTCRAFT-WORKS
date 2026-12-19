@@ -1,60 +1,41 @@
-# Production Deployment, Backups, Costs & Signed APK Runbook
+# LCW Deployment, Backups & Signed APK Runbook
 
-> **Policy:** No paid external services or live deployments are provisioned without explicit project owner approval. Use this runbook when the owner approves staging or production rollout.
+> Approved hosted stack: Cloudflare Pages and Workers, MongoDB Atlas and Supabase Storage. Do not provision additional hosting or paid services without owner approval. Production promotion is separate from staging verification.
 
----
+## 1. Deployment architecture
 
-## 1. Domain & Subdomain Architecture
+| Surface | Production target | Staging / implementation |
+| --- | --- | --- |
+| Website | `https://liftcraftworks.in` | Cloudflare Pages `lcw-website`, `https://staging.lcw-website.pages.dev` |
+| CRM | `https://crm.liftcraftworks.in` | Cloudflare Pages `lcw-crm`, `https://staging.lcw-crm.pages.dev` |
+| Central API | `https://api.liftcraftworks.in/api/v1` (target, not yet verified live) | Cloudflare Worker `lcw-api-worker-staging`, `backend/worker` |
+| Database | MongoDB Atlas `lcw_production` | Isolated `lcw_staging` database and restricted DB user |
+| Media storage | Supabase Storage | `lcw-public-media` for public assets; `lcw-private-documents` for restricted files |
+| Android | Owner-approved signed APK | Separate staging API URL and QA APK |
 
-| Surface | Target Domain | Recommended Production Hosting | SSL / DNS |
-| :--- | :--- | :--- | :--- |
-| **Public Website** | `https://liftcraftworks.com` | Cloudflare Pages (`apps/website`) | Cloudflare DNS + Universal SSL (HTTPS everywhere) |
-| **CRM Web App** | `https://crm.liftcraftworks.com` | Always-on Node.js / Next.js host (`apps/crm`) | Cloudflare proxy + Full (Strict) TLS |
-| **Central API** | `https://api.liftcraftworks.com` | Always-on Node.js host (`backend/api`) | Cloudflare proxy + Full (Strict) TLS |
-| **Database** | Internal private connection | MongoDB Atlas (Replica Set) | TLS + IP allowlist / VPC peering |
-| **Media Storage** | Private & public buckets | Cloudflare R2 or AWS S3 | Private bucket policy for `lcw-private-kyc` |
-| **Android App** | Direct `.apk` download | Hosted signed release APK (`liftcraftworks.com` / CRM link) | SHA-256 checksum published alongside APK |
+The NestJS workspace `backend/api` is retained for development/testing and contract compatibility, not an additional cloud deployment. No legacy VM or external application host is needed in the intended architecture.
 
----
+## 2. Deployment and usage controls
 
-## 2. Free Dev vs. Production Hosting Costs, Limits & Backups
+- Build and validate the static Pages exports in GitHub Actions. The staging workflow sets the explicit staging Worker URL at build time and rejects local/legacy URLs.
+- Deploy the Worker to the staging environment only via the explicit staging workflow marker; do not use production credentials in staging.
+- Requests must be user-driven: sign-in, opening the required module, explicit refresh/search submission, upload or save. Do not enable periodic probes, background polling, automatic retry loops or speculative prefetch.
+- Use paginated/scoped reads, cached local UI state where appropriate and compressed technician photos. Never delete business records or unsynced outbox items just to reduce usage.
+- Review actual provider usage and storage limits in the dashboards. Do not assume free-tier capacity is unlimited, or upgrade a plan automatically.
+- Before production release, verify Worker parity, permissions, database write/read, file upload/download, Android real-device behavior, manual-request network behavior, and rotate previously exposed credentials. Confirm the production Worker and custom domain are available before switching clients. Do not move DNS before verification.
 
-| Component | Development / Testing (Free Tier) | Production Requirement & Risks | Approximate Cost & Renewal |
-| :--- | :--- | :--- | :--- |
-| **Domain (`liftcraftworks.com`)** | — | Auto-renew enabled + registrar lock | ~\$10–\$15 / year |
-| **Website (Cloudflare Pages)** | Free (500 builds/mo, unlimited static bandwidth) | Suitable for static/edge marketing website; monitor worker limits if SSR added | \$0 (Free) or \$20/mo Pro |
-| **CRM & Central API** | Free hobby tiers sleep after inactivity & have low upload/RAM limits | **Do not use sleeping free tiers in production.** Requires always-on Node instances (min 1 GB RAM API, 512 MB–1 GB CRM) for file uploads, cron/retention, and mobile sync | ~\$10–\$30 / month total |
-| **MongoDB Atlas** | M0 Free Tier (512 MB, shared CPU, **no automated continuous backups**) | **Production requires M10+ (or managed backups)** for automated daily snapshots, point-in-time recovery, and ACID transactions | ~\$57+/month (M10) or managed VPS with automated `mongodump` to encrypted R2/S3 |
-| **Object Storage (R2/S3)** | R2 Free Tier: 10 GB/mo storage, zero egress fees | Enforce client/server image compression; configure lifecycle purge rule for 90-day rejected KYC docs | \$0 up to 10 GB, then \$0.015/GB/mo |
-| **Uptime & Monitoring** | Free UptimeRobot / BetterStack checks on `/api/v1/health` | Alerting on 5xx spikes, disk usage, and TLS expiry | \$0–\$15 / month |
+## 3. Environment secrets checklist
 
----
+Use the environment-specific bindings in `backend/worker/wrangler.toml`. Set secrets via Wrangler/Cloudflare, not Git or client builds. See the [Worker README](../backend/worker/README.md).
 
-## 3. Environment Secrets Checklist (Production)
+- `MONGODB_URI`: environment-specific least-privilege Atlas account.
+- `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `KYC_ENCRYPTION_KEY`: independent, strong secrets per environment. Securely preserve the encryption key required to decrypt retained documents.
+- `SUPABASE_URL` and `SUPABASE_SECRET_KEY`: environment-appropriate server-only storage access. Never embed the secret key in the CRM, website or APK.
+- `CORS_ORIGINS`: exact deployed client origins only.
+- `NEXT_PUBLIC_API_BASE_URL`: explicit correct Worker URL for each Pages build. No fallback to a different live host.
+- `INITIAL_SUPER_ADMIN_*`: only for supported one-time initial setup in an empty environment; do not reset or recreate an existing account through bootstrap.
 
-Before starting `backend/api`, `apps/website`, or `apps/crm`, set unique strong secrets outside Git (see [.env.example](../.env.example)):
-- `NODE_ENV=production`
-- `MONGODB_URI` (Atlas SRV URI with replica set)
-- `JWT_ACCESS_SECRET` & `JWT_REFRESH_SECRET` (64+ random bytes each)
-- `KYC_ENCRYPTION_KEY` (32-byte / 64-hex-char secret — **back up securely in a password manager; losing it prevents decrypting stored KYC docs**)
-- `CORS_ORIGINS` must include the deployed CRM origin (for Railway, `https://lcwcrm-production.up.railway.app`) while preserving any other required origins. The API also adds this exact production CRM origin to its allowlist; it does not enable wildcard CORS.
-- On the CRM Railway service, set `NEXT_PUBLIC_API_BASE_URL=https://lcwapi-production.up.railway.app/api/v1` before building. The production client falls back to this API URL if the variable is absent; local development continues to default to localhost.
-- For one-time initial account creation only when the database has no Super Admin, configure all four variables on the API service: `INITIAL_SUPER_ADMIN_NAME`, `INITIAL_SUPER_ADMIN_MOBILE`, `INITIAL_SUPER_ADMIN_EMAIL`, and `INITIAL_SUPER_ADMIN_PASSWORD`. Mobile must be a valid Indian mobile number, email must be valid, and password must contain at least 8 characters (the value is not trimmed). If a Super Admin already exists, remove all four bootstrap variables from the API service; bootstrap stays disabled and does not change existing users. Never set only a subset or leave empty-valued placeholders in the API service.
-- Railway injects `PORT`; do not set a fixed production port. The API defaults to `4000` only for local development and serves the `/api/v1` prefix by default.
-
-### Railway workspace deployment commands
-
-For the API service, use the repository root as the Railway **Root Directory** (not `backend/api`), allowing pnpm to resolve the workspace and shared package:
-
-| Railway setting | Value |
-| --- | --- |
-| Install Command (if configured manually) | `pnpm install --frozen-lockfile` |
-| Build Command | `pnpm run build:shared && pnpm run build:api` |
-| Start Command | `pnpm --filter @lcw/api run start` |
-
-Set `NODE_ENV=production`, `MONGODB_URI`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `KYC_ENCRYPTION_KEY` on the **API service** in the correct Railway environment. Verify every value is non-empty in the deployed service environment, then redeploy. If no first-admin bootstrap is required, unset all four `INITIAL_SUPER_ADMIN_*` variables there. A successful image build alone does not establish that the API started; verify `/api/v1/health`, `/api/v1/health/live`, and `/api/v1/health/ready` after deployment.
-
-For the CRM service, set `NEXT_PUBLIC_API_BASE_URL=https://lcwapi-production.up.railway.app/api/v1` on the **CRM service before its build**, then rebuild and deploy that service. The variable is embedded at build time by Next.js.
+Validate the deployment by an explicit manual health/ready request, then the approved application smoke tests; do not schedule routine health pings.
 
 ### Super Admin credential recovery
 
@@ -86,11 +67,11 @@ The API normalizes the number using the shared Indian-mobile validator, checks f
 
 ---
 
-## 4. Backup & Disaster Recovery Procedure
+## 4. Backup & disaster recovery
 
-1. **Database Backups:** Daily automated snapshots + weekly restore drill into an isolated staging cluster.
-2. **Object Storage Versioning:** Enable bucket versioning on `lcw-private-kyc` and `lcw-operations-media`; enforce 90-day purge only on rejected/abandoned KYC documents (`retentionExpiresAt`).
-3. **Pre-Release Smoke Verification:** Verify `/api/v1/health`, CRM login, Website enquiry submission (`LCW-ENQ-*`), and Technician APK sync before promoting DNS.
+1. Verify the backup and restore process available on the current Atlas plan; retain encrypted owner-approved backups of necessary business records, with an isolated restore test before production release.
+2. Preserve required private/public Supabase objects and their metadata. Verify access control, backup coverage and tested restoration; do not purge KYC or customer files without an approved retention policy and dependency review.
+3. Verify health, CRM login, website enquiry submission and APK sync with isolated staging data before production promotion.
 
 ---
 
@@ -102,7 +83,7 @@ The API normalizes the number using the shared Indian-mobile validator, checks f
    ```powershell
    keytool -genkeypair -v -storetype PKCS12 -keystore lcw-release.keystore -alias lcw-technician -keyalg RSA -keysize 2048 -validity 10000
    ```
-2. **Configure Release Signing** via environment variables (`LCW_UPLOAD_STORE_FILE`, `LCW_UPLOAD_KEY_ALIAS`, `LCW_UPLOAD_STORE_PASSWORD`, `LCW_UPLOAD_KEY_PASSWORD`) or an untracked `apps/technician-android/android/keystore.properties` file containing those four keys (do not place release passwords in tracked `gradle.properties`), and point `apps/technician-android/src/services/api-client.ts` (or Profile settings) to `https://api.liftcraftworks.com/api/v1`. Release builds refuse to proceed without explicit release signing credentials and never fall back to `debug.keystore`.
+2. **Configure Release Signing** via environment variables (`LCW_UPLOAD_STORE_FILE`, `LCW_UPLOAD_KEY_ALIAS`, `LCW_UPLOAD_STORE_PASSWORD`, `LCW_UPLOAD_KEY_PASSWORD`) or an untracked `apps/technician-android/android/keystore.properties` file containing those four keys (do not place release passwords in tracked `gradle.properties`), and point `apps/technician-android/src/services/api-client.ts` (or Profile settings) to the verified API URL for the intended environment. Use `https://api.liftcraftworks.in/api/v1` only after the production API is verified live. Release builds refuse to proceed without explicit release signing credentials and never fall back to `debug.keystore`.
 3. **Build Signed Release APK:**
    ```powershell
    cd apps/technician-android/android

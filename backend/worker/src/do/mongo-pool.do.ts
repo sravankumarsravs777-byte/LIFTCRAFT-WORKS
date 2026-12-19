@@ -110,6 +110,9 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
         db.collection('invoices').createIndex({ status: 1, createdAt: -1 }),
         db.collection('invoices').createIndex({ customerId: 1, status: 1 }),
         db.collection('invoices').createIndex({ dueDate: 1 }),
+        db.collection('technicianPaymentSlips').createIndex({ technicianId: 1, createdAt: -1 }),
+        db.collection('technicianPaymentSlips').createIndex({ projectCode: 1, createdAt: -1 }),
+        db.collection('technicianPaymentSlips').createIndex({ createdAt: -1 }),
         db.collection('payments').createIndex({ createdAt: -1 }),
         db.collection('payments').createIndex({ customerId: 1, createdAt: -1 }),
         db.collection('expenses').createIndex({ createdAt: -1 }),
@@ -165,7 +168,8 @@ export class MongoPoolDO extends DurableObject<WorkerEnv> {
       ),
       db.collection('technicianRegistrationRequests').createIndex(
         { activeRegistrationKey: 1 },
-        { unique: true, sparse: true },
+        // Match the existing Mongoose schema and Atlas index; do not drop or rebuild it.
+        { unique: true, partialFilterExpression: { activeRegistrationKey: { $type: 'string' } } },
       ),
       db.collection('technicianRegistrationRequests').createIndex(
         { status: 1, submittedAt: -1 },

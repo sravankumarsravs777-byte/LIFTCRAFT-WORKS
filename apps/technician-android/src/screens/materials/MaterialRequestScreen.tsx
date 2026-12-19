@@ -40,6 +40,8 @@ export function MaterialRequestScreen({
   const [photo, setPhoto] = useState<PickedImageFile | null>(null);
   const [requests, setRequests] = useState<CachedMaterialRequestRow[]>([]);
   const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState('');
 
   const loadRequests = useCallback(async () => {
     const [reqs, cachedJobs] = await Promise.all([
@@ -48,17 +50,23 @@ export function MaterialRequestScreen({
     ]);
     setRequests(reqs);
     setJobs(cachedJobs);
-    if (cachedJobs.length > 0) {
-      setSelectedJobId((prev) => prev || cachedJobs[0].id);
-    }
+    setSelectedJobId(prev => cachedJobs.some(job => job.id === prev) ? prev : '');
   }, []);
 
   useEffect(() => {
     loadRequests();
   }, [loadRequests]);
 
+  async function refreshMaterials() {
+    if (refreshing) return;
+    setRefreshing(true); setRefreshError('');
+    try { const result = await syncEngine.syncNow({ scope: 'materials', push: false }); if (result.skippedOffline) setRefreshError('Offline. Showing saved requests.'); await loadRequests(); }
+    catch { setRefreshError('Unable to refresh material requests.'); }
+    finally { setRefreshing(false); }
+  }
+
   async function handleSubmit() {
-    if (!selectedJobId || !materialName.trim() || !unit.trim() || Number(quantity) <= 0) return;
+    if (!jobs.some(job => job.id === selectedJobId) || !materialName.trim() || !unit.trim() || Number(quantity) <= 0) return;
     setSaving(true);
     const opId = generateOperationId('mat');
     await offlineDb.enqueueOperation({
@@ -84,7 +92,7 @@ export function MaterialRequestScreen({
           ]
         : [],
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     setMaterialName('');
     setQuantity('1');
     setDescription('');
@@ -94,29 +102,42 @@ export function MaterialRequestScreen({
   }
 
   async function handleConfirmReceipt(req: CachedMaterialRequestRow) {
+    const opId = generateOperationId('mat-rec');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('mat-rec'),
+      operationId: opId,
       entityType: 'MATERIAL_RECEIPT',
       payload: {
         materialRequestId: req.id,
         receivedQty: req.dispatched_qty,
       },
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     await loadRequests();
+  }
+
+  async function handleReturn(req: CachedMaterialRequestRow) {
+    if (saving || req.remaining_qty <= 0) return;
+    setSaving(true);
+    try {
+      const opId = generateOperationId('mat-return');
+      await offlineDb.enqueueOperation({ operationId: opId, entityType: 'MATERIAL_RETURN', payload: { materialRequestId: req.id, quantity: req.remaining_qty } });
+      await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
+      await loadRequests();
+    } finally { setSaving(false); }
   }
 
   async function handleLogUsage(req: CachedMaterialRequestRow) {
     if (req.remaining_qty <= 0) return;
+    const opId = generateOperationId('mat-use');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('mat-use'),
+      operationId: opId,
       entityType: 'MATERIAL_USAGE',
       payload: {
         materialRequestId: req.id,
         usedQty: 1,
       },
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     await loadRequests();
   }
 
@@ -222,7 +243,8 @@ export function MaterialRequestScreen({
         />
       </LcwCard>
 
-      {requests.map((r) => (
+      <LcwCard><LcwButton title="Refresh material requests" onPress={refreshMaterials} loading={refreshing} variant="outline" />{refreshError ? <Text accessibilityRole="alert">{refreshError}</Text> : null}</LcwCard>
+      {requests.filter(r => !initialJobId || r.job_id === initialJobId).map((r) => (
         <LcwCard key={r.id}>
           <View style={styles.rowBetween}>
             <Text style={styles.code}>{r.request_code}</Text>
@@ -240,6 +262,8 @@ export function MaterialRequestScreen({
               rem: r.remaining_qty,
             })}
           </Text>
+          {!!r.returned_qty && <Text style={styles.qtyText}>Returned: {r.returned_qty}</Text>}
+          {!!r.return_status && <LcwBadge text={'RETURN ' + r.return_status} />}
           {r.workflow_status === 'DISPATCHED' && (
             <LcwButton
               title={t('materials.confirmReceiptBtn', {
@@ -251,12 +275,12 @@ export function MaterialRequestScreen({
             />
           )}
           {['RECEIVED', 'PARTIALLY_USED'].includes(r.workflow_status) &&
-            r.remaining_qty > 0 && (
-              <LcwButton
+            r.remaining_qty > 0 && !['PENDING','PROCESSING'].includes(r.return_status || '') && (
+              <><LcwButton
                 title={t('materials.logUsageBtn', { unit: r.unit })}
                 onPress={() => handleLogUsage(r)}
                 variant="outline"
-              />
+              /><LcwButton title={'Request return of ' + r.remaining_qty + ' ' + r.unit} onPress={() => handleReturn(r)} loading={saving} variant="outline" /></>
             )}
         </LcwCard>
       ))}

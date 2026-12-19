@@ -221,7 +221,7 @@ export async function authorizedFetch(
   return res;
 }
 
-export async function apiFetch<T>(
+async function apiFetchOnce<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
@@ -238,6 +238,23 @@ export async function apiFetch<T>(
     throw new ApiError(message, res.status);
   }
   return json.data as T;
+}
+
+// Only concurrent identical authenticated, ordinary GETs are shared. Never cache
+// completed data, mix sessions, merge mutations or suppress explicit retries.
+const inFlightReads = new Map<string, Promise<unknown>>();
+
+export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const { accessToken } = getStoredTokens();
+  const ordinaryGet = Object.keys(options).every((key) => key === 'method') && (!options.method || options.method.toUpperCase() === 'GET');
+  const key = ordinaryGet && accessToken ? accessToken + '\n' + path : null;
+  if (!key) return apiFetchOnce<T>(path, options);
+  const existing = inFlightReads.get(key);
+  if (existing) return existing as Promise<T>;
+  const request = apiFetchOnce<T>(path, options);
+  inFlightReads.set(key, request);
+  try { return await request; }
+  finally { if (inFlightReads.get(key) === request) inFlightReads.delete(key); }
 }
 
 export async function fetchPaginated<T>(
@@ -257,7 +274,7 @@ export async function downloadApiFile(
 ): Promise<void> {
   const res = await authorizedFetch(path);
   if (!res.ok) {
-    throw new ApiError(`Failed to download file (${res.status})`, res.status);
+    throw new ApiError(await apiResponseError(res, 'Failed to download file'), res.status);
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -267,5 +284,14 @@ export async function downloadApiFile(
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  // Do not revoke the URL before the browser has started reading the file.
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+
+// Binary endpoints return the same JSON error envelope as other LCW requests.
+export async function apiResponseError(res: Response, fallback: string): Promise<string> {
+  const body = await res.json().catch(() => null);
+  const msg = Array.isArray(body?.message) ? body.message.join(', ') : body?.message;
+  return typeof msg === 'string' && msg.trim() ? msg : `${fallback} (${res.status})`;
+}
+

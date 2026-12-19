@@ -13,6 +13,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
+import { registrationDivision } from '../lib/technician-department';
 import { hashPasswordPbkdf2, sha256Hex } from '../lib/crypto';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
 import { fail, ok } from '../lib/http';
@@ -94,8 +95,10 @@ interface RegistrationRequestRecord {
   status: RegistrationStatus;
   rejectionReason?: string;
   informationRequest?: string;
+  claimTokenHash?: string;
   documents?: Array<{
-    category: 'IDENTITY_PROOF';
+    category: 'IDENTITY_PROOF' | 'PROFILE_PHOTO';
+    slot?: 'PROFILE_PHOTO' | 'IDENTITY_FRONT' | 'IDENTITY_BACK';
     documentType: string;
     bucket: string;
     storageKey: string;
@@ -147,7 +150,7 @@ const registrationSchema = z
     emergencyContact: optionalEmergencyContactSchema,
     experienceYears: z.number().finite().min(0).max(60),
     skills: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
-    preferredDepartment: z.string().trim().min(2).max(100),
+    preferredDepartment: z.string().trim().min(2).max(100).refine(v => Boolean(registrationDivision(v)), 'Select a valid department'),
     consentAccepted: z.literal(true),
   })
   .refine(
@@ -158,6 +161,7 @@ const registrationSchema = z
   );
 
 const registrationStatusSchema = z.object({
+  claimToken: z.string().min(32).max(128).optional(),
   requestId: z.string().trim().min(1),
   mobile: z.string().trim().min(10).max(15),
 });
@@ -249,11 +253,13 @@ function publicRegistrationRequest(request: RegistrationRequestRecord) {
   const {
     documents: storedDocuments,
     activeRegistrationKey: _activeRegistrationKey,
+    claimTokenHash: _claimTokenHash,
     approvalAttemptStartedAt: _approvalAttemptStartedAt,
     ...publicFields
   } = request;
   const documents = (storedDocuments || []).map((document) => ({
     category: document.category,
+    slot: document.slot,
     documentType: document.documentType,
     mimeType: document.mimeType,
     sizeBytes: document.sizeBytes,
@@ -322,42 +328,69 @@ async function createTechnicianAccount(
     COLLECTIONS.TECHNICIANS,
     { $or: [{ mobile: input.mobile }, { email: input.email }] },
   );
-  if (existingUser || existingTechnician) {
-    throw new Error('DUPLICATE_TECHNICIAN');
-  }
-
   const role = await db.findOne<{ _id: unknown }>(COLLECTIONS.ROLES, {
     name: UserRole.TECHNICIAN,
   });
   if (!role) throw new Error('TECHNICIAN_ROLE_MISSING');
 
-  const now = new Date();
-  const randomPassword = randomSecret();
-  const passwordHash = await hashPasswordPbkdf2(randomPassword);
-  const userInsert = await db.insertOne(COLLECTIONS.USERS, {
-    fullName: input.fullName,
-    mobile: input.mobile,
-    email: input.email,
-    passwordHash,
-    userType: UserType.TECHNICIAN,
-    roleId: role._id,
-    department: input.department,
-    status: UserStatus.ACTIVE,
-    refreshTokenHashes: [],
-    createdAt: now,
-    updatedAt: now,
-  });
+  // Resume only an account explicitly tied to this same registration and identity.
+  // Never treat a mobile OR email match alone as authorization to reuse an account.
+  const resumableUser = existingUser && input.source === 'REGISTRATION' &&
+    Boolean(input.registrationRequestId) &&
+    existingUser.registrationRequestId === input.registrationRequestId &&
+    existingUser.mobile === input.mobile && existingUser.email === input.email &&
+    existingUser.userType === UserType.TECHNICIAN &&
+    String(existingUser.roleId) === String(role._id) &&
+    existingUser.status === UserStatus.ACTIVE;
+  if (existingTechnician) {
+    if (resumableUser && existingTechnician.registrationRequestId === input.registrationRequestId &&
+        existingTechnician.mobile === input.mobile && existingTechnician.email === input.email &&
+        String(existingTechnician.userId) === String(existingUser!._id)) {
+      return { userId: existingUser!._id, technicianId: existingTechnician._id, technicianCode: existingTechnician.technicianCode };
+    }
+    throw new Error('DUPLICATE_TECHNICIAN');
+  }
+  if (existingUser && !resumableUser) throw new Error('DUPLICATE_TECHNICIAN');
 
-  const technicianCode = await db.nextCode(
-    'TECH',
-    LCW_ID_PREFIXES.TECHNICIAN,
-  );
+  // Older imported data can have codes ahead of the counter. Skip occupied
+  // codes before inserting a login account; the database's unique index stays in place.
+  let technicianCode = '';
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const candidate = await db.nextCode('TECH', LCW_ID_PREFIXES.TECHNICIAN);
+    if (!(await db.findOne(COLLECTIONS.TECHNICIANS, { technicianCode: candidate }))) {
+      technicianCode = candidate;
+      break;
+    }
+  }
+  if (!technicianCode) throw new Error('TECHNICIAN_CODE_ALLOCATION_FAILED');
+
+  const now = new Date();
+  let userId: unknown = existingUser?._id;
+  if (!resumableUser) {
+    const passwordHash = await hashPasswordPbkdf2(randomSecret());
+    const userInsert = await db.insertOne(COLLECTIONS.USERS, {
+      fullName: input.fullName,
+      mobile: input.mobile,
+      email: input.email,
+      passwordHash,
+      userType: UserType.TECHNICIAN,
+      roleId: role._id,
+      department: input.department,
+      status: UserStatus.ACTIVE,
+      refreshTokenHashes: [],
+      ...(input.registrationRequestId ? { registrationRequestId: input.registrationRequestId } : {}),
+      createdAt: now,
+      updatedAt: now,
+    });
+    userId = userInsert.insertedId;
+  }
+
   const split = splitFullName(input.fullName);
   const firstName = input.firstName?.trim() || split.firstName;
   const lastName = input.lastName?.trim() || split.lastName;
   const technicianInsert = await db.insertOne(COLLECTIONS.TECHNICIANS, {
     technicianCode,
-    userId: userInsert.insertedId,
+    userId,
     firstName,
     lastName,
     fullName: input.fullName,
@@ -387,7 +420,7 @@ async function createTechnicianAccount(
   });
 
   return {
-    userId: userInsert.insertedId,
+    userId,
     technicianId: technicianInsert.insertedId,
     technicianCode,
   };
@@ -437,11 +470,22 @@ technicianOnboardingRoutes.post(
   '/auth/technician/register',
   rateLimit('auth-tech-registration', 10, 60_000),
   async (c) => {
-    const parsed = registrationSchema.safeParse(await c.req.json().catch(() => null));
+    const isPhotoRegistration = (c.req.header('content-type') || '').includes('multipart/form-data');
+    const form = isPhotoRegistration ? await c.req.parseBody().catch(() => null) : null;
+    let raw: unknown;
+    try { raw = isPhotoRegistration ? JSON.parse(String(form?.details || '')) : await c.req.json(); } catch { raw = null; }
+    const parsed = registrationSchema.safeParse(raw);
     if (!parsed.success) {
       return fail(c, 400, 'Complete and valid registration details are required', 'BadRequestException');
     }
     const dto = parsed.data;
+    const slots = ['PROFILE_PHOTO', 'IDENTITY_FRONT', 'IDENTITY_BACK'] as const;
+    const identityType = form?.identityType;
+    if (isPhotoRegistration && (!form || typeof identityType !== 'string' ||
+      !['AADHAAR', 'VOTER_ID', 'DRIVING_LICENCE', 'PASSPORT'].includes(identityType) ||
+      slots.some(slot => !(form[slot] instanceof File) || (form[slot] as File).size > 5 * 1024 * 1024))) {
+      return fail(c, 400, 'Select a profile photo and front/back identity photos (max 5 MB each)', 'BadRequestException');
+    }
     const splitFromFull = dto.fullName ? splitFullName(dto.fullName) : undefined;
     const firstName = (dto.firstName || splitFromFull?.firstName || '').trim();
     const lastName = (dto.lastName || splitFromFull?.lastName || '').trim();
@@ -484,6 +528,7 @@ technicianOnboardingRoutes.post(
         TechnicianRegistrationStatus.NEEDS_INFORMATION,
       ].includes(existingRequest.status)
     ) {
+      if (isPhotoRegistration || existingRequest.claimTokenHash) return fail(c, 409, 'Registration already submitted; contact LCW for status.', 'ConflictException');
       return ok(c, {
         request: publicRegistrationRequest(existingRequest),
         duplicate: true,
@@ -498,10 +543,21 @@ technicianOnboardingRoutes.post(
       'TECHREG',
       LCW_ID_PREFIXES.TECHNICIAN_REGISTRATION,
     );
-    const inserted = await db.insertOne(
+    const claimToken = isPhotoRegistration ? randomSecret() : undefined;
+    const documents: NonNullable<RegistrationRequestRecord['documents']> = [];
+    let inserted;
+    try {
+      if (isPhotoRegistration && form) {
+        for (const slot of slots) {
+          const stored = await uploadFileToSupabase(c.env, form[slot] as File, { bucket: 'private', folder: `technician-registration/${requestCode}`, allowedMimes: ['image/jpeg', 'image/png', 'image/webp'] });
+          documents.push({ category: slot === 'PROFILE_PHOTO' ? 'PROFILE_PHOTO' : 'IDENTITY_PROOF', slot, documentType: slot === 'PROFILE_PHOTO' ? 'PROFILE_PHOTO' : String(identityType), ...stored, uploadedAt: now });
+        }
+      }
+      inserted = await db.insertOne(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       {
         requestCode,
+        ...(claimToken ? { claimTokenHash: await sha256Hex(claimToken), documents } : {}),
         firstName,
         lastName,
         fullName,
@@ -522,6 +578,10 @@ technicianOnboardingRoutes.post(
         updatedAt: now,
       },
     );
+    } catch (err) {
+      await Promise.all(documents.map(doc => deleteFromSupabase(c.env, doc.bucket, doc.storageKey).catch(() => undefined)));
+      throw err;
+    }
     const request = await db.findOne<RegistrationRequestRecord>(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       { _id: inserted.insertedId },
@@ -535,7 +595,8 @@ technicianOnboardingRoutes.post(
       afterState: { requestCode, mobile, status: request.status },
     });
 
-    return ok(c, { request: publicRegistrationRequest(request) }, 201);
+    c.header('Cache-Control', 'no-store');
+    return ok(c, { request: publicRegistrationRequest(request), ...(claimToken ? { claimToken } : {}) }, 201);
   },
 );
 
@@ -564,10 +625,40 @@ technicianOnboardingRoutes.post(
     if (!request) {
       return fail(c, 404, 'Registration request not found', 'NotFoundException');
     }
+    if (request.claimTokenHash && (!parsed.data.claimToken || await sha256Hex(parsed.data.claimToken) !== request.claimTokenHash)) return fail(c, 404, 'Registration request not found', 'NotFoundException');
+    c.header('Cache-Control', 'no-store');
     return ok(c, { request: publicRegistrationRequest(request) });
   },
 );
 
+technicianOnboardingRoutes.post('/auth/technician/registration/correction', rateLimit('registration-correction', 8, 60000), async (c) => {
+  const form = await c.req.parseBody();
+  const id = typeof form.requestId === 'string' ? toObjectId(form.requestId) : null;
+  const token = typeof form.claimToken === 'string' ? form.claimToken : '';
+  if (!id || token.length < 32 || token.length > 128) return fail(c, 404, 'Request not found', 'NotFoundException');
+  const db = new WorkerDb(c.env);
+  const request = await db.findOne<RegistrationRequestRecord>(COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS, { _id: id, claimTokenHash: await sha256Hex(token), status: TechnicianRegistrationStatus.NEEDS_INFORMATION });
+  if (!request) return fail(c, 404, 'Editable request not found', 'NotFoundException');
+  const slots = (['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK'] as const).filter(slot => form[slot] instanceof File);
+  if (!slots.length) return fail(c, 400, 'Select at least one corrected photo', 'BadRequestException');
+  const documents: NonNullable<RegistrationRequestRecord['documents']> = [];
+  let updated: RegistrationRequestRecord | null = null;
+  try {
+    for (const slot of slots) {
+      const previous = request.documents?.find(doc => doc.slot === slot);
+      if (!previous) throw new Error('Original document slot missing');
+      const stored = await uploadFileToSupabase(c.env, form[slot] as File, { bucket: 'private', folder: 'technician-registration/' + request.requestCode, allowedMimes: ['image/jpeg','image/png','image/webp'] });
+      documents.push({ category: previous.category, slot, documentType: previous.documentType, ...stored, uploadedAt: new Date() });
+    }
+    updated = await db.findOneAndUpdate<RegistrationRequestRecord>(COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS, { _id: id, status: TechnicianRegistrationStatus.NEEDS_INFORMATION, updatedAt: request.updatedAt }, { $set: { documents: [...(request.documents || []).filter(d => !documents.some(n => n.slot === d.slot)), ...documents], status: TechnicianRegistrationStatus.PENDING_APPROVAL, updatedAt: new Date() } });
+    if (!updated) return fail(c, 409, 'Request changed; refresh', 'ConflictException');
+  } finally {
+    if (!updated) for (const d of documents) await deleteFromSupabase(c.env, d.bucket, d.storageKey).catch(() => undefined);
+  }
+  for (const d of request.documents || []) if (documents.some(n => n.slot === d.slot && n.storageKey !== d.storageKey)) await deleteFromSupabase(c.env, d.bucket, d.storageKey).catch(() => undefined);
+  await recordAuditLog(db, { action: 'REGISTRATION_DOCUMENT_CORRECTED', entityType: 'TechnicianRegistrationRequest', entityId: String(id), afterState: { slots } });
+  return ok(c, { request: publicRegistrationRequest(updated) });
+});
 technicianOnboardingRoutes.post(
   '/auth/technician/registration/document',
   rateLimit('auth-tech-registration-document', 10, 60_000),
@@ -604,6 +695,7 @@ technicianOnboardingRoutes.post(
       return fail(c, 409, 'Registration request is no longer editable', 'ConflictException');
     }
 
+    if (request.claimTokenHash) return fail(c, 409, 'Photo registration is not editable through the legacy upload route; contact LCW.', 'ConflictException');
     const stored = await uploadFileToSupabase(c.env, file, {
       bucket: 'private',
       folder: `technician-registration/${request.requestCode}`,
@@ -660,6 +752,39 @@ technicianOnboardingRoutes.post(
   },
 );
 
+// A short PIN is never accepted as a standalone password. Enrollment requires
+// an approved one-time invite and creates an unguessable, device-held credential.
+technicianOnboardingRoutes.post(
+  '/auth/technician/setup-pin',
+  rateLimit('auth-tech-pin-setup', 10, 60_000),
+  async (c) => {
+    const parsed = z.object({ token: z.string().trim().min(32), pin: z.string().regex(/^\d{6}$/) }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return fail(c, 400, 'A valid invitation and six-digit PIN are required', 'BadRequestException');
+    const tokenHash = await sha256Hex(parsed.data.token);
+    const db = new WorkerDb(c.env);
+    const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
+      passwordSetupTokenHash: tokenHash, passwordSetupExpiresAt: { $gt: new Date() },
+      userType: UserType.TECHNICIAN, status: UserStatus.ACTIVE,
+    });
+    if (!user) return fail(c, 400, 'Setup invitation is invalid or expired', 'BadRequestException');
+    const technician = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { userId: user._id, verificationStatus: VerificationStatus.VERIFIED, isActive: true });
+    if (!technician) return fail(c, 403, 'Technician approval is required', 'ForbiddenException');
+    const deviceSecret = randomSecret();
+    const pinDeviceHash = await sha256Hex(deviceSecret);
+    const passwordHash = await hashPasswordPbkdf2(parsed.data.pin + ':' + deviceSecret);
+    const updated = await db.updateOne(COLLECTIONS.USERS, {
+      _id: user._id, passwordSetupTokenHash: tokenHash, passwordSetupExpiresAt: { $gt: new Date() }, status: UserStatus.ACTIVE,
+    }, {
+      $set: { passwordHash, pinDeviceHash, pinFailedAttempts: 0, credentialMode: 'DEVICE_PIN', refreshTokenHashes: [], updatedAt: new Date() },
+      $unset: { passwordSetupTokenHash: '', passwordSetupExpiresAt: '', resetTokenHash: '', resetTokenExpiresAt: '' },
+    });
+    if (updated.matchedCount !== 1) return fail(c, 409, 'Setup invitation was already used', 'ConflictException');
+    await recordAuditLog(db, { actorUserId: String(user._id), action: 'TECHNICIAN_DEVICE_PIN_ENROLLED', entityType: 'Technician', entityId: String(technician._id) });
+    c.header('Cache-Control', 'no-store');
+    return ok(c, { setupComplete: true, mobile: user.mobile, deviceSecret }, 201);
+  },
+);
+
 technicianOnboardingRoutes.post(
   '/auth/technician/setup-password',
   rateLimit('auth-tech-password-setup', 10, 60_000),
@@ -673,6 +798,8 @@ technicianOnboardingRoutes.post(
     const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
       passwordSetupTokenHash: tokenHash,
       passwordSetupExpiresAt: { $gt: new Date() },
+      userType: UserType.TECHNICIAN,
+      credentialMode: { $ne: 'DEVICE_PIN' },
     });
     if (!user) {
       return fail(c, 400, 'Setup invitation is invalid or expired', 'BadRequestException');
@@ -945,21 +1072,16 @@ technicianOnboardingRoutes.patch(
     const technician = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { _id: id });
     if (!technician) return fail(c, 404, 'Technician not found', 'NotFoundException');
     const isActive = Boolean(body.isActive);
-    await db.updateOne(
-      COLLECTIONS.TECHNICIANS,
-      { _id: id },
-      { $set: { isActive, updatedAt: new Date() } },
-    );
-    await db.updateOne(
-      COLLECTIONS.USERS,
-      { _id: technician.userId },
-      {
-        $set: {
-          status: isActive ? UserStatus.ACTIVE : UserStatus.INACTIVE,
-          updatedAt: new Date(),
-        },
-      },
-    );
+    if (!isActive) {
+      await db.updateOne(COLLECTIONS.USERS, { _id: technician.userId }, {
+        $set: { status: UserStatus.INACTIVE, refreshTokenHashes: [], sessionVersion: crypto.randomUUID(), passwordHash: await hashPasswordPbkdf2(randomSecret()), updatedAt: new Date() },
+        $unset: { passwordSetupTokenHash: '', passwordSetupExpiresAt: '', resetTokenHash: '', resetTokenExpiresAt: '', pinDeviceHash: '', pinFailedAttempts: '' },
+      });
+      await db.updateOne(COLLECTIONS.TECHNICIANS, { _id: id }, { $set: { isActive: false, updatedAt: new Date() } });
+    } else {
+      await db.updateOne(COLLECTIONS.TECHNICIANS, { _id: id }, { $set: { isActive: true, updatedAt: new Date() } });
+      await db.updateOne(COLLECTIONS.USERS, { _id: technician.userId }, { $set: { status: UserStatus.ACTIVE, updatedAt: new Date() } });
+    }
     const actor = c.get('user')!;
     await recordAuditLog(db, {
       actorUserId: actor.userId,
@@ -984,6 +1106,7 @@ technicianOnboardingRoutes.post(
     const db = new WorkerDb(c.env);
     const technician = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { _id: id });
     if (!technician) return fail(c, 404, 'Technician not found', 'NotFoundException');
+    if (technician.isActive === false) return fail(c, 409, 'Activate technician before inviting', 'ConflictException');
     const invitation = await issuePasswordSetupInvitation(
       db,
       c.env,
@@ -1099,7 +1222,8 @@ technicianOnboardingRoutes.get(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       { _id: id },
     );
-    const document = request?.documents?.[0];
+    const slot = c.req.query('slot');
+    const document = slot ? request?.documents?.find(doc => doc.slot === slot) : request?.documents?.[0];
     if (!document) return fail(c, 404, 'Document not found', 'NotFoundException');
     const object = await downloadFromSupabase(
       c.env,
@@ -1135,7 +1259,7 @@ technicianOnboardingRoutes.post(
     const id = toObjectId(c.req.param('id'));
     if (!id) return fail(c, 400, 'Invalid registration request ID', 'BadRequestException');
     const db = new WorkerDb(c.env);
-    const request = await db.findOne<RegistrationRequestRecord>(
+    let request = await db.findOne<RegistrationRequestRecord>(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       { _id: id },
     );
@@ -1153,12 +1277,15 @@ technicianOnboardingRoutes.post(
     ) {
       return fail(c, 409, 'Registration approval is already in progress', 'ConflictException');
     }
+    // Preflight indexes before changing the request's approval state.
+    await db.ensureTechnicianOnboardingIndexes();
     if (request.status === TechnicianRegistrationStatus.APPROVED) {
       const recovered = await db.findOneAndUpdate<RegistrationRequestRecord>(
         COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
         {
           _id: id,
           status: TechnicianRegistrationStatus.APPROVED,
+          technicianId: { $exists: false },
           approvalAttemptStartedAt: {
             $lte: new Date(Date.now() - 10 * 60_000),
           },
@@ -1174,6 +1301,7 @@ technicianOnboardingRoutes.post(
       if (!recovered) {
         return fail(c, 409, 'Registration approval cannot be retried yet', 'ConflictException');
       }
+      request = recovered;
     }
     if (
       request.status !== TechnicianRegistrationStatus.PENDING_APPROVAL &&
@@ -1181,6 +1309,9 @@ technicianOnboardingRoutes.post(
     ) {
       return fail(c, 409, 'Registration request cannot be approved', 'ConflictException');
     }
+    if (request.claimTokenHash && !['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK'].every(slot => request.documents?.some(doc => doc.slot === slot))) return fail(c, 400, 'All three registration photos are required before approval', 'BadRequestException');
+    const division = registrationDivision(request.preferredDepartment);
+    if (!division) return fail(c, 400, 'Registration department is invalid; request corrected information', 'BadRequestException');
     const actor = c.get('user')!;
     const lock = await db.findOneAndUpdate<RegistrationRequestRecord>(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
@@ -1207,11 +1338,13 @@ technicianOnboardingRoutes.post(
     if (!lock) return fail(c, 409, 'Registration request was already processed', 'ConflictException');
 
     if (await ensureNoDuplicateIdentity(db, request.mobile, request.email || '')) {
-      const existingTechnician = await db.findOne<TechnicianRecord>(
-        COLLECTIONS.TECHNICIANS,
-        { $or: [{ mobile: request.mobile }, { email: request.email }] },
-      );
-      if (!existingTechnician) {
+      const linkedUser = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
+        mobile: request.mobile,
+        email: request.email || '',
+        userType: UserType.TECHNICIAN,
+        registrationRequestId: String(id),
+      });
+      if (!linkedUser) {
         await db.updateOne(
           COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
           { _id: id },
@@ -1239,38 +1372,29 @@ technicianOnboardingRoutes.post(
         emergencyContact: request.emergencyContact,
         department: request.preferredDepartment,
         designation: 'Technician',
-        specializations: [BusinessDivision.LIFTS_ELEVATORS],
+        specializations: [division],
         experienceYears: request.experienceYears,
         skills: request.skills,
         source: 'REGISTRATION',
         registrationRequestId: String(id),
       });
     } catch (err) {
-      if (err instanceof Error && err.message === 'DUPLICATE_TECHNICIAN') {
-        const existing = await db.findOne<TechnicianRecord>(
-          COLLECTIONS.TECHNICIANS,
-          { $or: [{ mobile: request.mobile }, { email: request.email }] },
-        );
-        if (!existing) throw err;
-        created = {
-          userId: existing.userId,
-          technicianId: existing._id,
-          technicianCode: existing.technicianCode,
-        };
-      } else if (isDuplicateKeyError(err)) {
-        const existing = await db.findOne<TechnicianRecord>(
-          COLLECTIONS.TECHNICIANS,
-          { $or: [{ mobile: request.mobile }, { email: request.email }] },
-        );
-        if (!existing) throw err;
-        created = {
-          userId: existing.userId,
-          technicianId: existing._id,
-          technicianCode: existing.technicianCode,
-        };
-      } else {
-        throw err;
-      }
+      // A competing attempt can only be recovered if both the account and technician
+      // were created explicitly for this registration. No cross-account linking.
+      if (!isDuplicateKeyError(err) && !(err instanceof Error && err.message === 'DUPLICATE_TECHNICIAN')) throw err;
+      const existing = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, {
+        mobile: request.mobile,
+        email: request.email || '',
+        registrationRequestId: String(id),
+      });
+      const linkedUser = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
+        mobile: request.mobile,
+        email: request.email || '',
+        userType: UserType.TECHNICIAN,
+        registrationRequestId: String(id),
+      });
+      if (!existing || !linkedUser || String(existing.userId) !== String(linkedUser._id)) throw err;
+      created = { userId: existing.userId, technicianId: existing._id, technicianCode: existing.technicianCode };
     }
 
     const invitation = await issuePasswordSetupInvitation(

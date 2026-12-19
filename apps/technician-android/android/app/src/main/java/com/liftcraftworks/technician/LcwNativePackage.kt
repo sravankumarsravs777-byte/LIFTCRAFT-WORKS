@@ -11,7 +11,8 @@ class LcwNativePackage : ReactPackage {
       LcwAppConfigModule(reactContext),
       LcwSecureStorageModule(reactContext),
       LcwWorkManagerModule(reactContext),
-      LcwSqliteModule(reactContext)
+      LcwSqliteModule(reactContext),
+      LcwPdfDownloadModule(reactContext)
     )
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =

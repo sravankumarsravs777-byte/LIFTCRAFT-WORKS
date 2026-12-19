@@ -2,13 +2,14 @@
 
 import React, { useRef, useState } from 'react';
 import {
-  isValidIndianMobile,
+  normalizeEnquiryMobile,
   isValidOptionalEmail,
   ServiceCategory,
 } from '@lcw/shared';
 import { submitPublicEnquiry } from '../lib/api';
 import { captureWebsiteAttribution } from '../lib/attribution';
 import { LCWInlineLoader } from './loaders/LcwLoaders';
+import { EnquiryPhoneField } from './EnquiryPhoneField';
 
 const HERO_SERVICE_OPTIONS: Array<{
   label: string;
@@ -49,8 +50,9 @@ export function HeroEnquiryCard() {
       setError('Please enter your full name (at least 2 characters).');
       return;
     }
-    if (!isValidIndianMobile(mobile)) {
-      setError('Please enter a valid 10-digit Indian mobile number.');
+    const normalizedMobile = normalizeEnquiryMobile(mobile);
+    if (!normalizedMobile) {
+      setError(mobile.startsWith('+') ? 'Please enter a valid international number including the country code.' : 'Please enter a valid 10-digit Indian mobile number.');
       return;
     }
     if (!isValidOptionalEmail(email)) {
@@ -59,10 +61,6 @@ export function HeroEnquiryCard() {
     }
     if (location.trim().length < 2) {
       setError('Please enter your project city or site location.');
-      return;
-    }
-    if (message.trim().length < 10) {
-      setError('Please enter project details (at least 10 characters).');
       return;
     }
 
@@ -76,11 +74,11 @@ export function HeroEnquiryCard() {
       const attr = captureWebsiteAttribution('HeroEnquiryCard');
       const res = await submitPublicEnquiry({
         customerName: fullName.trim(),
-        mobile: mobile.trim(),
+        mobile: normalizedMobile,
         email: email.trim() || undefined,
         serviceCategory: option.category,
         location: location.trim(),
-        projectDescription: `[${option.label}] ${message.trim()}`,
+        projectDescription: message.trim() || undefined,
         sourcePage: attr.websitePage,
         ...attr,
         websiteHoneypot,
@@ -178,9 +176,11 @@ export function HeroEnquiryCard() {
             </label>
             <input
               id="hero-fullName"
+              disabled={submitting}
               name="customerName"
               type="text"
               required
+              maxLength={100}
               autoComplete="name"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
@@ -190,38 +190,21 @@ export function HeroEnquiryCard() {
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="hero-mobile"
-                className="block text-xs font-bold text-lcw-navy"
-              >
-                Mobile Number *
-              </label>
-              <input
-                id="hero-mobile"
-                name="mobile"
-                type="tel"
-                inputMode="tel"
-                required
-                autoComplete="tel"
-                value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
-                placeholder="+91 98765 43210"
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-lcw-bg px-3.5 py-2.5 text-sm text-lcw-navy placeholder:text-slate-400 focus:border-lcw-blue focus:bg-lcw-white focus:outline-none"
-              />
-            </div>
+            <EnquiryPhoneField id="hero-mobile" value={mobile} onChange={setMobile} compact disabled={submitting} />
 
             <div>
               <label
                 htmlFor="hero-email"
                 className="block text-xs font-bold text-lcw-navy"
               >
-                Email Address
+                Email Address (Optional)
               </label>
               <input
                 id="hero-email"
+              disabled={submitting}
                 name="email"
                 type="email"
+                maxLength={254}
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -241,6 +224,7 @@ export function HeroEnquiryCard() {
               </label>
               <select
                 id="hero-service"
+              disabled={submitting}
                 name="serviceCategory"
                 value={selectedCategory}
                 onChange={(e) =>
@@ -265,9 +249,11 @@ export function HeroEnquiryCard() {
               </label>
               <input
                 id="hero-location"
+              disabled={submitting}
                 name="location"
                 type="text"
                 required
+                maxLength={200}
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="City / Area / Site"
@@ -281,13 +267,14 @@ export function HeroEnquiryCard() {
               htmlFor="hero-message"
               className="block text-xs font-bold text-lcw-navy"
             >
-              Message *
+              Message (Optional)
             </label>
             <textarea
               id="hero-message"
+              disabled={submitting}
               name="projectDescription"
               rows={2}
-              required
+              maxLength={2000}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="Floors, lift capacity, cameras, or electrical requirement..."

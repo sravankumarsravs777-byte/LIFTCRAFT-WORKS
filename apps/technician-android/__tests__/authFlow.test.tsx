@@ -439,6 +439,18 @@ describe('Auth helpers and API integration', () => {
     expect(downDiag.kind).toBe('SERVER_UNAVAILABLE');
   });
 
+  test('rate limit is distinct from offline or invalid credentials and is not retried', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: false, status: 429, json: async () => { throw new SyntaxError('HTML'); },
+    });
+    (globalThis as any).fetch = fetchMock;
+    const diagnostic = await checkServerConnectivity(PRODUCTION_API_URL);
+    expect(diagnostic).toMatchObject({ ok: false, kind: 'RATE_LIMITED', statusCode: 429 });
+    await expect(mobileApiFetch('/auth/technician/login', { method: 'POST' }))
+      .rejects.toMatchObject({ statusCode: 429, errorKind: 'RATE_LIMITED' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   test('forgot password handles Worker 404 honestly and registration rejects duplicate 409', async () => {
     (globalThis as any).fetch = jest.fn().mockResolvedValueOnce({
       ok: false,
@@ -515,8 +527,8 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
       });
 
       const txt = collectText(tree.root);
-      expect(txt).toContain('Welcome Back!');
-      expect(txt).toContain('Your work. Your service. One platform.');
+      expect(txt).toContain('LCW Technician');
+      expect(txt).not.toContain('Your work. Your service. One platform.');
       expect(txt).toContain('Sign In');
     },
   );
@@ -543,9 +555,11 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     // Toggle password visibility on Login
     const inputsBefore = tree.root.findAllByType(TextInput);
     const pwdBefore = inputsBefore.find(
-      (i) => i.props.accessibilityLabel === 'Password',
+      (i) => i.props.accessibilityLabel === '6-digit PIN',
     );
     expect(pwdBefore?.props.secureTextEntry).toBe(true);
+    expect(pwdBefore?.props.keyboardType).toBe('number-pad');
+    expect(pwdBefore?.props.maxLength).toBe(6);
 
     const showBtn = findButtonByText(tree.root, 'Show');
     await ReactTestRenderer.act(async () => {
@@ -554,29 +568,33 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
 
     const pwdAfter = tree.root
       .findAllByType(TextInput)
-      .find((i) => i.props.accessibilityLabel === 'Password');
+      .find((i) => i.props.accessibilityLabel === '6-digit PIN');
     expect(pwdAfter?.props.secureTextEntry).toBe(false);
 
     // Switch to Create Account
     const createAccountBtn = findButtonByText(
       tree.root,
-      'New to LCW? Create Account',
+      'Request access',
     );
     await ReactTestRenderer.act(async () => {
       createAccountBtn.props.onPress();
     });
 
     let allText = collectText(tree.root);
-    expect(allText).toContain('Hello, Technician!');
-    expect(allText).toContain('Join the LCW service workforce.');
-    expect(allText).toContain('Request Access');
+    expect(allText).not.toContain('Hello, Technician!');
+    expect(allText).toContain('New Request');
     expect(allText).toContain('Activate Invite');
     expect(allText).toContain('First Name *');
     expect(allText).toContain('Last Name *');
-    expect(allText).toContain('Emergency Contact Mobile (Optional)');
+    expect(allText).toContain('Emergency Mobile (Optional)');
+    expect(allText).not.toContain('Employee ID (Optional)');
+    expect(tree.root.findAllByType(TextInput).find((input) => input.props.accessibilityLabel === 'Years of experience')?.props.value).toBe('');
     expect(allText).toContain('Lifts & Elevators');
     expect(allText).toContain('CCTV & Security');
     expect(allText).toContain('Electrical Services');
+    expect(allText).toContain('Profile photo');
+    expect(allText).toContain('ID front');
+    expect(allText).toContain('ID back');
 
     // Switch to Activate Invite sub-tab
     const inviteTab = findButtonByText(tree.root, 'Activate Invite');
@@ -585,27 +603,58 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     });
     allText = collectText(tree.root);
     expect(allText).toContain('Invitation Setup Token');
-    expect(allText).toContain('Activate Technician Account');
+    expect(allText).toContain('Activate Account');
+    expect(allText).toContain('Create six-digit PIN');
+    expect(allText).toContain('Confirm PIN');
 
     // Switch back to Sign In
     const backSignIn = findButtonByText(
       tree.root,
-      'Already have an account? Sign In',
+      'Back to Sign In',
     );
     await ReactTestRenderer.act(async () => {
       backSignIn.props.onPress();
     });
-    expect(collectText(tree.root)).toContain('Welcome Back');
+    expect(collectText(tree.root)).toContain('Sign In');
+    await ReactTestRenderer.act(async () => {
+      findButtonByText(tree.root, 'Forgot Password?').props.onPress();
+    });
+    expect(collectText(tree.root)).toContain('Ask your LCW CRM admin');
+    await ReactTestRenderer.act(async () => {
+      findButtonByText(tree.root, 'Activate Invite').props.onPress();
+    });
+    expect(collectText(tree.root)).toContain('Invitation Setup Token');
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  test('opening and switching authentication screens does not call the API; only explicit connection check does', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: false, status: 429, json: async () => { throw new SyntaxError('HTML'); },
+    });
+    (globalThis as any).fetch = fetchMock;
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(<TechnicianAuthProvider><LiquidAuthScreen /></TechnicianAuthProvider>);
+      activeTrees.push(tree);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(async () => {
+      findButtonByText(tree.root, 'Request access').props.onPress();
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(async () => {
+      const check = tree.root.findAllByType(TouchableOpacity)
+        .find((button) => button.props.accessibilityLabel === 'Check Server Connection')!;
+      await check.props.onPress();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/health$/);
+    expect(collectText(tree.root)).toContain('Server limit reached. Try again later (429).');
   });
 
   test('shows invalid credentials and suspended account errors, and navigates to Dashboard on verified login', async () => {
     (globalThis as any).fetch = jest
       .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ success: true, data: { status: 'ok' } }),
-      })
       .mockResolvedValueOnce({
         ok: false,
         status: 401,
@@ -628,6 +677,7 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
       await Promise.resolve();
     });
 
+    mockSecureMap.set('lcw_device_pin:' + await getMobileApiBaseUrl() + ':9876543210','test-device-secret-32-characters-long');
     const idInput = tree.root
       .findAllByType(TextInput)
       .find((i) =>
@@ -635,11 +685,11 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
       )!;
     const pwdInput = tree.root
       .findAllByType(TextInput)
-      .find((i) => i.props.accessibilityLabel === 'Password')!;
+      .find((i) => i.props.accessibilityLabel === '6-digit PIN')!;
 
     await ReactTestRenderer.act(async () => {
       idInput.props.onChangeText('9876543210');
-      pwdInput.props.onChangeText('wrongpass');
+      pwdInput.props.onChangeText('123abc456');
     });
 
     const signInBtn = tree.root
@@ -704,7 +754,7 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     });
 
     await ReactTestRenderer.act(async () => {
-      pwdInput.props.onChangeText('CorrectPass123!');
+      pwdInput.props.onChangeText('638407');
     });
     await ReactTestRenderer.act(async () => {
       await signInBtn.props.onPress();

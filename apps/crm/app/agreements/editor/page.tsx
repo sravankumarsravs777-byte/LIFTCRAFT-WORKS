@@ -730,7 +730,7 @@ function AgreementEditorInner() {
       {/* Sticky Top Action Bar */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
-          <Link
+          <Link prefetch={false}
             href="/agreements"
             className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
           >

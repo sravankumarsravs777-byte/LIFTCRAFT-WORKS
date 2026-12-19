@@ -16,6 +16,40 @@ jest.mock('../src/services/api-client', () => ({
 describe('Offline SyncEngine state preservation & idempotency', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
+    jest.clearAllMocks();
+  });
+
+  it('does not start API calls when initialized or on reconnect', async () => {
+    await syncEngine.init();
+    expect(NetInfo.addEventListener).not.toHaveBeenCalled();
+    expect(NetInfo.fetch).not.toHaveBeenCalled();
+    expect(mobileApiFetch).not.toHaveBeenCalled();
+  });
+
+  it('locks before checking connectivity to prevent duplicate concurrent syncs', async () => {
+    let resolveNet!: (value: { isConnected: boolean; isInternetReachable: boolean }) => void;
+    (NetInfo.fetch as jest.Mock).mockReturnValueOnce(new Promise((resolve) => {
+      resolveNet = resolve;
+    }));
+    const first = syncEngine.syncNow();
+    await syncEngine.syncNow();
+    expect(NetInfo.fetch).toHaveBeenCalledTimes(1);
+    resolveNet({ isConnected: false, isInternetReachable: false });
+    expect((await first).skippedOffline).toBe(true);
+  });
+
+  it('push-only mode performs no unrelated pull or verification call', async () => {
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({
+      isConnected: true, isInternetReachable: true,
+    });
+    jest.spyOn(offlineDb, 'getSession').mockResolvedValue({
+      userId: 'u1', technicianId: 't1', technicianCode: 'LCW-TECH-0001',
+      firstName: 'Test', lastName: 'Technician', mobile: '9988776655',
+      verificationStatus: 'VERIFIED', isActive: true,
+    });
+    jest.spyOn(offlineDb, 'getAllSyncOperations').mockResolvedValue([]);
+    await syncEngine.syncNow({ pull: false });
+    expect(mobileApiFetch).not.toHaveBeenCalled();
   });
 
   it('skips push without deleting queued data when offline', async () => {
@@ -28,6 +62,7 @@ describe('Offline SyncEngine state preservation & idempotency', () => {
     const result = await syncEngine.syncNow();
     expect(result.skippedOffline).toBe(true);
     expect(spyUpdate).not.toHaveBeenCalled();
+    expect(mobileApiFetch).not.toHaveBeenCalled();
   });
 
   it('pushes pending operations and marks SYNCED on server ACK', async () => {

@@ -1,7 +1,7 @@
 export const UPLOAD_LIMITS = {
   MAX_IMAGE_BYTES: 5 * 1024 * 1024, // 5 MB
   MAX_PDF_BYTES: 10 * 1024 * 1024, // 10 MB
-  MAX_VIDEO_BYTES: 100 * 1024 * 1024, // 100 MB
+  MAX_VIDEO_BYTES: 50 * 1024 * 1024, // 50 MB (Supabase Storage limit)
   MAX_ENQUIRY_IMAGES: 5,
   ALLOWED_IMAGE_MIME_TYPES: ['image/jpeg', 'image/png', 'image/webp'] as const,
   ALLOWED_KYC_MIME_TYPES: [

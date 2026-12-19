@@ -1,13 +1,11 @@
 import NetInfo from '@react-native-community/netinfo';
 import { SyncOperationResult, SyncStatus } from '@lcw/shared';
-import { DeviceEventEmitter, NativeModules } from 'react-native';
+import { NativeModules } from 'react-native';
 import { offlineDb, SyncMediaRow } from '../database/sqlite';
 import { mobileApiFetch } from '../services/api-client';
 
 interface LcwWorkManagerNative {
-  schedulePeriodicSync(intervalMinutes: number): Promise<boolean>;
-  enqueueConnectedSync(): Promise<boolean>;
-  getLastWorkerRunMs(): Promise<number>;
+  cancelScheduledSync?(): Promise<boolean>;
 }
 
 const workManager = NativeModules.LcwWorkManager as
@@ -64,28 +62,11 @@ class SyncEngine {
     if (this.initialized) return;
     this.initialized = true;
 
-    if (workManager?.schedulePeriodicSync) {
-      await workManager.schedulePeriodicSync(15).catch(() => {});
-    }
-
-    NetInfo.addEventListener((state) => {
-      if (state.isConnected && state.isInternetReachable !== false) {
-        this.syncNow().catch(() => {});
-      }
-    });
-
-    DeviceEventEmitter.addListener('lcw:backgroundSyncTick', () => {
-      this.syncNow().catch(() => {});
-    });
+    // Cancel jobs persisted by older APKs. Never register background/reconnect sync.
+    await workManager?.cancelScheduledSync?.().catch(() => {});
   }
 
-  async scheduleBackgroundFallback(): Promise<void> {
-    if (workManager?.enqueueConnectedSync) {
-      await workManager.enqueueConnectedSync().catch(() => {});
-    }
-  }
-
-  async syncNow(): Promise<{
+  async syncNow(options: { pull?: boolean; push?: boolean; operationIds?: readonly string[]; scope?: 'all' | 'jobs' | 'materials' | 'notifications' } = {}): Promise<{
     synced: number;
     failed: number;
     skippedOffline: boolean;
@@ -94,26 +75,27 @@ class SyncEngine {
       return { synced: 0, failed: 0, skippedOffline: false };
     }
 
-    const net = await NetInfo.fetch();
-    if (!net.isConnected || net.isInternetReachable === false) {
-      await this.scheduleBackgroundFallback();
-      return { synced: 0, failed: 0, skippedOffline: true };
-    }
-
+    // Lock before the first await to prevent simultaneous taps duplicating requests.
     this.isSyncing = true;
     this.notify();
     let synced = 0;
     let failed = 0;
 
     try {
+      const net = await NetInfo.fetch();
+      if (!net.isConnected || net.isInternetReachable === false) {
+        // Retain the queue for the next explicit refresh or sync.
+        return { synced: 0, failed: 0, skippedOffline: true };
+      }
       const session = await offlineDb.getSession();
       if (!session) {
         return { synced: 0, failed: 0, skippedOffline: false };
       }
 
-      const allOps = await offlineDb.getAllSyncOperations();
+      const allOps = options.push === false ? [] : await offlineDb.getAllSyncOperations();
       const pendingOps = allOps.filter((op) =>
-        [SyncStatus.PENDING, SyncStatus.FAILED].includes(op.sync_status),
+        [SyncStatus.PENDING, SyncStatus.FAILED].includes(op.sync_status) &&
+        (!options.operationIds || options.operationIds.includes(op.operation_id)),
       );
 
       for (const op of pendingOps) {
@@ -165,12 +147,15 @@ class SyncEngine {
 
           const outcome = pushRes.results[0];
           if (outcome?.status === 'SYNCED') {
+            if (op.entity_type === 'SITE_REPORT' && payload.reportType === 'COMPLETION_REPORT') await offlineDb.markJobReviewPending(String(payload.jobId));
+            if (op.entity_type === 'MATERIAL_RETURN') await offlineDb.markMaterialReturnPending(String(payload.materialRequestId));
             await offlineDb.updateOperationStatus(
               op.operation_id,
               SyncStatus.SYNCED,
               undefined,
               JSON.stringify(payload),
             );
+            for (const media of mediaItems) await offlineDb.releaseSyncedMedia?.(media.local_file_path);
             synced += 1;
           } else {
             await offlineDb.updateOperationStatus(
@@ -193,9 +178,15 @@ class SyncEngine {
         this.notify();
       }
 
-      // Pull fresh assignments/materials/notifications if technician is verified
+      // Save actions push only; unrelated downloads require explicit refresh.
+      if (options.pull === false) {
+        return { synced, failed, skippedOffline: false };
+      }
+
+      // Pull fresh assignments/materials/notifications on manual refresh.
       if (session.verificationStatus === 'VERIFIED' && session.isActive) {
-        const qs = session.lastSyncedAt
+        const scope = options.scope || 'all';
+        const qs = scope !== 'all' ? `?scope=${scope}` : session.lastSyncedAt
           ? `?since=${encodeURIComponent(session.lastSyncedAt)}`
           : '';
         const delta = await mobileApiFetch<{
@@ -204,12 +195,13 @@ class SyncEngine {
             verificationStatus: string;
             isActive: boolean;
             preferredLanguage?: string;
+            specializations?: string[];
           };
           jobs?: Array<Record<string, unknown>>;
           materialRequests?: Array<Record<string, unknown>>;
           notifications?: Array<Record<string, unknown>>;
         }>(`/sync/pull${qs}`);
-        await offlineDb.savePulledDelta(delta);
+        await offlineDb.savePulledDelta(delta, scope === 'all', scope === 'jobs');
       } else {
         const verifyStatus = await mobileApiFetch<{
           verificationStatus: string;
