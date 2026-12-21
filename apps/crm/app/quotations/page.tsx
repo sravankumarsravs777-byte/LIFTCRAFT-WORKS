@@ -183,6 +183,8 @@ function QuotationsContent() {
     catch(err){setFormError(err instanceof Error?err.message:'Unable to load projects');}finally{setLookupBusy(false);}
   }
 
+  const pricing = computeQuotePrice(items, Number(discountPercent)||0, Number(gstRatePercent)||0);
+  const draftSubtotal=pricing.subtotal, draftGst=pricing.gstAmount, draftTotal=pricing.grandTotal;
   const payload = () => ({
     ...(customerMode==='new'?{newCustomer:{name:newCustName.trim(),companyName:newCustCompany.trim()||undefined,primaryMobile:newCustMobile.trim(),gstNumber:newCustGst.trim()||undefined,email:newCustEmail.trim()||undefined,billingAddress:newCustAddress.trim()||undefined}}:{customerId:customerId||undefined,projectId:projectId||undefined}),
     title, division, projectDescription, discountPercent:Number(discountPercent)||0, gstRatePercent:Number(gstRatePercent)||0,
@@ -530,7 +532,7 @@ function QuotationsContent() {
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 >
                   <option value="">Standalone Manual Quote</option>
-                  {projects.map((p) => (
+                  {projects.filter(p=>p.division===division).map((p) => (
                     <option key={p._id} value={p._id}>
                       {p.projectCode} — {p.title}
                     </option>
