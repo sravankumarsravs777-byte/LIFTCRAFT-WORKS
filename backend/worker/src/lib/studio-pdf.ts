@@ -217,9 +217,13 @@ export async function buildStudioDocumentPdfBytes(
     computeDocumentPricing({
       items: items.map((item) => ({
         itemType:
-          item.itemType === QuotationItemType.PRODUCT
-            ? QuotationItemType.PRODUCT
-            : QuotationItemType.SERVICE,
+          item.itemType === QuotationItemType.MATERIAL
+            ? QuotationItemType.MATERIAL
+            : item.itemType === QuotationItemType.LABOUR
+              ? QuotationItemType.LABOUR
+              : item.itemType === QuotationItemType.ADDITIONAL
+                ? QuotationItemType.ADDITIONAL
+                : QuotationItemType.SERVICE,
         description: item.description || 'Line Item',
         hsnSac: item.hsnSac,
         quantity: Number(item.quantity ?? 1) || 1,
@@ -461,7 +465,7 @@ export async function buildStudioDocumentPdfBytes(
       if (pricing.discountAmount > 0) {
         taxRows.push([`Discount (${pricing.discountPercent}%)`, `- ${formatInr(pricing.discountAmount)}`]);
       }
-      taxRows.push(['Taxable Amount', formatInr(pricing.taxableValue)]);
+      taxRows.push(['Taxable Amount', formatInr(pricing.taxableAmount)]);
       if (pricing.gstRatePercent > 0) {
         if (pricing.supplyType === GstSupplyType.INTER_STATE) {
           taxRows.push([`IGST @ ${pricing.gstRatePercent}%`, formatInr(pricing.igstAmount)]);

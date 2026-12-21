@@ -46,7 +46,6 @@ const routes: RouteSpec[] = [
   { method:'POST', path:'/finance/advances/:id/cancel', collection:COLLECTIONS.ADVANCES, permission:'finance.write', action:'action' },
   { method:'GET', path:'/finance/invoices/:id', collection:COLLECTIONS.INVOICES, permission:'finance.read', action:'get' },
   { method:'PATCH', path:'/finance/invoices/:id', collection:COLLECTIONS.INVOICES, permission:'finance.write', action:'update' },
-  { method:'POST', path:'/finance/invoices/:id/credit-note', collection:COLLECTIONS.INVOICES, permission:'finance.write', action:'create' },
   { method:'POST', path:'/finance/invoices/:id/debit-note', collection:COLLECTIONS.INVOICES, permission:'finance.write', action:'create' },
   { method:'GET', path:'/finance/expenses', collection:COLLECTIONS.EXPENSES, permission:'finance.read', action:'list' },
 

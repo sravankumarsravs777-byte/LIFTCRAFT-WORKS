@@ -25,6 +25,8 @@ import { HealthController } from './health.controller';
 import { JobsModule } from './jobs/jobs.module';
 import { MaterialsModule } from './materials/materials.module';
 import { MediaModule } from './media/media.module';
+import { PipelineModule } from './pipeline/pipeline.module';
+import { ProcurementModule } from './procurement/procurement.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ProjectsModule } from './projects/projects.module';
 import { QuotationsModule } from './quotations/quotations.module';
@@ -33,6 +35,7 @@ import { SettingsModule } from './settings/settings.module';
 import { PdfModule } from './common/pdf/pdf.module';
 import { SitesModule } from './sites/sites.module';
 import { SyncModule } from './sync/sync.module';
+import { TechnicianPaymentsModule } from './technician-payments/technician-payments.module';
 import { TechniciansModule } from './technicians/technicians.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { UsersModule } from './users/users.module';
@@ -89,6 +92,9 @@ import { WebsiteCmsModule } from './website-cms/website-cms.module';
     MediaModule,
     ReportsModule,
     DocumentsModule,
+    PipelineModule,
+    ProcurementModule,
+    TechnicianPaymentsModule,
     SyncModule,
     WebsiteCmsModule,
   ],

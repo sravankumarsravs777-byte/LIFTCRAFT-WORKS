@@ -204,6 +204,40 @@ export default function QuotationsPage() {
     }
   }
 
+  async function handleCreateAgreementFromQuote(q: QuotationRecord) {
+    setError(null);
+    try {
+      await apiFetch(`/quotations/${q._id}/convert-to-agreement`, {
+        method: 'POST',
+      });
+      setSelected(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Agreement creation failed');
+    }
+  }
+
+  async function handleCreateWorkOrderFromQuote(q: QuotationRecord) {
+    setError(null);
+    try {
+      await apiFetch('/work-orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId: q.customerId?._id,
+          quotationId: q._id,
+          title: q.title,
+          division: q.division,
+          siteAddress: q.projectLocation || undefined,
+          contractValue: q.grandTotal,
+        }),
+      });
+      setSelected(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Work order creation failed');
+    }
+  }
+
   function toggleChecklistValue(
     key: 'safetyFeatures' | 'scopeOfSupply',
     item: string,
@@ -1517,13 +1551,29 @@ export default function QuotationsPage() {
               {(selected.status === QuotationStatus.APPROVED ||
                 selected.status === QuotationStatus.ACCEPTED) &&
                 hasPermission('projects.write') && (
-                  <button
-                    type="button"
-                    onClick={() => handleConvertToProject(selected._id)}
-                    className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-white"
-                  >
-                    Convert to Project
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleCreateAgreementFromQuote(selected)}
+                      className="rounded-lg border border-lcw-navy px-3 py-1.5 text-xs font-bold text-lcw-navy"
+                    >
+                      Create Agreement
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCreateWorkOrderFromQuote(selected)}
+                      className="rounded-lg border border-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-blue"
+                    >
+                      Create Work Order
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleConvertToProject(selected._id)}
+                      className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-white"
+                    >
+                      Convert to Project
+                    </button>
+                  </>
                 )}
 
               {(selected.status === QuotationStatus.SENT ||

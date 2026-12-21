@@ -32,72 +32,94 @@ interface NavGroup {
 
 const SIDEBAR_GROUPS: NavGroup[] = [
   {
-    title: 'Overview',
+    title: 'Dashboard',
     items: [
-      { href: '/', label: 'Business Dashboard', icon: 'dashboard', permission: 'dashboard.read' },
+      { href: '/', label: 'Department Overview', icon: 'dashboard', permission: 'dashboard.read' },
+      { href: '/workspaces', label: 'Department Workspaces (9)', icon: 'apps' },
     ],
   },
   {
-    title: 'Sales & Customers',
+    title: 'Sales',
     items: [
-      { href: '/enquiries', label: 'Leads & Enquiries', icon: 'leads', permission: 'enquiries.read' },
+      { href: '/enquiries', label: 'Enquiries & Leads', icon: 'leads', permission: 'enquiries.read' },
       { href: '/customers', label: 'Customers 360', icon: 'customers', permission: 'customers.read' },
+      { href: '/site-surveys', label: 'Site Surveys', icon: 'sites', permission: 'projects.read' },
       { href: '/quotations', label: 'Quotations', icon: 'quotations', permission: 'quotations.read' },
-      { href: '/agreements', label: 'Agreements', icon: 'agreements', permission: 'projects.read' },
     ],
   },
   {
-    title: 'Projects & Services',
+    title: 'Projects',
     items: [
+      { href: '/agreements', label: 'Agreements', icon: 'agreements', permission: 'projects.read' },
+      { href: '/work-orders', label: 'Work Orders', icon: 'documents', permission: 'projects.read' },
       { href: '/projects', label: 'Projects', icon: 'projects', permission: 'projects.read' },
-      { href: '/sites', label: 'Sites', icon: 'sites', permission: 'sites.read' },
-      { href: '/jobs', label: 'Service Requests', icon: 'services', permission: 'jobs.read' },
-      { href: '/amc', label: 'AMC & Warranty', icon: 'amc', permission: 'projects.read' },
+      { href: '/sites', label: 'Sites & GPS', icon: 'sites', permission: 'sites.read' },
+    ],
+  },
+  {
+    title: 'Finance',
+    items: [
+      { href: '/finance?tab=invoices', label: 'Invoices & Advances', icon: 'invoices', permission: 'finance.read' },
+      { href: '/finance?tab=payments', label: 'Customer Receipts', icon: 'finance', permission: 'finance.read' },
+      { href: '/finance?tab=tech_payments', label: 'Technician Payments', icon: 'finance', permission: 'finance.read' },
+      { href: '/finance?tab=expenses', label: 'Expenses & Claims', icon: 'expenses', permission: 'finance.read' },
+      { href: '/finance?tab=gst', label: 'GST & Statements', icon: 'gst', permission: 'finance.read' },
     ],
   },
   {
     title: 'Technicians',
     items: [
-      { href: '/technicians', label: 'Technicians & Approvals', icon: 'technicians', permission: 'technicians.read' },
-      { href: '/employees?tab=attendance', label: 'Attendance', icon: 'attendance', permission: 'employees.read' },
+      { href: '/technicians', label: 'Registrations & Profiles', icon: 'technicians', permission: 'technicians.read' },
+      { href: '/employees?tab=attendance', label: 'Attendance & Leaves', icon: 'attendance', permission: 'employees.read' },
     ],
   },
   {
-    title: 'Billing & Finance',
+    title: 'Inventory',
     items: [
-      { href: '/finance?tab=invoices', label: 'Invoices & Billing', icon: 'invoices', permission: 'finance.read' },
-      { href: '/finance?tab=payments', label: 'Payments & Receipts', icon: 'finance', permission: 'finance.read' },
-      { href: '/finance?tab=expenses', label: 'Expenses', icon: 'expenses', permission: 'finance.read' },
-      { href: '/finance?tab=gst', label: 'GST Reports', icon: 'gst', permission: 'finance.read' },
-      { href: '/documents', label: 'Document Vault', icon: 'documents', permission: 'projects.read' },
+      { href: '/materials?tab=catalog', label: 'Materials & Stock', icon: 'inventory', permission: 'materials.read' },
+      { href: '/materials?tab=suppliers', label: 'Suppliers', icon: 'customers', permission: 'materials.read' },
+      { href: '/materials?tab=pos', label: 'Purchases (PO & MRN)', icon: 'invoices', permission: 'materials.read' },
+      { href: '/materials?tab=transfers', label: 'Returns & Transfers', icon: 'inventory', permission: 'materials.read' },
     ],
   },
   {
-    title: 'Inventory & Analytics',
+    title: 'Service',
     items: [
-      { href: '/materials', label: 'Inventory & Stock', icon: 'inventory', permission: 'materials.read' },
-      { href: '/reports', label: 'Reports & Analytics', icon: 'reports', permission: 'reports.read' },
-      { href: '/notifications', label: 'Notifications', icon: 'notifications' },
+      { href: '/jobs', label: 'Service & Breakdown Jobs', icon: 'services', permission: 'jobs.read' },
+      { href: '/amc', label: 'AMC & Warranty', icon: 'amc', permission: 'projects.read' },
     ],
   },
   {
-    title: 'Website CMS (Super Admin)',
+    title: 'Documents',
     items: [
-      { href: '/cms', label: 'Website CMS', icon: 'cms', permission: 'cms.read', superAdminOnly: true },
-      { href: '/portfolio', label: 'Portfolio Projects', icon: 'portfolio', permission: 'portfolio.read', superAdminOnly: true },
-      { href: '/testimonials-cms', label: 'Testimonials & YouTube', icon: 'customers', permission: 'testimonials.read', superAdminOnly: true },
-      { href: '/media-library', label: 'Media Library', icon: 'media', permission: 'media.read', superAdminOnly: true },
-      { href: '/blog-cms', label: 'Blog CMS', icon: 'blog', permission: 'blog.read', superAdminOnly: true },
-      { href: '/seo', label: 'SEO Manager', icon: 'seo', permission: 'seo.read', superAdminOnly: true },
+      { href: '/documents', label: 'Document Studio (46 Types)', icon: 'documents', permission: 'projects.read' },
+    ],
+  },
+  {
+    title: 'Reports',
+    items: [
+      { href: '/reports', label: '12-Report Suite & Exports', icon: 'reports', permission: 'reports.read' },
     ],
   },
   {
     title: 'Administration',
     items: [
       { href: '/employees', label: 'Users & Permissions', icon: 'employees', permission: 'employees.read' },
-      { href: '/audit-logs', label: 'Audit Logs', icon: 'audit', permission: 'audit.read' },
-      { href: '/settings/integrations', label: 'Lead Integrations', icon: 'cms', permission: 'settings.payment.manage', superAdminOnly: true },
       { href: '/settings/payment', label: 'Company Settings', icon: 'settings', permission: 'settings.payment.manage' },
+      { href: '/settings/integrations', label: 'Lead Integrations', icon: 'cms', permission: 'settings.payment.manage', superAdminOnly: true },
+      { href: '/audit-logs', label: 'Audit Logs', icon: 'audit', permission: 'audit.read' },
+      { href: '/notifications', label: 'Notifications', icon: 'notifications' },
+    ],
+  },
+  {
+    title: 'Website CMS',
+    items: [
+      { href: '/cms', label: 'Content', icon: 'cms', permission: 'cms.read', superAdminOnly: true },
+      { href: '/media-library', label: 'Images & Media', icon: 'media', permission: 'media.read', superAdminOnly: true },
+      { href: '/portfolio', label: 'Portfolio Projects', icon: 'portfolio', permission: 'portfolio.read', superAdminOnly: true },
+      { href: '/testimonials-cms', label: 'Testimonials', icon: 'customers', permission: 'testimonials.read', superAdminOnly: true },
+      { href: '/blog-cms', label: 'Blog CMS', icon: 'blog', permission: 'blog.read', superAdminOnly: true },
+      { href: '/seo', label: 'SEO Manager', icon: 'seo', permission: 'seo.read', superAdminOnly: true },
     ],
   },
 ];

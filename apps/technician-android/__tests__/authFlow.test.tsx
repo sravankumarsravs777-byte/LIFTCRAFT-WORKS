@@ -626,11 +626,6 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     (globalThis as any).fetch = jest
       .fn()
       .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ success: true, data: { status: 'ok' } }),
-      })
-      .mockResolvedValueOnce({
         ok: false,
         status: 401,
         json: async () => ({ success: false, message: 'Invalid credentials' }),

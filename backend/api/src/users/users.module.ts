@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { EmployeesController } from './employees.controller';
+import { WorkspacesController } from './workspaces.controller';
 import {
   AttendanceRecord,
   AttendanceSchema,
@@ -25,7 +26,7 @@ import { UsersService } from './users.service';
       { name: LeaveRequest.name, schema: LeaveRequestSchema },
     ]),
   ],
-  controllers: [EmployeesController],
+  controllers: [EmployeesController, WorkspacesController],
   providers: [UsersService],
   exports: [UsersService, MongooseModule],
 })

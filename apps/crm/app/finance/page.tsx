@@ -98,12 +98,44 @@ interface PaymentRecord {
 
 interface ExpenseRecord {
   _id: string;
+  expenseCode?: string;
   title: string;
   category: ExpenseCategory;
   amount: number;
   vendorName?: string;
+  approvalStatus?: string;
+  voucherCode?: string;
   incurredAt: string;
   projectId?: { projectCode: string; title: string };
+}
+
+interface TechnicianPaymentRow {
+  _id: string;
+  paymentCode: string;
+  slipCode?: string;
+  voucherCode?: string;
+  technicianName?: string;
+  technicianCode?: string;
+  projectCode?: string;
+  projectTitle?: string;
+  assignedWork: string;
+  agreedAmount: number;
+  advancePaid: number;
+  travelExpenses: number;
+  adjustments: number;
+  grossPayable: number;
+  paidAmount: number;
+  pendingBalance: number;
+  approvalStatus: string;
+  transactionRef?: string;
+}
+
+interface TechnicianOpt {
+  _id: string;
+  technicianCode?: string;
+  fullName?: string;
+  firstName?: string;
+  lastName?: string;
 }
 
 interface FinanceSummary {
@@ -143,7 +175,7 @@ export default function FinancePage() {
   const canProjectsRead = hasPermission('projects.read');
   const canQuotationsRead = hasPermission('quotations.read');
   const [tab, setTab] = useState<
-    'invoices' | 'advances' | 'payments' | 'statement' | 'expenses' | 'gst'
+    'invoices' | 'advances' | 'payments' | 'tech_payments' | 'statement' | 'expenses' | 'gst'
   >('invoices');
 
   useEffect(() => {
@@ -153,6 +185,7 @@ export default function FinancePage() {
       requested === 'invoices' ||
       requested === 'advances' ||
       requested === 'payments' ||
+      requested === 'tech_payments' ||
       requested === 'statement' ||
       requested === 'expenses' ||
       requested === 'gst'
@@ -197,6 +230,18 @@ export default function FinancePage() {
     initialSortOrder: 'desc',
     initialFilters: { category: '' },
   });
+  const techPaymentsTable = useServerTable<
+    TechnicianPaymentRow,
+    { approvalStatus: string }
+  >({
+    endpoint: '/finance/technician-payments',
+    enabled: canFinanceEnabled && tab === 'tech_payments',
+    urlPrefix: 'tpay',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+    initialFilters: { approvalStatus: '' },
+  });
+  const [technicians, setTechnicians] = useState<TechnicianOpt[]>([]);
   const [gstMonths, setGstMonths] = useState<GstMonthRow[]>([]);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -207,6 +252,7 @@ export default function FinancePage() {
     invoicesTable.error ||
     advancesTable.error ||
     paymentsTable.error ||
+    techPaymentsTable.error ||
     expensesTable.error;
   const setError = setLocalError;
 
@@ -280,6 +326,29 @@ export default function FinancePage() {
   const [expAmount, setExpAmount] = useState('');
   const [expVendor, setExpVendor] = useState('');
 
+  // Technician Payment & Multi-Invoice Receipt state
+  const [techModalOpen, setTechModalOpen] = useState(false);
+  const [techForm, setTechForm] = useState({
+    technicianId: '',
+    projectId: '',
+    assignedWork: '',
+    agreedAmount: '0',
+    advancePaid: '0',
+    travelExpenses: '0',
+  });
+  const [markPaidTarget, setMarkPaidTarget] = useState<TechnicianPaymentRow | null>(null);
+  const [markPaidAmount, setMarkPaidAmount] = useState('');
+  const [markPaidRef, setMarkPaidRef] = useState('');
+  const [markPaidMethod, setMarkPaidMethod] = useState<PaymentMethod>(
+    PaymentMethod.BANK_TRANSFER,
+  );
+  const [multiPayModalOpen, setMultiPayModalOpen] = useState(false);
+  const [multiCustomerId, setMultiCustomerId] = useState('');
+  const [multiCustInvoices, setMultiCustInvoices] = useState<InvoiceRecord[]>([]);
+  const [multiAllocs, setMultiAllocs] = useState<Record<string, string>>({});
+  const [multiMethod, setMultiMethod] = useState<PaymentMethod>(PaymentMethod.UPI);
+  const [multiRef, setMultiRef] = useState('');
+
   const loadFinance = useCallback(async () => {
     if (loading || !user || !canFinanceRead) return;
     setError(null);
@@ -292,7 +361,11 @@ export default function FinancePage() {
         canCustomersRead
           ? fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 }).catch(() => ({ data: [] as CustomerOption[] }))
           : Promise.resolve({ data: [] as CustomerOption[] }),
-        canProjectsRead && (tab === 'invoices' || tab === 'advances' || tab === 'expenses')
+        canProjectsRead &&
+        (tab === 'invoices' ||
+          tab === 'advances' ||
+          tab === 'expenses' ||
+          tab === 'tech_payments')
           ? fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 }).catch(() => ({ data: [] as ProjectOption[] }))
           : Promise.resolve({ data: [] as ProjectOption[] }),
         canQuotationsRead && (tab === 'invoices' || tab === 'advances')
@@ -843,9 +916,180 @@ export default function FinancePage() {
     },
     { key: 'vendor', header: 'Vendor', render: (r) => r.vendorName || '-' },
     {
+      key: 'status',
+      header: 'Approval',
+      render: (r) => (
+        <StatusBadge status={r.approvalStatus || 'RECORDED'} />
+      ),
+    },
+    {
       key: 'date',
       header: 'Date',
       render: (r) => new Date(r.incurredAt).toLocaleDateString(),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (r) => (
+        <div className="flex flex-wrap gap-1.5">
+          {(r.approvalStatus === 'PENDING_SUPERVISOR' || !r.approvalStatus) &&
+            hasPermission('projects.write') && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiFetch(`/finance/expenses/${r._id}/supervisor-review`, {
+                    method: 'POST',
+                    body: JSON.stringify({ decision: 'APPROVE' }),
+                  });
+                  expensesTable.reload();
+                }}
+                className="rounded bg-lcw-blue px-2 py-1 text-[11px] font-bold text-white"
+              >
+                Supervisor OK
+              </button>
+            )}
+          {r.approvalStatus === 'PENDING_FINANCE' &&
+            hasPermission('finance.write') && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiFetch(`/finance/expenses/${r._id}/finance-approve`, {
+                    method: 'POST',
+                    body: JSON.stringify({ decision: 'APPROVE' }),
+                  });
+                  expensesTable.reload();
+                }}
+                className="rounded bg-lcw-navy px-2 py-1 text-[11px] font-bold text-white"
+              >
+                Finance Approve
+              </button>
+            )}
+        </div>
+      ),
+    },
+  ];
+
+  const techPaymentColumns: ColumnDef<TechnicianPaymentRow>[] = [
+    {
+      key: 'code',
+      header: 'Payment / Slip',
+      render: (r) => (
+        <div>
+          <p className="font-bold text-lcw-navy">{r.paymentCode}</p>
+          <p className="text-[11px] text-slate-500">{r.slipCode || r.voucherCode || '—'}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'tech',
+      header: 'Technician & Project',
+      render: (r) => (
+        <div>
+          <p className="font-semibold text-lcw-navy">
+            {r.technicianName || r.technicianCode || 'Technician'}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            {r.projectCode ? `${r.projectCode} — ${r.projectTitle}` : r.assignedWork}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'amounts',
+      header: 'Payable / Paid / Pending',
+      render: (r) => (
+        <div className="text-xs">
+          <p className="font-bold text-lcw-navy">
+            Gross: Rs. {Number(r.grossPayable || 0).toLocaleString('en-IN')}
+          </p>
+          <p className="text-slate-600">
+            Paid: Rs. {Number(r.paidAmount || 0).toLocaleString('en-IN')} • Due: Rs.{' '}
+            {Number(r.pendingBalance || 0).toLocaleString('en-IN')}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (r) => <StatusBadge status={r.approvalStatus} />,
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (r) => (
+        <div className="flex flex-wrap gap-1.5">
+          {r.approvalStatus === 'PENDING_SUPERVISOR' && hasPermission('projects.write') && (
+            <button
+              type="button"
+              onClick={async () => {
+                await apiFetch(`/finance/technician-payments/${r._id}/supervisor-approve`, {
+                  method: 'POST',
+                });
+                techPaymentsTable.reload();
+              }}
+              className="rounded bg-lcw-blue px-2 py-1 text-[11px] font-bold text-white"
+            >
+              Supervisor OK
+            </button>
+          )}
+          {r.approvalStatus === 'PENDING_FINANCE' && hasPermission('finance.write') && (
+            <button
+              type="button"
+              onClick={async () => {
+                await apiFetch(`/finance/technician-payments/${r._id}/finance-approve`, {
+                  method: 'POST',
+                });
+                techPaymentsTable.reload();
+              }}
+              className="rounded bg-lcw-navy px-2 py-1 text-[11px] font-bold text-white"
+            >
+              Finance Approve
+            </button>
+          )}
+          {(r.approvalStatus === 'APPROVED' || r.pendingBalance > 0) &&
+            r.approvalStatus !== 'PENDING_SUPERVISOR' &&
+            r.approvalStatus !== 'PENDING_FINANCE' &&
+            hasPermission('finance.write') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMarkPaidTarget(r);
+                  setMarkPaidAmount(String(r.pendingBalance || r.grossPayable));
+                }}
+                className="rounded bg-lcw-blue px-2 py-1 text-[11px] font-bold text-white"
+              >
+                Mark Paid
+              </button>
+            )}
+          <button
+            type="button"
+            onClick={() =>
+              setPdfPreview({
+                title: `Technician Slip — ${r.slipCode || r.paymentCode}`,
+                path: `/finance/technician-payments/${r._id}/slip-pdf?inline=true`,
+                fileName: `${r.slipCode || r.paymentCode}.pdf`,
+              })
+            }
+            className="rounded border border-lcw-blue px-2 py-1 text-[11px] font-bold text-lcw-blue"
+          >
+            Slip PDF
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setPdfPreview({
+                title: `Payment Voucher — ${r.voucherCode || r.paymentCode}`,
+                path: `/finance/technician-payments/${r._id}/voucher-pdf?inline=true`,
+                fileName: `${r.voucherCode || r.paymentCode}.pdf`,
+              })
+            }
+            className="rounded border border-slate-300 px-2 py-1 text-[11px] font-bold text-lcw-navy"
+          >
+            Voucher PDF
+          </button>
+        </div>
+      ),
     },
   ];
 
@@ -869,6 +1113,39 @@ export default function FinancePage() {
               className="rounded-lg border border-lcw-blue px-4 py-2 text-xs font-bold text-lcw-blue"
             >
               + Advance Request
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMultiPayModalOpen(true);
+                const cid = customers[0]?._id || '';
+                setMultiCustomerId(cid);
+                if (cid) {
+                  fetchPaginated<InvoiceRecord>('/finance/invoices', { page: 1, limit: 50 })
+                    .then((r) => setMultiCustInvoices(r.data.filter((x) => x.customerId?._id === cid && x.balanceDue > 0)))
+                    .catch(() => {});
+                }
+              }}
+              className="rounded-lg border border-lcw-navy px-4 py-2 text-xs font-bold text-lcw-navy"
+            >
+              + Multi-Invoice Receipt
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTechModalOpen(true);
+                if (technicians.length === 0) {
+                  fetchPaginated<TechnicianOpt>('/technicians', { page: 1, limit: 100 })
+                    .then((r) => {
+                      setTechnicians(r.data);
+                      if (r.data[0]) setTechForm((p) => ({ ...p, technicianId: p.technicianId || r.data[0]._id }));
+                    })
+                    .catch(() => {});
+                }
+              }}
+              className="rounded-lg border border-lcw-blue px-4 py-2 text-xs font-bold text-lcw-blue"
+            >
+              + Technician Payout
             </button>
             <button
               type="button"
@@ -914,8 +1191,9 @@ export default function FinancePage() {
             ['invoices', 'Invoices'],
             ['advances', 'Advances'],
             ['payments', 'Receipts & Refunds'],
+            ['tech_payments', 'Technician Payments'],
             ['statement', 'Customer Statement'],
-            ['expenses', 'Expenses'],
+            ['expenses', 'Expenses & Claims'],
             ['gst', 'GST Report'],
           ] as const
         ).map(([key, label]) => (
@@ -1098,6 +1376,40 @@ export default function FinancePage() {
             </div>
           )}
         </div>
+      )}
+      {tab === 'tech_payments' && (
+        <DataTable
+          columns={techPaymentColumns}
+          rowKey={(r) => r._id}
+          emptyMessage="No technician payment records yet."
+          {...techPaymentsTable.tableProps}
+          toolbar={
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <TableSearch
+                value={techPaymentsTable.search}
+                onChange={techPaymentsTable.setSearch}
+                placeholder="Search payment code, ref, work..."
+              />
+              <TableFilters
+                onFilterChange={techPaymentsTable.setFilter}
+                onResetFilters={techPaymentsTable.resetAll}
+                fields={[
+                  {
+                    key: 'approvalStatus',
+                    label: 'Status',
+                    value: techPaymentsTable.filters.approvalStatus,
+                    options: [
+                      { value: 'PENDING_SUPERVISOR', label: 'Pending Supervisor' },
+                      { value: 'PENDING_FINANCE', label: 'Pending Finance' },
+                      { value: 'APPROVED', label: 'Approved' },
+                      { value: 'PAID', label: 'Paid' },
+                    ],
+                  },
+                ]}
+              />
+            </div>
+          }
+        />
       )}
       {tab === 'gst' && (
         <DataTable
@@ -1590,6 +1902,292 @@ export default function FinancePage() {
         pdfPath={pdfPreview?.path}
         onClose={() => setPdfPreview(null)}
       />
+
+      {/* Multi-Invoice Receipt Modal */}
+      <Modal
+        open={multiPayModalOpen}
+        title="Record Multi-Invoice Customer Payment"
+        onClose={() => setMultiPayModalOpen(false)}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              const allocations = Object.entries(multiAllocs)
+                .map(([invoiceId, val]) => ({ invoiceId, amount: Number(val || 0) }))
+                .filter((a) => a.amount > 0);
+              const total = allocations.reduce((s, a) => s + a.amount, 0);
+              await apiFetch('/finance/payments', {
+                method: 'POST',
+                body: JSON.stringify({
+                  customerId: multiCustomerId,
+                  amount: total,
+                  method: multiMethod,
+                  referenceNumber: multiRef.trim() || undefined,
+                  allocations,
+                }),
+              });
+              setMultiPayModalOpen(false);
+              setMultiAllocs({});
+              setMultiRef('');
+              paymentsTable.reload();
+              invoicesTable.reload();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Payment allocation failed');
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <select
+            required
+            value={multiCustomerId}
+            onChange={(e) => {
+              const cid = e.target.value;
+              setMultiCustomerId(cid);
+              setMultiAllocs({});
+              fetchPaginated<InvoiceRecord>('/finance/invoices', { page: 1, limit: 50 })
+                .then((r) => setMultiCustInvoices(r.data.filter((x) => x.customerId?._id === cid && x.balanceDue > 0)))
+                .catch(() => {});
+            }}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          >
+            <option value="">Select Customer</option>
+            {customers.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.customerCode} — {c.name}
+              </option>
+            ))}
+          </select>
+          <div className="max-h-48 space-y-2 overflow-auto rounded border border-slate-200 p-2">
+            {multiCustInvoices.length === 0 ? (
+              <p className="text-slate-500">No open balance invoices for this customer.</p>
+            ) : (
+              multiCustInvoices.map((inv) => (
+                <div key={inv._id} className="flex items-center justify-between gap-2">
+                  <span>
+                    <b>{inv.invoiceCode}</b> (Due: Rs. {inv.balanceDue.toLocaleString('en-IN')})
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    max={inv.balanceDue}
+                    step="0.01"
+                    value={multiAllocs[inv._id] || ''}
+                    onChange={(e) =>
+                      setMultiAllocs((prev) => ({ ...prev, [inv._id]: e.target.value }))
+                    }
+                    placeholder="Allocate INR"
+                    className="w-28 rounded border border-slate-300 px-2 py-1"
+                  />
+                </div>
+              ))
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <select
+              value={multiMethod}
+              onChange={(e) => setMultiMethod(e.target.value as PaymentMethod)}
+              className="rounded-lg border border-slate-300 px-3 py-2"
+            >
+              {Object.values(PaymentMethod).map((m) => (
+                <option key={m} value={m}>
+                  {m.replace(/_/g, ' ')}
+                </option>
+              ))}
+            </select>
+            <input
+              value={multiRef}
+              onChange={(e) => setMultiRef(e.target.value)}
+              placeholder="UTR / Cheque Ref"
+              className="rounded-lg border border-slate-300 px-3 py-2"
+            />
+          </div>
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-lcw-navy py-2.5 font-bold text-white"
+          >
+            Generate Receipt Across Selected Invoices
+          </button>
+        </form>
+      </Modal>
+
+      {/* Technician Payout Modal */}
+      <Modal
+        open={techModalOpen}
+        title="Create Project-Wise Technician Payment"
+        onClose={() => setTechModalOpen(false)}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              await apiFetch('/finance/technician-payments', {
+                method: 'POST',
+                body: JSON.stringify({
+                  ...techForm,
+                  projectId: techForm.projectId || undefined,
+                  agreedAmount: Number(techForm.agreedAmount || 0),
+                  advancePaid: Number(techForm.advancePaid || 0),
+                  travelExpenses: Number(techForm.travelExpenses || 0),
+                }),
+              });
+              setTechModalOpen(false);
+              techPaymentsTable.reload();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Failed to create payout');
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <select
+            required
+            value={techForm.technicianId}
+            onChange={(e) =>
+              setTechForm((p) => ({ ...p, technicianId: e.target.value }))
+            }
+            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          >
+            <option value="">Select Technician</option>
+            {technicians.map((t) => (
+              <option key={t._id} value={t._id}>
+                {t.technicianCode} —{' '}
+                {t.fullName || `${t.firstName || ''} ${t.lastName || ''}`.trim()}
+              </option>
+            ))}
+          </select>
+          <select
+            value={techForm.projectId}
+            onChange={(e) =>
+              setTechForm((p) => ({ ...p, projectId: e.target.value }))
+            }
+            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          >
+            <option value="">Project (Optional)</option>
+            {projects.map((p) => (
+              <option key={p._id} value={p._id}>
+                {p.projectCode} — {p.title}
+              </option>
+            ))}
+          </select>
+          <input
+            required
+            value={techForm.assignedWork}
+            onChange={(e) =>
+              setTechForm((p) => ({ ...p, assignedWork: e.target.value }))
+            }
+            placeholder="Assigned Work Description"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          />
+          <div className="grid grid-cols-3 gap-2">
+            <input
+              type="number"
+              min="0"
+              value={techForm.agreedAmount}
+              onChange={(e) =>
+                setTechForm((p) => ({ ...p, agreedAmount: e.target.value }))
+              }
+              placeholder="Agreed INR"
+              className="rounded-lg border border-slate-300 px-2.5 py-2"
+            />
+            <input
+              type="number"
+              min="0"
+              value={techForm.advancePaid}
+              onChange={(e) =>
+                setTechForm((p) => ({ ...p, advancePaid: e.target.value }))
+              }
+              placeholder="Advance Paid"
+              className="rounded-lg border border-slate-300 px-2.5 py-2"
+            />
+            <input
+              type="number"
+              min="0"
+              value={techForm.travelExpenses}
+              onChange={(e) =>
+                setTechForm((p) => ({ ...p, travelExpenses: e.target.value }))
+              }
+              placeholder="Travel Exp"
+              className="rounded-lg border border-slate-300 px-2.5 py-2"
+            />
+          </div>
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-lcw-navy py-2.5 font-bold text-white"
+          >
+            Submit for Supervisor Approval
+          </button>
+        </form>
+      </Modal>
+
+      {/* Mark Technician Paid Modal */}
+      <Modal
+        open={Boolean(markPaidTarget)}
+        title={markPaidTarget ? `Disburse Payout — ${markPaidTarget.paymentCode}` : ''}
+        onClose={() => setMarkPaidTarget(null)}
+      >
+        {markPaidTarget && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError(null);
+              try {
+                await apiFetch(`/finance/technician-payments/${markPaidTarget._id}/mark-paid`, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    paidAmount: Number(markPaidAmount),
+                    paymentMethod: markPaidMethod,
+                    transactionRef: markPaidRef.trim(),
+                  }),
+                });
+                setMarkPaidTarget(null);
+                setMarkPaidRef('');
+                techPaymentsTable.reload();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Disbursement failed');
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            <input
+              type="number"
+              required
+              min="1"
+              step="0.01"
+              value={markPaidAmount}
+              onChange={(e) => setMarkPaidAmount(e.target.value)}
+              placeholder="Paid Amount (INR)"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+            <select
+              value={markPaidMethod}
+              onChange={(e) => setMarkPaidMethod(e.target.value as PaymentMethod)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            >
+              {Object.values(PaymentMethod).map((m) => (
+                <option key={m} value={m}>
+                  {m.replace(/_/g, ' ')}
+                </option>
+              ))}
+            </select>
+            <input
+              required
+              minLength={2}
+              value={markPaidRef}
+              onChange={(e) => setMarkPaidRef(e.target.value)}
+              placeholder="UTR / Bank Transfer Reference *"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-lcw-navy py-2.5 font-bold text-white"
+            >
+              Confirm Payout & Generate Payment Slip
+            </button>
+          </form>
+        )}
+      </Modal>
     </CrmShell>
   );
 }

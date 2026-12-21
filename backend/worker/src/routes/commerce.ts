@@ -1662,6 +1662,181 @@ commerceRoutes.get(
   },
 );
 
+async function recalculateWorkerInvoiceBalances(db: WorkerDb, invoiceOid: ReturnType<typeof toObjectId>) {
+  if (!invoiceOid) return;
+  const inv = await db.findOne<Record<string, unknown>>(COLLECTIONS.INVOICES, { _id: invoiceOid });
+  if (!inv) return;
+
+  const [directPayments, allocatedPayments, creditNotes] = await Promise.all([
+    db.find<Record<string, unknown>>(COLLECTIONS.PAYMENTS, { invoiceId: invoiceOid }),
+    db.find<Record<string, unknown>>(COLLECTIONS.PAYMENTS, {
+      'allocations.invoiceId': invoiceOid,
+    }),
+    db.find<Record<string, unknown>>(COLLECTIONS.CREDIT_NOTES, { invoiceId: invoiceOid }),
+  ]);
+
+  let grossPaid = 0;
+  let totalRefunded = 0;
+  const seen = new Set<string>();
+  for (const p of [...directPayments, ...allocatedPayments]) {
+    const pid = String(p._id);
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    const allocs = Array.isArray(p.allocations)
+      ? (p.allocations as Array<Record<string, unknown>>)
+      : [];
+    const matchedAlloc = allocs.find((a) => String(a.invoiceId) === String(invoiceOid));
+    const amt = matchedAlloc ? Number(matchedAlloc.amount || 0) : Number(p.amount || 0);
+    if (p.isRefund) totalRefunded += amt;
+    else grossPaid += amt;
+  }
+
+  const totalCredited = creditNotes.reduce((s, cn) => s + Number(cn.amount || 0), 0);
+  const netPaid = roundMoney(Math.max(0, grossPaid - totalRefunded));
+  const effectiveGrandTotal = Math.max(0, roundMoney(Number(inv.grandTotal || 0) - totalCredited));
+  const balanceDue =
+    inv.status === InvoiceStatus.CANCELLED
+      ? 0
+      : roundMoney(Math.max(0, effectiveGrandTotal - netPaid));
+
+  let nextStatus = inv.status as InvoiceStatus;
+  if (!inv.isDraft && inv.status !== InvoiceStatus.CANCELLED) {
+    if (totalRefunded > 0 && netPaid === 0) nextStatus = InvoiceStatus.REFUNDED;
+    else if (balanceDue === 0 && effectiveGrandTotal > 0) nextStatus = InvoiceStatus.PAID;
+    else if (netPaid > 0) nextStatus = InvoiceStatus.PARTIALLY_PAID;
+    else nextStatus = InvoiceStatus.ISSUED;
+  }
+
+  await db.updateOne(
+    COLLECTIONS.INVOICES,
+    { _id: invoiceOid },
+    { $set: { paidAmount: netPaid, balanceDue, creditNoteAmount: roundMoney(totalCredited), status: nextStatus, updatedAt: new Date() } },
+  );
+}
+
+async function recalculateWorkerAdvanceBalances(db: WorkerDb, advanceOid: ReturnType<typeof toObjectId>) {
+  if (!advanceOid) return;
+  const adv = await db.findOne<Record<string, unknown>>(COLLECTIONS.ADVANCES, { _id: advanceOid });
+  if (!adv) return;
+  const payments = await db.find<Record<string, unknown>>(COLLECTIONS.PAYMENTS, { advanceId: advanceOid });
+  const gross = payments.filter((p) => !p.isRefund).reduce((s, p) => s + Number(p.amount || 0), 0);
+  const refunded = payments.filter((p) => Boolean(p.isRefund)).reduce((s, p) => s + Number(p.amount || 0), 0);
+  const netReceived = roundMoney(Math.max(0, gross - refunded));
+  const totalPayable = Number(adv.totalPayableAmount || 0);
+  const balanceDue = roundMoney(Math.max(0, totalPayable - netReceived));
+  const nextStatus =
+    refunded > 0 && netReceived === 0
+      ? AdvanceStatus.CANCELLED
+      : balanceDue === 0
+        ? AdvanceStatus.PAID
+        : netReceived > 0
+          ? AdvanceStatus.PARTIALLY_PAID
+          : AdvanceStatus.ISSUED;
+  await db.updateOne(
+    COLLECTIONS.ADVANCES,
+    { _id: advanceOid },
+    { $set: { receivedAmount: netReceived, balanceDue, status: nextStatus, updatedAt: new Date() } },
+  );
+}
+
+async function assertNoDuplicatePaymentRef(
+  db: WorkerDb,
+  referenceNumber: string | undefined,
+  amount: number,
+  customerId?: unknown,
+) {
+  if (!referenceNumber || !referenceNumber.trim()) return null;
+  const existing = await db.findOne<Record<string, unknown>>(COLLECTIONS.PAYMENTS, {
+    referenceNumber: referenceNumber.trim(),
+    amount,
+    isRefund: { $ne: true },
+    ...(customerId ? { customerId } : {}),
+  });
+  return existing;
+}
+
+commerceRoutes.post(
+  '/finance/payments',
+  requireAuth,
+  requirePermissions('finance.write'),
+  async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const customerOid = body?.customerId ? toObjectId(String(body.customerId)) : null;
+    const amount = roundMoney(Number(body?.amount || 0));
+    const rawAllocations = Array.isArray(body?.allocations)
+      ? (body?.allocations as Array<Record<string, unknown>>)
+      : [];
+    if (!customerOid || amount <= 0 || rawAllocations.length === 0) {
+      return fail(c, 400, 'customerId, positive amount, and allocations are required', 'BadRequestException');
+    }
+
+    const db = new WorkerDb(c.env);
+    const refNum = typeof body?.referenceNumber === 'string' ? body.referenceNumber.trim() : undefined;
+    const dup = await assertNoDuplicatePaymentRef(db, refNum, amount, customerOid);
+    if (dup) {
+      return fail(c, 409, `Duplicate payment detected for reference ${refNum} (${String(dup.receiptCode || dup.paymentCode)})`, 'ConflictException');
+    }
+
+    const allocations: Array<{ invoiceId: NonNullable<ReturnType<typeof toObjectId>>; amount: number }> = [];
+    let allocatedTotal = 0;
+    for (const a of rawAllocations) {
+      const invOid = a.invoiceId ? toObjectId(String(a.invoiceId)) : null;
+      const allocAmt = roundMoney(Number(a.amount || 0));
+      if (!invOid || allocAmt <= 0) {
+        return fail(c, 400, 'Each allocation must specify valid invoiceId and positive amount', 'BadRequestException');
+      }
+      const inv = await db.findOne<Record<string, unknown>>(COLLECTIONS.INVOICES, { _id: invOid });
+      if (!inv || String(inv.customerId) !== String(customerOid)) {
+        return fail(c, 400, 'Allocated invoice does not belong to customer', 'BadRequestException');
+      }
+      if (allocAmt > Number(inv.balanceDue || 0) + 0.01) {
+        return fail(c, 400, `Allocation (${allocAmt}) exceeds invoice balanceDue (${Number(inv.balanceDue || 0)})`, 'BadRequestException');
+      }
+      allocatedTotal = roundMoney(allocatedTotal + allocAmt);
+      allocations.push({ invoiceId: invOid, amount: allocAmt });
+    }
+    if (allocatedTotal > amount + 0.01) {
+      return fail(c, 400, 'Total allocations cannot exceed payment amount', 'BadRequestException');
+    }
+
+    const receiptCode = await db.nextCode('RCP', LCW_ID_PREFIXES.RECEIPT);
+    const now = new Date();
+    const actor = c.get('user')!;
+    const paymentDoc = {
+      paymentCode: receiptCode,
+      receiptCode,
+      customerId: customerOid,
+      ...(allocations[0] ? { invoiceId: allocations[0].invoiceId } : {}),
+      ...(body?.projectId && toObjectId(String(body.projectId))
+        ? { projectId: toObjectId(String(body.projectId)) }
+        : {}),
+      allocations,
+      amount,
+      method: (body?.method as PaymentMethod) || PaymentMethod.UPI,
+      ...(body?.customMethodLabel ? { customMethodLabel: String(body.customMethodLabel) } : {}),
+      ...(refNum ? { referenceNumber: refNum } : {}),
+      ...(body?.notes ? { notes: String(body.notes) } : {}),
+      isRefund: false,
+      paidAt: body?.paidAt ? new Date(String(body.paidAt)) : now,
+      recordedBy: toObjectId(actor.userId),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const ins = await db.insertOne(COLLECTIONS.PAYMENTS, paymentDoc);
+    await Promise.all(allocations.map((a) => recalculateWorkerInvoiceBalances(db, a.invoiceId)));
+    await recordAuditLog(db, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'MULTI_INVOICE_PAYMENT_RECORDED',
+      entityType: 'Payment',
+      entityId: String(ins.insertedId),
+      afterState: { receiptCode, amount, invoiceCount: allocations.length },
+    });
+    const [hydrated] = await hydrateRefs(db, [{ _id: ins.insertedId, ...paymentDoc }]);
+    return ok(c, hydrated, 201);
+  },
+);
+
 commerceRoutes.post(
   '/finance/invoices/:id/payments',
   requireAuth,
@@ -1677,36 +1852,35 @@ commerceRoutes.post(
     const inv = await db.findOne<Record<string, unknown>>(COLLECTIONS.INVOICES, { _id: invOid });
     if (!inv) return fail(c, 404, 'Invoice not found', 'NotFoundException');
 
-    const paidAmount = roundMoney(Number(inv.paidAmount || 0) + amount);
-    const grandTotal = Number(inv.grandTotal || 0);
-    const balanceDue = Math.max(0, roundMoney(grandTotal - paidAmount));
-    const nextStatus = balanceDue === 0 ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID;
+    const refNum = typeof body?.referenceNumber === 'string' ? body.referenceNumber.trim() : undefined;
+    const dup = await assertNoDuplicatePaymentRef(db, refNum, amount, inv.customerId);
+    if (dup) {
+      return fail(c, 409, `Duplicate payment reference ${refNum} already recorded (${String(dup.receiptCode || dup.paymentCode)})`, 'ConflictException');
+    }
+
     const receiptCode = await db.nextCode('RCP', LCW_ID_PREFIXES.RECEIPT);
     const now = new Date();
     const actor = c.get('user')!;
-
-    await db.updateOne(
-      COLLECTIONS.INVOICES,
-      { _id: invOid },
-      { $set: { paidAmount, balanceDue, status: nextStatus, updatedAt: now } },
-    );
-
     const paymentDoc = {
       paymentCode: receiptCode,
       receiptCode,
       customerId: inv.customerId,
       projectId: inv.projectId,
       invoiceId: invOid,
+      allocations: [{ invoiceId: invOid, amount }],
       amount,
       method: (body?.method as PaymentMethod) || PaymentMethod.UPI,
       ...(body?.customMethodLabel ? { customMethodLabel: String(body.customMethodLabel) } : {}),
-      ...(body?.referenceNumber ? { referenceNumber: String(body.referenceNumber) } : {}),
+      ...(refNum ? { referenceNumber: refNum } : {}),
+      ...(body?.notes ? { notes: String(body.notes) } : {}),
+      isRefund: false,
       paidAt: now,
       recordedBy: toObjectId(actor.userId),
       createdAt: now,
       updatedAt: now,
     };
     const ins = await db.insertOne(COLLECTIONS.PAYMENTS, paymentDoc);
+    await recalculateWorkerInvoiceBalances(db, invOid);
     const [hydrated] = await hydrateRefs(db, [{ _id: ins.insertedId, ...paymentDoc }]);
     return ok(c, hydrated, 201);
   },
@@ -1727,20 +1901,15 @@ commerceRoutes.post(
     const adv = await db.findOne<Record<string, unknown>>(COLLECTIONS.ADVANCES, { _id: advOid });
     if (!adv) return fail(c, 404, 'Advance not found', 'NotFoundException');
 
-    const receivedAmount = roundMoney(Number(adv.receivedAmount || 0) + amount);
-    const totalPayable = Number(adv.totalPayableAmount || 0);
-    const balanceDue = Math.max(0, roundMoney(totalPayable - receivedAmount));
-    const nextStatus = balanceDue === 0 ? AdvanceStatus.PAID : AdvanceStatus.PARTIALLY_PAID;
+    const refNum = typeof body?.referenceNumber === 'string' ? body.referenceNumber.trim() : undefined;
+    const dup = await assertNoDuplicatePaymentRef(db, refNum, amount, adv.customerId);
+    if (dup) {
+      return fail(c, 409, `Duplicate payment reference ${refNum} already recorded`, 'ConflictException');
+    }
+
     const receiptCode = await db.nextCode('RCP', LCW_ID_PREFIXES.RECEIPT);
     const now = new Date();
     const actor = c.get('user')!;
-
-    await db.updateOne(
-      COLLECTIONS.ADVANCES,
-      { _id: advOid },
-      { $set: { receivedAmount, balanceDue, status: nextStatus, updatedAt: now } },
-    );
-
     const paymentDoc = {
       paymentCode: receiptCode,
       receiptCode,
@@ -1750,13 +1919,15 @@ commerceRoutes.post(
       amount,
       method: (body?.method as PaymentMethod) || PaymentMethod.UPI,
       ...(body?.customMethodLabel ? { customMethodLabel: String(body.customMethodLabel) } : {}),
-      ...(body?.referenceNumber ? { referenceNumber: String(body.referenceNumber) } : {}),
+      ...(refNum ? { referenceNumber: refNum } : {}),
+      isRefund: false,
       paidAt: now,
       recordedBy: toObjectId(actor.userId),
       createdAt: now,
       updatedAt: now,
     };
     const ins = await db.insertOne(COLLECTIONS.PAYMENTS, paymentDoc);
+    await recalculateWorkerAdvanceBalances(db, advOid);
     const [hydrated] = await hydrateRefs(db, [{ _id: ins.insertedId, ...paymentDoc }]);
     return ok(c, hydrated, 201);
   },
@@ -1776,26 +1947,161 @@ commerceRoutes.post(
     const db = new WorkerDb(c.env);
     const orig = await db.findOne<Record<string, unknown>>(COLLECTIONS.PAYMENTS, { _id: oid });
     if (!orig) return fail(c, 404, 'Payment not found', 'NotFoundException');
+    if (orig.isRefund) {
+      return fail(c, 400, 'Cannot refund a refund voucher', 'BadRequestException');
+    }
 
-    const receiptCode = await db.nextCode('RCP', LCW_ID_PREFIXES.RECEIPT);
+    const priorRefunds = await db.find<Record<string, unknown>>(COLLECTIONS.PAYMENTS, {
+      refundOfPaymentId: oid,
+      isRefund: true,
+    });
+    const alreadyRefunded = roundMoney(priorRefunds.reduce((s, r) => s + Number(r.amount || 0), 0));
+    const maxRefundable = roundMoney(Math.max(0, Number(orig.amount || 0) - alreadyRefunded));
+    if (amount > maxRefundable + 0.01) {
+      return fail(c, 400, `Refund amount (${amount}) exceeds max refundable (${maxRefundable})`, 'BadRequestException');
+    }
+
+    const voucherCode = await db.nextCode('RFV', LCW_ID_PREFIXES.REFUND_VOUCHER);
     const now = new Date();
+    const actor = c.get('user')!;
     const refundDoc = {
-      paymentCode: receiptCode,
-      receiptCode,
+      paymentCode: voucherCode,
+      receiptCode: voucherCode,
+      refundOfPaymentId: oid,
       customerId: orig.customerId,
       projectId: orig.projectId,
       invoiceId: orig.invoiceId,
       advanceId: orig.advanceId,
+      ...(Array.isArray(orig.allocations) ? { allocations: orig.allocations } : {}),
       amount,
       method: (body.method as PaymentMethod) || orig.method || PaymentMethod.BANK_TRANSFER,
       isRefund: true,
       refundReason: String(body.refundReason || 'Customer refund'),
       paidAt: now,
+      recordedBy: toObjectId(actor.userId),
       createdAt: now,
       updatedAt: now,
     };
     const ins = await db.insertOne(COLLECTIONS.PAYMENTS, refundDoc);
+
+    // Atomic balance recalculation across linked invoices & advance
+    const affectedInvoices = new Set<string>();
+    if (orig.invoiceId) affectedInvoices.add(String(orig.invoiceId));
+    if (Array.isArray(orig.allocations)) {
+      for (const a of orig.allocations as Array<Record<string, unknown>>) {
+        if (a.invoiceId) affectedInvoices.add(String(a.invoiceId));
+      }
+    }
+    await Promise.all([
+      ...Array.from(affectedInvoices).map((idStr) => recalculateWorkerInvoiceBalances(db, toObjectId(idStr))),
+      ...(orig.advanceId ? [recalculateWorkerAdvanceBalances(db, toObjectId(String(orig.advanceId)))] : []),
+    ]);
+
+    await recordAuditLog(db, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'PAYMENT_REFUNDED',
+      entityType: 'Payment',
+      entityId: String(ins.insertedId),
+      afterState: { voucherCode, refundOf: String(orig.paymentCode), amount },
+    });
+
     return ok(c, serializeDoc({ _id: ins.insertedId, ...refundDoc }), 201);
+  },
+);
+
+commerceRoutes.post(
+  '/finance/invoices/:id/credit-note',
+  requireAuth,
+  requirePermissions('finance.write'),
+  async (c) => {
+    const invOid = toObjectId(c.req.param('id'));
+    if (!invOid) return fail(c, 404, 'Invoice not found', 'NotFoundException');
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const amount = roundMoney(Number(body?.amount || 0));
+    const reason = String(body?.reason || '').trim();
+    if (amount <= 0 || reason.length < 3) {
+      return fail(c, 400, 'Positive amount and reason (min 3 chars) are required', 'BadRequestException');
+    }
+
+    const db = new WorkerDb(c.env);
+    const inv = await db.findOne<Record<string, unknown>>(COLLECTIONS.INVOICES, { _id: invOid });
+    if (!inv) return fail(c, 404, 'Invoice not found', 'NotFoundException');
+
+    const creditNoteCode = await db.nextCode('CN', 'LCW-CN');
+    const now = new Date();
+    const actor = c.get('user')!;
+    const cnDoc = {
+      creditNoteCode,
+      invoiceId: invOid,
+      customerId: inv.customerId,
+      projectId: inv.projectId,
+      amount,
+      reason,
+      issuedAt: now,
+      createdBy: toObjectId(actor.userId),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const ins = await db.insertOne(COLLECTIONS.CREDIT_NOTES, cnDoc);
+    await recalculateWorkerInvoiceBalances(db, invOid);
+    await recordAuditLog(db, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'CREDIT_NOTE_ISSUED',
+      entityType: 'CreditNote',
+      entityId: String(ins.insertedId),
+      afterState: { creditNoteCode, invoiceCode: inv.invoiceCode, amount },
+    });
+    return ok(c, serializeDoc({ _id: ins.insertedId, ...cnDoc }), 201);
+  },
+);
+
+commerceRoutes.get(
+  '/finance/credit-notes',
+  requireAuth,
+  requirePermissions('finance.read'),
+  async (c) => {
+    const db = new WorkerDb(c.env);
+    const { page, limit, skip, sort, searchRegex } = parseWorkerPagination(c, {
+      defaultLimit: 10,
+      defaultSortBy: 'createdAt',
+      defaultSortOrder: 'desc',
+    });
+    const filter: Record<string, unknown> = {};
+    applySearchFilter(filter, searchRegex, ['creditNoteCode', 'reason']);
+    const [items, total] = await Promise.all([
+      db.find<Record<string, unknown>>(COLLECTIONS.CREDIT_NOTES, filter, { sort, skip, limit }),
+      db.count(COLLECTIONS.CREDIT_NOTES, filter),
+    ]);
+    const hydrated = await hydrateRefs(db, items);
+    return paginatedOk(c, hydrated, total, page, limit);
+  },
+);
+
+commerceRoutes.get(
+  '/finance/credit-notes/:id/pdf',
+  requireAuth,
+  requirePermissions('finance.read'),
+  async (c) => {
+    const oid = toObjectId(c.req.param('id'));
+    if (!oid) return fail(c, 404, 'Credit note not found', 'NotFoundException');
+    const db = new WorkerDb(c.env);
+    const cn = await db.findOne<Record<string, unknown>>(COLLECTIONS.CREDIT_NOTES, { _id: oid });
+    if (!cn) return fail(c, 404, 'Credit note not found', 'NotFoundException');
+    const [hydrated] = await hydrateRefs(db, [cn]);
+    const cust = hydrated.customerId as Record<string, unknown> | undefined;
+    const pdf = await buildStudioDocumentPdfBytes({
+      templateType: 'CREDIT_NOTE',
+      documentNumber: String(cn.creditNoteCode),
+      documentTitle: 'CREDIT NOTE',
+      status: 'ISSUED',
+      issueDate: cn.issuedAt instanceof Date ? cn.issuedAt.toISOString() : new Date().toISOString(),
+      customer: { name: String(cust?.name || 'Customer') },
+      items: [{ description: `Credit Note Adjustment — ${String(cn.reason || '')}`, quantity: 1, unitPrice: Number(cn.amount || 0) }],
+      gstRatePercent: 0,
+    });
+    return pdfBinaryResponse(c, pdf, `${String(cn.creditNoteCode)}.pdf`, c.req.query('inline') === 'true');
   },
 );
 
@@ -1809,17 +2115,37 @@ commerceRoutes.get(
     const db = new WorkerDb(c.env);
     const p = await db.findOne<Record<string, unknown>>(COLLECTIONS.PAYMENTS, { _id: oid });
     if (!p) return fail(c, 404, 'Payment not found', 'NotFoundException');
-    const pdf = buildLcwPdfBytes({
-      title: p.isRefund ? 'REFUND VOUCHER' : 'PAYMENT RECEIPT',
-      documentCode: String(p.receiptCode || p.paymentCode || c.req.param('id')),
-      subtitle: `Method: ${String(p.method || '-')}`,
-      lines: [
-        `Amount: INR ${String(p.amount ?? 0)}`,
-        `Reference: ${String(p.referenceNumber || '-')}`,
-        `Date: ${String(p.paidAt || p.createdAt || '')}`,
+    const [hydrated] = await hydrateRefs(db, [p]);
+    const cust = hydrated.customerId as Record<string, unknown> | undefined;
+    const pdf = await buildStudioDocumentPdfBytes({
+      templateType: p.isRefund ? 'REFUND_VOUCHER' : 'PAYMENT_RECEIPT',
+      documentNumber: String(p.receiptCode || p.paymentCode || c.req.param('id')),
+      documentTitle: p.isRefund ? 'PAYMENT REFUND VOUCHER' : 'CUSTOMER PAYMENT RECEIPT',
+      status: 'PAID',
+      issueDate: p.paidAt instanceof Date ? p.paidAt.toISOString() : new Date().toISOString(),
+      customer: {
+        name: String(cust?.name || 'Customer'),
+        code: typeof cust?.customerCode === 'string' ? cust.customerCode : undefined,
+        phone: typeof cust?.primaryMobile === 'string' ? cust.primaryMobile : undefined,
+      },
+      customFields: [
+        { label: 'Payment Method', value: String(p.customMethodLabel || p.method || '-') },
+        { label: 'Reference No.', value: String(p.referenceNumber || '-') },
+        ...(p.refundReason ? [{ label: 'Refund Reason', value: String(p.refundReason) }] : []),
       ],
+      items: [
+        {
+          description: p.isRefund
+            ? `Customer Refund Voucher (${String(p.refundReason || 'Adjustment')})`
+            : 'Payment Received against Account / Invoices',
+          quantity: 1,
+          unit: 'Receipt',
+          unitPrice: Number(p.amount || 0),
+        },
+      ],
+      gstRatePercent: 0,
     });
-    return pdfBinaryResponse(c, pdf, `${String(p.receiptCode || 'receipt')}.pdf`, true);
+    return pdfBinaryResponse(c, pdf, `${String(p.receiptCode || 'receipt')}.pdf`, c.req.query('inline') === 'true');
   },
 );
 

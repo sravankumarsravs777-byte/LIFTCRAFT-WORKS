@@ -1,11 +1,15 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { BusinessDivision, UserRole } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { DataTable } from '../../components/DataTable';
+import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TableSearch } from '../../components/ui/TableSearch';
+import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
+import { apiFetch, downloadApiFile } from '../../modules/api-client';
 
 interface SiteReportRow {
   _id: string;
@@ -14,14 +18,12 @@ interface SiteReportRow {
   submittedAt: string;
   siteId?: { siteCode: string; siteName: string };
   jobId?: { jobCode: string; title: string };
-  technicianId?: { technicianCode: string; firstName: string; lastName: string };
 }
 
 interface TechReportRow {
   _id: string;
   technicianCode: string;
   name: string;
-  mobile: string;
   verificationStatus: string;
   activeJobs: number;
   completedJobs: number;
@@ -48,7 +50,6 @@ interface MaterialReportRow {
   usedQty: number;
   remainingQty: number;
   workflowStatus: string;
-  siteId?: { siteCode: string; siteName: string };
 }
 
 interface AmcExpiryReportRow {
@@ -59,11 +60,85 @@ interface AmcExpiryReportRow {
   endDate: string;
   status: string;
   customerId?: { customerCode: string; name: string };
-  siteId?: { siteCode: string; siteName: string };
 }
 
+interface SuiteReportData {
+  title: string;
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+}
+
+const SUITE_REPORTS = [
+  { key: 'project-revenue', label: 'Project Revenue', perm: 'finance.read' },
+  { key: 'project-expenses', label: 'Project Expenses', perm: 'finance.read' },
+  { key: 'project-profitability', label: 'Project Profitability', perm: 'finance.read' },
+  { key: 'customer-outstanding', label: 'Customer Outstanding', perm: 'finance.read' },
+  { key: 'technician-outstanding', label: 'Technician Outstanding', perm: 'finance.read' },
+  { key: 'invoice-register', label: 'Invoice Register', perm: 'finance.read' },
+  { key: 'payment-receipt-register', label: 'Payment Receipts', perm: 'finance.read' },
+  { key: 'department-revenue', label: 'Department Revenue', perm: 'finance.read' },
+  { key: 'monthly-summary', label: 'Monthly Income & Expense', perm: 'finance.read' },
+  { key: 'amc-expiry', label: 'AMC Expiry Tracker', perm: 'reports.read' },
+  { key: 'inventory-stock', label: 'Inventory Stock', perm: 'materials.read' },
+  { key: 'technician-performance', label: 'Technician Performance', perm: 'reports.read' },
+] as const;
+
 export default function ReportsPage() {
-  const [tab, setTab] = useState<'sites' | 'technicians' | 'jobs' | 'materials' | 'amc'>('sites');
+  const { user, loading, hasPermission } = useAuth();
+  const [tab, setTab] = useState<'suite' | 'sites' | 'technicians' | 'jobs' | 'materials' | 'amc'>('suite');
+
+  // 12-Report Management Suite State (manual load on demand!)
+  const visibleSuiteReports = useMemo(
+    () =>
+      SUITE_REPORTS.filter(
+        (r) =>
+          user?.role === UserRole.SUPER_ADMIN ||
+          hasPermission(r.perm) ||
+          (r.perm !== 'finance.read' && hasPermission('reports.read')),
+      ),
+    [user, hasPermission],
+  );
+  const [selectedKey, setSelectedKey] = useState<string>('project-revenue');
+  const [suiteDiv, setSuiteDiv] = useState<string>('');
+  const [suiteData, setSuiteData] = useState<SuiteReportData | null>(null);
+  const [suiteLoading, setSuiteLoading] = useState(false);
+  const [suiteError, setSuiteError] = useState<string | null>(null);
+  const [pdfOpen, setPdfOpen] = useState(false);
+
+  useEffect(() => {
+    if (
+      visibleSuiteReports.length > 0 &&
+      !visibleSuiteReports.some((r) => r.key === selectedKey)
+    ) {
+      setSelectedKey(visibleSuiteReports[0].key);
+    }
+  }, [visibleSuiteReports, selectedKey]);
+
+  const loadSelectedSuiteReport = useCallback(async () => {
+    if (loading || !user || tab !== 'suite' || !selectedKey) return;
+    setSuiteLoading(true);
+    setSuiteError(null);
+    try {
+      const q = suiteDiv ? `?division=${encodeURIComponent(suiteDiv)}` : '';
+      const data = await apiFetch<SuiteReportData>(
+        `/reports/suite/${encodeURIComponent(selectedKey)}${q}`,
+      );
+      setSuiteData(data);
+    } catch (err) {
+      setSuiteError(err instanceof Error ? err.message : 'Unable to load report');
+      setSuiteData(null);
+    } finally {
+      setSuiteLoading(false);
+    }
+  }, [loading, user, tab, selectedKey, suiteDiv]);
+
+  useEffect(() => {
+    if (tab === 'suite' && visibleSuiteReports.length > 0) {
+      loadSelectedSuiteReport();
+    }
+  }, [tab, loadSelectedSuiteReport, visibleSuiteReports.length]);
+
+  // Operational paginated tables (loaded ONLY when that specific tab is active)
   const siteTable = useServerTable<SiteReportRow>({ endpoint: '/reports/sites', urlPrefix: 'rs', enabled: tab === 'sites' });
   const techTable = useServerTable<TechReportRow>({ endpoint: '/reports/technicians', urlPrefix: 'rt', enabled: tab === 'technicians' });
   const jobTable = useServerTable<JobReportRow>({ endpoint: '/reports/jobs', urlPrefix: 'rj', enabled: tab === 'jobs' });
@@ -74,7 +149,9 @@ export default function ReportsPage() {
     enabled: tab === 'amc',
     initialFilters: { days: '60' },
   });
+
   const error =
+    suiteError ||
     siteTable.error ||
     techTable.error ||
     jobTable.error ||
@@ -83,8 +160,8 @@ export default function ReportsPage() {
 
   return (
     <CrmShell
-      title="Operational Reports"
-      subtitle="Site reports, technician activity, job completion metrics, and material consumption"
+      title="Reports & Analytics"
+      subtitle="Permission-gated financial, project profitability, inventory, AMC, and technician reports with CSV & A4 PDF export"
     >
       {error && (
         <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">
@@ -95,11 +172,12 @@ export default function ReportsPage() {
       <div className="mb-4 flex flex-wrap gap-2">
         {(
           [
-            ['sites', `Site Reports (${siteTable.totalRecords})`],
-            ['technicians', `Technician Reports (${techTable.totalRecords})`],
-            ['jobs', `Job Reports (${jobTable.totalRecords})`],
-            ['materials', `Material Reports (${matTable.totalRecords})`],
-            ['amc', `AMC Expiry (${amcTable.totalRecords})`],
+            ['suite', `12-Report Suite (${visibleSuiteReports.length})`],
+            ['sites', 'Site Activity Logs'],
+            ['technicians', 'Technician Jobs'],
+            ['jobs', 'Job Tracker'],
+            ['materials', 'Material Consumption'],
+            ['amc', 'AMC Renewals'],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -108,7 +186,7 @@ export default function ReportsPage() {
             onClick={() => setTab(key)}
             className={`rounded-lg px-4 py-2 text-xs font-bold ${
               tab === key
-                ? 'bg-lcw-blue text-lcw-white'
+                ? 'bg-lcw-navy text-lcw-white'
                 : 'border border-slate-200 bg-lcw-white text-lcw-navy'
             }`}
           >
@@ -116,6 +194,107 @@ export default function ReportsPage() {
           </button>
         ))}
       </div>
+
+      {tab === 'suite' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-3">
+            {visibleSuiteReports.map((r) => (
+              <button
+                key={r.key}
+                type="button"
+                onClick={() => setSelectedKey(r.key)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                  selectedKey === r.key
+                    ? 'bg-lcw-blue text-white'
+                    : 'bg-slate-100 text-lcw-navy hover:bg-slate-200'
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+            <div className="flex items-center gap-2">
+              <select
+                value={suiteDiv}
+                onChange={(e) => setSuiteDiv(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+              >
+                <option value="">All Authorized Departments</option>
+                {Object.values(BusinessDivision).map((d) => (
+                  <option key={d} value={d}>
+                    {d.replace(/_/g, ' ')}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={loadSelectedSuiteReport}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 font-bold text-lcw-navy hover:border-lcw-blue"
+              >
+                Refresh Report
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadApiFile(
+                    `/reports/suite/${encodeURIComponent(selectedKey)}/export?format=csv${suiteDiv ? `&division=${encodeURIComponent(suiteDiv)}` : ''}`,
+                    `lcw-${selectedKey}.csv`,
+                  )
+                }
+                className="rounded-lg border border-lcw-navy px-3 py-1.5 font-bold text-lcw-navy"
+              >
+                Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => setPdfOpen(true)}
+                className="rounded-lg bg-lcw-blue px-3 py-1.5 font-bold text-white"
+              >
+                Preview / Print A4 PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            {suiteLoading ? (
+              <div className="p-6 text-center text-xs font-semibold text-slate-500">
+                Generating {selectedKey} report...
+              </div>
+            ) : suiteData && suiteData.rows.length > 0 ? (
+              <table className="min-w-full text-left text-xs">
+                <thead className="bg-lcw-navy text-white">
+                  <tr>
+                    {suiteData.columns.map((col) => (
+                      <th key={col} className="px-3 py-2.5 font-bold uppercase tracking-wider">
+                        {col}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {suiteData.rows.map((row, idx) => (
+                    <tr key={idx} className="hover:bg-slate-50">
+                      {suiteData.columns.map((col) => (
+                        <td key={col} className="px-3 py-2 text-slate-800">
+                          {String(row[col] ?? '-')}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No rows found for this report filter.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {tab === 'sites' && (
         <DataTable
@@ -130,37 +309,19 @@ export default function ReportsPage() {
             />
           }
           columns={[
-            {
-              key: 'type',
-              header: 'Report Type',
-              render: (r) => <StatusBadge status={r.reportType} />,
-            },
+            { key: 'type', header: 'Report Type', render: (r) => <StatusBadge status={r.reportType} /> },
             {
               key: 'site',
               header: 'Site & Job',
               render: (r) => (
                 <div className="text-xs">
-                  <p className="font-bold text-lcw-navy">
-                    {r.siteId?.siteCode} — {r.siteId?.siteName}
-                  </p>
+                  <p className="font-bold text-lcw-navy">{r.siteId?.siteCode} — {r.siteId?.siteName}</p>
                   <p className="text-slate-500">{r.jobId?.jobCode}</p>
                 </div>
               ),
             },
-            {
-              key: 'summary',
-              header: 'Summary',
-              render: (r) => <span className="text-xs">{r.summary}</span>,
-            },
-            {
-              key: 'date',
-              header: 'Submitted',
-              render: (r) => (
-                <span className="text-xs text-slate-500">
-                  {new Date(r.submittedAt).toLocaleString()}
-                </span>
-              ),
-            },
+            { key: 'summary', header: 'Summary', render: (r) => <span className="text-xs">{r.summary}</span> },
+            { key: 'date', header: 'Submitted', render: (r) => <span className="text-xs text-slate-500">{new Date(r.submittedAt).toLocaleString()}</span> },
           ]}
         />
       )}
@@ -178,43 +339,11 @@ export default function ReportsPage() {
             />
           }
           columns={[
-            {
-              key: 'code',
-              header: 'Technician ID',
-              render: (r) => (
-                <span className="font-bold text-lcw-navy">
-                  {r.technicianCode}
-                </span>
-              ),
-            },
-            {
-              key: 'name',
-              header: 'Name',
-              render: (r) => (
-                <span className="text-xs font-semibold">{r.name}</span>
-              ),
-            },
-            {
-              key: 'kyc',
-              header: 'KYC Status',
-              render: (r) => <StatusBadge status={r.verificationStatus} />,
-            },
-            {
-              key: 'jobs',
-              header: 'Active / Completed Jobs',
-              render: (r) => (
-                <span className="font-mono text-xs">
-                  {r.activeJobs} / {r.completedJobs}
-                </span>
-              ),
-            },
-            {
-              key: 'gps',
-              header: 'GPS Check-ins',
-              render: (r) => (
-                <span className="font-mono text-xs">{r.totalGpsEvents}</span>
-              ),
-            },
+            { key: 'code', header: 'Technician ID', render: (r) => <span className="font-bold text-lcw-navy">{r.technicianCode}</span> },
+            { key: 'name', header: 'Name', render: (r) => <span className="text-xs font-semibold">{r.name}</span> },
+            { key: 'kyc', header: 'KYC Status', render: (r) => <StatusBadge status={r.verificationStatus} /> },
+            { key: 'jobs', header: 'Active / Completed', render: (r) => <span className="font-mono text-xs">{r.activeJobs} / {r.completedJobs}</span> },
+            { key: 'gps', header: 'GPS Check-ins', render: (r) => <span className="font-mono text-xs">{r.totalGpsEvents}</span> },
           ]}
         />
       )}
@@ -232,35 +361,9 @@ export default function ReportsPage() {
             />
           }
           columns={[
-            {
-              key: 'code',
-              header: 'Job ID',
-              render: (r) => (
-                <span className="font-bold text-lcw-navy">{r.jobCode}</span>
-              ),
-            },
-            {
-              key: 'title',
-              header: 'Title & Site',
-              render: (r) => (
-                <div className="text-xs">
-                  <p className="font-semibold text-lcw-navy">{r.title}</p>
-                  <p className="text-slate-500">
-                    {r.projectId?.projectCode} • {r.siteId?.siteCode}
-                  </p>
-                </div>
-              ),
-            },
-            {
-              key: 'priority',
-              header: 'Priority',
-              render: (r) => <StatusBadge status={r.priority} />,
-            },
-            {
-              key: 'status',
-              header: 'Status',
-              render: (r) => <StatusBadge status={r.status} />,
-            },
+            { key: 'code', header: 'Job ID', render: (r) => <span className="font-bold text-lcw-navy">{r.jobCode}</span> },
+            { key: 'title', header: 'Title', render: (r) => r.title },
+            { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
           ]}
         />
       )}
@@ -273,51 +376,15 @@ export default function ReportsPage() {
             <TableSearch
               value={matTable.search}
               onChange={matTable.setSearch}
-              placeholder="Search material reports..."
+              placeholder="Search material consumption..."
               className="sm:max-w-xs"
             />
           }
           columns={[
-            {
-              key: 'code',
-              header: 'Request ID',
-              render: (r) => (
-                <span className="font-bold text-lcw-navy">{r.requestCode}</span>
-              ),
-            },
-            {
-              key: 'item',
-              header: 'Material',
-              render: (r) => (
-                <span className="text-xs font-semibold">
-                  {r.materialName} ({r.unit})
-                </span>
-              ),
-            },
-            {
-              key: 'site',
-              header: 'Site',
-              render: (r) => (
-                <span className="text-xs text-slate-600">
-                  {r.siteId?.siteCode}
-                </span>
-              ),
-            },
-            {
-              key: 'qty',
-              header: 'Req / Disp / Used / Rem',
-              render: (r) => (
-                <span className="font-mono text-xs">
-                  {r.requestedQty} / {r.dispatchedQty} / {r.usedQty} /{' '}
-                  {r.remainingQty}
-                </span>
-              ),
-            },
-            {
-              key: 'status',
-              header: 'Status',
-              render: (r) => <StatusBadge status={r.workflowStatus} />,
-            },
+            { key: 'code', header: 'Request ID', render: (r) => <span className="font-bold text-lcw-navy">{r.requestCode}</span> },
+            { key: 'mat', header: 'Material', render: (r) => r.materialName },
+            { key: 'qty', header: 'Req / Used / Rem', render: (r) => `${r.requestedQty} / ${r.usedQty} / ${r.remainingQty} ${r.unit}` },
+            { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.workflowStatus} /> },
           ]}
         />
       )}
@@ -330,52 +397,26 @@ export default function ReportsPage() {
             <TableSearch
               value={amcTable.search}
               onChange={amcTable.setSearch}
-              placeholder="Search AMC expiry..."
+              placeholder="Search AMC renewals..."
               className="sm:max-w-xs"
             />
           }
           columns={[
-            {
-              key: 'code',
-              header: 'Contract ID',
-              render: (r) => (
-                <span className="font-bold text-lcw-navy">{r.contractCode}</span>
-              ),
-            },
-            {
-              key: 'title',
-              header: 'Contract / Customer',
-              render: (r) => (
-                <div className="text-xs">
-                  <p className="font-semibold text-lcw-navy">{r.title}</p>
-                  <p className="text-slate-500">
-                    {r.customerId?.name} &bull; {r.siteId?.siteCode}
-                  </p>
-                </div>
-              ),
-            },
-            {
-              key: 'freq',
-              header: 'Frequency',
-              render: (r) => <span className="text-xs">{r.frequency}</span>,
-            },
-            {
-              key: 'endDate',
-              header: 'Expiry Date',
-              render: (r) => (
-                <span className="text-xs font-bold text-lcw-blue">
-                  {new Date(r.endDate).toLocaleDateString()}
-                </span>
-              ),
-            },
-            {
-              key: 'status',
-              header: 'Status',
-              render: (r) => <StatusBadge status={r.status} />,
-            },
+            { key: 'code', header: 'Contract ID', render: (r) => <span className="font-bold text-lcw-navy">{r.contractCode}</span> },
+            { key: 'title', header: 'Title', render: (r) => r.title },
+            { key: 'end', header: 'Expiry', render: (r) => new Date(r.endDate).toLocaleDateString() },
+            { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
           ]}
         />
       )}
+
+      <PdfPreviewModal
+        open={pdfOpen}
+        title={suiteData?.title || `LCW Report — ${selectedKey}`}
+        fileName={`lcw-${selectedKey}.pdf`}
+        pdfPath={`/reports/suite/${encodeURIComponent(selectedKey)}/export?format=pdf${suiteDiv ? `&division=${encodeURIComponent(suiteDiv)}` : ''}`}
+        onClose={() => setPdfOpen(false)}
+      />
     </CrmShell>
   );
 }

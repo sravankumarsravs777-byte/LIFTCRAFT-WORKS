@@ -1,6 +1,8 @@
 import {
   AssignmentStatus,
   AttendanceStatus,
+  ExpenseCategory,
+  InventoryTransactionType,
   JobStatus,
   LCW_ID_PREFIXES,
   MaterialRequestStatus,
@@ -1057,6 +1059,84 @@ syncRoutes.post('/sync/push', async (c) => {
             Number(payload.usedQty || 0),
           );
           serverId = String(saved._id);
+          break;
+        }
+        case 'MATERIAL_RETURN': {
+          const existing = await db.findOne<Record<string, unknown>>(
+            COLLECTIONS.INVENTORY_TRANSACTIONS,
+            { operationId: op.operationId },
+          );
+          if (existing) {
+            serverId = String(existing._id);
+            break;
+          }
+          const job = payload.jobId
+            ? await loadAssignedJobOrThrow(db, String(payload.jobId), technicianId)
+            : null;
+          const returnQty = Math.max(0.01, Number(payload.returnedQty || payload.quantity || 1));
+          const matOid = typeof payload.materialId === 'string' ? toObjectId(payload.materialId) : null;
+          let balanceAfter = returnQty;
+          if (matOid) {
+            const mat = await db.findOne<Record<string, unknown>>(COLLECTIONS.MATERIALS, { _id: matOid });
+            if (mat) {
+              balanceAfter = Number(mat.currentStock || 0) + returnQty;
+              await db.updateOne(
+                COLLECTIONS.MATERIALS,
+                { _id: matOid },
+                { $set: { currentStock: balanceAfter, updatedAt: new Date() } },
+              );
+            }
+          }
+          const now = new Date();
+          const txDoc = {
+            operationId: op.operationId,
+            ...(matOid ? { materialId: matOid } : {}),
+            ...(job ? { projectId: job.projectId, siteId: job.siteId, jobId: job._id } : {}),
+            technicianId: toObjectId(technicianId),
+            transactionType: InventoryTransactionType.RETURN,
+            quantityDelta: returnQty,
+            balanceAfter,
+            remarks: `Tech Return (${String(payload.materialName || 'Material')}): ${String(payload.remarks || 'Unused material returned')}`,
+            createdAt: now,
+            updatedAt: now,
+          };
+          const ins = await db.insertOne(COLLECTIONS.INVENTORY_TRANSACTIONS, txDoc);
+          serverId = String(ins.insertedId);
+          break;
+        }
+        case 'EXPENSE_CLAIM': {
+          const existing = await db.findOne<Record<string, unknown>>(
+            COLLECTIONS.EXPENSES,
+            { operationId: op.operationId },
+          );
+          if (existing) {
+            serverId = String(existing._id);
+            serverCode = typeof existing.expenseCode === 'string' ? existing.expenseCode : undefined;
+            break;
+          }
+          const amount = Math.round(Math.max(0.01, Number(payload.amount || 0)) * 100) / 100;
+          const expenseCode = await db.nextCode('EXC', LCW_ID_PREFIXES.EXPENSE_CLAIM);
+          const now = new Date();
+          const expDoc = {
+            operationId: op.operationId,
+            expenseCode,
+            title: String(payload.title || 'Field Expense Claim').trim(),
+            category: (payload.category as ExpenseCategory) || ExpenseCategory.TRAVEL,
+            amount,
+            submittedByTechnicianId: toObjectId(technicianId),
+            submittedByName: actor.fullName,
+            ...(typeof payload.projectId === 'string' && toObjectId(payload.projectId)
+              ? { projectId: toObjectId(payload.projectId) }
+              : {}),
+            notes: typeof payload.notes === 'string' ? payload.notes.trim() : undefined,
+            approvalStatus: 'PENDING_SUPERVISOR',
+            expenseDate: payload.expenseDate ? new Date(String(payload.expenseDate)) : now,
+            createdAt: now,
+            updatedAt: now,
+          };
+          const ins = await db.insertOne(COLLECTIONS.EXPENSES, expDoc);
+          serverId = String(ins.insertedId);
+          serverCode = expenseCode;
           break;
         }
         default:

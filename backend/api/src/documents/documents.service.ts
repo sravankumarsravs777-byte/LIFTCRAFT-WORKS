@@ -13,7 +13,7 @@ import {
   DocumentGroup,
   getCatalogEntryByType,
   GstSupplyType,
-  normalizePagination,
+  parsePaginationQuery,
   PdfTemplateType,
   QuotationItemType,
   resolveAllowedDivisionsForUser,
@@ -243,12 +243,12 @@ export class DocumentsService {
     );
 
     await this.auditLogs.log({
-      actorId: user.userId,
+      actorUserId: user.userId,
       actorRole: user.role,
       action: 'DOCUMENT_TEMPLATE_UPDATED',
       entityType: 'DocumentTemplate',
       entityId: templateKey,
-      metadata: { version: nextVersion, templateType, division },
+      afterState: { version: nextVersion, templateType, division },
     });
 
     return this.resolveEffectiveTemplate(templateType, division);
@@ -258,13 +258,18 @@ export class DocumentsService {
     user: AuthenticatedUser,
     query: Record<string, string | undefined>,
   ) {
-    const { page, limit, skip, sortBy, sortOrder, search } =
-      normalizePagination(query, {
-        defaultLimit: 15,
-        defaultSortBy: 'createdAt',
-        defaultSortOrder: 'desc',
-        allowedSortFields: ['createdAt', 'updatedAt', 'documentNumber', 'status'],
-      });
+    const parsedPage = parsePaginationQuery(query, {
+      limit: 15,
+      defaultSortBy: 'createdAt',
+      defaultSortOrder: 'desc',
+    });
+    if (!parsedPage.ok) throw new BadRequestException(parsedPage.error);
+    const { page, limit, search, sortOrder } = parsedPage;
+    const allowedSortFields = new Set(['createdAt', 'updatedAt', 'documentNumber', 'status']);
+    const sortBy = allowedSortFields.has(parsedPage.sortBy)
+      ? parsedPage.sortBy
+      : 'createdAt';
+    const skip = (page - 1) * limit;
     const filter: FilterQuery<StudioDocumentEntity> = {};
     if (query.group) filter.group = query.group;
     if (query.templateType) {
@@ -393,8 +398,8 @@ export class DocumentsService {
     const pricing = computeDocumentPricing({
       items: rawItems.map((it) => ({
         itemType:
-          it.itemType === QuotationItemType.PRODUCT
-            ? QuotationItemType.PRODUCT
+          Object.values(QuotationItemType).includes(it.itemType as QuotationItemType)
+            ? (it.itemType as QuotationItemType)
             : QuotationItemType.SERVICE,
         description: String(it.description || 'Item'),
         hsnSac: typeof it.hsnSac === 'string' ? it.hsnSac : undefined,
@@ -414,9 +419,8 @@ export class DocumentsService {
     });
 
     const tpl = await this.resolveEffectiveTemplate(templateType, resolvedDivision);
-    const documentNumber = await this.counters.nextMonthlyCode(
-      `STUDIO_${entry.typeCode}`,
-      entry.idPrefix,
+    const { documentNumber } = await this.counters.nextMonthlyDocumentNumber(
+      String(entry.typeCode),
     );
     const now = new Date();
     const status = body.issueImmediately === true ? 'ISSUED' : 'DRAFT';
@@ -477,12 +481,12 @@ export class DocumentsService {
     });
 
     await this.auditLogs.log({
-      actorId: user.userId,
+      actorUserId: user.userId,
       actorRole: user.role,
       action: 'STUDIO_DOCUMENT_CREATED',
       entityType: 'StudioDocument',
       entityId: String(created._id),
-      metadata: { documentNumber, templateType, division: resolvedDivision, status },
+      afterState: { documentNumber, templateType, division: resolvedDivision, status },
     });
 
     return created.toObject();
@@ -510,8 +514,8 @@ export class DocumentsService {
     const pricing = computeDocumentPricing({
       items: rawItems.map((it) => ({
         itemType:
-          it.itemType === QuotationItemType.PRODUCT
-            ? QuotationItemType.PRODUCT
+          Object.values(QuotationItemType).includes(it.itemType as QuotationItemType)
+            ? (it.itemType as QuotationItemType)
             : QuotationItemType.SERVICE,
         description: String(it.description || 'Item'),
         hsnSac: typeof it.hsnSac === 'string' ? it.hsnSac : undefined,
@@ -582,9 +586,8 @@ export class DocumentsService {
     if (!entry || !this.hasPermission(user, entry.requiredWritePermission)) {
       throw new ForbiddenException('Insufficient permissions');
     }
-    const documentNumber = await this.counters.nextMonthlyCode(
-      `STUDIO_${entry.typeCode}`,
-      entry.idPrefix,
+    const { documentNumber } = await this.counters.nextMonthlyDocumentNumber(
+      String(entry.typeCode),
     );
     const { _id: _omit, history: _h, shareHistory: _s, ...rest } = src;
     return this.studioDocModel.create({
@@ -676,12 +679,12 @@ export class DocumentsService {
       )
       .lean();
     await this.auditLogs.log({
-      actorId: user.userId,
+      actorUserId: user.userId,
       actorRole: user.role,
       action: 'STUDIO_DOCUMENT_APPROVED',
       entityType: 'StudioDocument',
       entityId: id,
-      metadata: { documentNumber: src.documentNumber },
+      afterState: { documentNumber: src.documentNumber },
     });
     return updated;
   }
@@ -723,12 +726,12 @@ export class DocumentsService {
       )
       .lean();
     await this.auditLogs.log({
-      actorId: user.userId,
+      actorUserId: user.userId,
       actorRole: user.role,
       action: 'STUDIO_DOCUMENT_CANCELLED',
       entityType: 'StudioDocument',
       entityId: id,
-      metadata: { documentNumber: src.documentNumber, reason: reason.trim() },
+      afterState: { documentNumber: src.documentNumber, reason: reason.trim() },
     });
     return updated;
   }
@@ -751,12 +754,12 @@ export class DocumentsService {
       },
     });
     await this.auditLogs.log({
-      actorId: user.userId,
+      actorUserId: user.userId,
       actorRole: user.role,
       action: 'STUDIO_DOCUMENT_SHARED',
       entityType: 'StudioDocument',
       entityId: id,
-      metadata: { documentNumber: src.documentNumber, channel, recipient },
+      afterState: { documentNumber: src.documentNumber, channel, recipient },
     });
     const summaryText = `LIFTCRAFTWORKS ${src.title} (${src.documentNumber})`;
     return {
@@ -770,7 +773,9 @@ export class DocumentsService {
   async generatePdfBuffer(user: AuthenticatedUser, id: string): Promise<Buffer> {
     const doc = await this.getDocument(user, id);
     const tpl = await this.resolveEffectiveTemplate(doc.templateType, doc.division);
-    const paymentSnapshot = await this.settingsService.getPdfPaymentSnapshot();
+    const paymentSnapshot = await this.settingsService.capturePaymentSnapshot(
+      doc.templateType,
+    );
     const party = doc.partySnapshot || {};
     const proj = doc.projectSnapshot || {};
     const pricing = (doc.pricing || {}) as Record<string, unknown>;

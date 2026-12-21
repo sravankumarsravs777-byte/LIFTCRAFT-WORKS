@@ -19,6 +19,19 @@ interface ProjectRecord {
   title: string;
   division: BusinessDivision;
   status: ProjectStatus;
+  progressPercent?: number;
+  siteAddress?: string;
+  googleMapsLink?: string;
+  warrantyMonths?: number;
+  handoverCertificateCode?: string;
+  warrantyCertificateCode?: string;
+  stages?: Array<{
+    name: string;
+    status: string;
+    completedAt?: string;
+    approvedBy?: string;
+    remarks?: string;
+  }>;
   completionCertCode?: string;
   customerId?: { _id: string; customerCode: string; name: string };
   documents: Array<{ name: string; storageKey: string; uploadedAt: string }>;
@@ -78,6 +91,13 @@ export default function ProjectsPage() {
   const [finalAdditional, setFinalAdditional] = useState('0');
   const [finalMode, setFinalMode] = useState<'BALANCE_ONLY' | 'CUMULATIVE_SUMMARY'>('BALANCE_ONLY');
   const [certPreview, setCertPreview] = useState<ProjectRecord | null>(null);
+  const [stageTarget, setStageTarget] = useState<ProjectRecord | null>(null);
+  const [transitionStatus, setTransitionStatus] = useState<ProjectStatus>(ProjectStatus.IN_PROGRESS);
+  const [warrantyMonths, setWarrantyMonths] = useState('12');
+  const [handoverPreview, setHandoverPreview] = useState<{
+    proj: ProjectRecord;
+    kind: 'HANDOVER' | 'WARRANTY';
+  } | null>(null);
   const error = projectsTable.error;
   const setError = projectsTable.setError;
   const loadData = projectsTable.reload;
@@ -191,6 +211,32 @@ export default function ProjectsPage() {
     }
   }
 
+  async function handleTransitionStatus(
+    proj: ProjectRecord,
+    status: ProjectStatus,
+    stageName?: string,
+    stageStatus?: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED',
+  ) {
+    setError(null);
+    try {
+      const updated = await apiFetch<ProjectRecord>(
+        `/projects/${proj._id}/transition`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            status,
+            ...(stageName && stageStatus ? { stageName, stageStatus } : {}),
+            warrantyMonths: Number(warrantyMonths) || 12,
+          }),
+        },
+      );
+      setStageTarget(updated);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Project update failed');
+    }
+  }
+
   const columns: ColumnDef<ProjectRecord>[] = [
     {
       key: 'code',
@@ -260,6 +306,16 @@ export default function ProjectsPage() {
             className="rounded-md border border-lcw-navy px-2.5 py-1 text-xs font-semibold text-lcw-navy"
           >
             {r.completionCertCode ? 'Completion PDF' : 'Completion Cert'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setStageTarget(r);
+              setTransitionStatus(r.status);
+            }}
+            className="rounded-md border border-lcw-blue px-2.5 py-1 text-xs font-semibold text-lcw-blue"
+          >
+            Stages & Handover
           </button>
           <button
             type="button"
@@ -614,6 +670,142 @@ export default function ProjectsPage() {
             : undefined
         }
         onClose={() => setCertPreview(null)}
+      />
+
+      <Modal
+        open={Boolean(stageTarget)}
+        title={
+          stageTarget
+            ? `${stageTarget.projectCode} — 8-Stage Lifecycle & Handover`
+            : ''
+        }
+        onClose={() => setStageTarget(null)}
+      >
+        {stageTarget && (
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-3">
+              <div>
+                <p className="font-bold text-lcw-navy">{stageTarget.title}</p>
+                <p className="text-slate-600">
+                  Progress: {stageTarget.progressPercent ?? 0}% • Status:{' '}
+                  {stageTarget.status.replace(/_/g, ' ')}
+                </p>
+                {stageTarget.googleMapsLink && (
+                  <a
+                    href={stageTarget.googleMapsLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-lcw-blue underline"
+                  >
+                    Open Site on Google Maps
+                  </a>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHandoverPreview({ proj: stageTarget, kind: 'HANDOVER' })
+                  }
+                  className="rounded bg-lcw-blue px-2.5 py-1.5 font-bold text-white"
+                >
+                  Handover PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHandoverPreview({ proj: stageTarget, kind: 'WARRANTY' })
+                  }
+                  className="rounded border border-lcw-navy px-2.5 py-1.5 font-bold text-lcw-navy"
+                >
+                  Warranty PDF
+                </button>
+              </div>
+            </div>
+
+            {hasPermission('projects.write') && (
+              <div className="grid gap-2 sm:grid-cols-3">
+                <select
+                  value={transitionStatus}
+                  onChange={(e) =>
+                    setTransitionStatus(e.target.value as ProjectStatus)
+                  }
+                  className="rounded border border-slate-300 px-2.5 py-1.5"
+                >
+                  {Object.values(ProjectStatus).map((st) => (
+                    <option key={st} value={st}>
+                      {st.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="0"
+                  value={warrantyMonths}
+                  onChange={(e) => setWarrantyMonths(e.target.value)}
+                  placeholder="Warranty Months"
+                  className="rounded border border-slate-300 px-2.5 py-1.5"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleTransitionStatus(stageTarget, transitionStatus)
+                  }
+                  className="rounded bg-lcw-navy px-3 py-1.5 font-bold text-white"
+                >
+                  Update Project Status
+                </button>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <p className="font-bold text-lcw-navy">Execution & Approval Stages</p>
+              {(stageTarget.stages || []).map((st, idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center justify-between rounded border border-slate-200 px-3 py-2"
+                >
+                  <div>
+                    <p className="font-semibold text-lcw-navy">{st.name}</p>
+                    <p className="text-slate-500">Status: {st.status}</p>
+                  </div>
+                  {hasPermission('projects.write') && st.status !== 'COMPLETED' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleTransitionStatus(
+                          stageTarget,
+                          stageTarget.status,
+                          st.name,
+                          'COMPLETED',
+                        )
+                      }
+                      className="rounded bg-lcw-blue px-2.5 py-1 font-bold text-white"
+                    >
+                      Mark Done
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <PdfPreviewModal
+        open={Boolean(handoverPreview)}
+        title={
+          handoverPreview
+            ? `${handoverPreview.kind} Certificate — ${handoverPreview.proj.projectCode}`
+            : ''
+        }
+        fileName={`${handoverPreview?.proj.projectCode || 'project'}-${handoverPreview?.kind.toLowerCase() || 'cert'}.pdf`}
+        pdfPath={
+          handoverPreview
+            ? `/projects/${handoverPreview.proj._id}/handover-pdf?kind=${handoverPreview.kind}&inline=true`
+            : undefined
+        }
+        onClose={() => setHandoverPreview(null)}
       />
     </CrmShell>
   );

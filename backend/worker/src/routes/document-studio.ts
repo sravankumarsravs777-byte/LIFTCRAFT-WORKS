@@ -353,11 +353,13 @@ documentStudioRoutes.put('/document-studio/templates/:key', requireAuth, async (
     });
   }
 
-  await recordAuditLog(c, db, {
+  await recordAuditLog(db, {
+    actorUserId: user.userId,
+    actorRole: user.role,
     action: 'DOCUMENT_TEMPLATE_UPDATED',
     entityType: 'DocumentTemplate',
     entityId: templateKey,
-    metadata: { version: nextVersion, templateType: data.templateType, division: data.division },
+    afterState: { version: nextVersion, templateType: data.templateType, division: data.division },
   });
 
   const resolved = await resolveEffectiveTemplate(db, data.templateType, data.division);
@@ -660,11 +662,13 @@ documentStudioRoutes.post('/document-studio/documents', requireAuth, async (c) =
   };
 
   const inserted = await db.insertOne(COLLECTIONS.STUDIO_DOCUMENTS, doc);
-  await recordAuditLog(c, db, {
+  await recordAuditLog(db, {
+    actorUserId: user.userId,
+    actorRole: user.role,
     action: 'STUDIO_DOCUMENT_CREATED',
     entityType: 'StudioDocument',
     entityId: String(inserted.insertedId),
-    metadata: {
+    afterState: {
       documentNumber,
       templateType: data.templateType,
       division: resolvedDivision,
@@ -865,11 +869,13 @@ documentStudioRoutes.post('/document-studio/documents/:id/revise', requireAuth, 
     updatedAt: now,
   };
   const ins = await db.insertOne(COLLECTIONS.STUDIO_DOCUMENTS, revisedDoc);
-  await recordAuditLog(c, db, {
+  await recordAuditLog(db, {
+    actorUserId: user.userId,
+    actorRole: user.role,
     action: 'STUDIO_DOCUMENT_REVISED',
     entityType: 'StudioDocument',
     entityId: String(ins.insertedId),
-    metadata: { parentId: String(oid), documentNumber, revisionNumber: nextRev },
+    afterState: { parentId: String(oid), documentNumber, revisionNumber: nextRev },
   });
 
   return ok(c, serializeDoc({ _id: ins.insertedId, ...revisedDoc }), 201);
@@ -917,11 +923,13 @@ documentStudioRoutes.post('/document-studio/documents/:id/approve', requireAuth,
     },
   );
 
-  await recordAuditLog(c, db, {
+  await recordAuditLog(db, {
+    actorUserId: user.userId,
+    actorRole: user.role,
     action: 'STUDIO_DOCUMENT_APPROVED',
     entityType: 'StudioDocument',
     entityId: String(oid),
-    metadata: { documentNumber: src.documentNumber, templateType: src.templateType },
+    afterState: { documentNumber: src.documentNumber, templateType: src.templateType },
   });
 
   return ok(c, serializeDoc(updated || src));
@@ -976,11 +984,13 @@ documentStudioRoutes.post('/document-studio/documents/:id/cancel', requireAuth, 
     },
   );
 
-  await recordAuditLog(c, db, {
+  await recordAuditLog(db, {
+    actorUserId: user.userId,
+    actorRole: user.role,
     action: 'STUDIO_DOCUMENT_CANCELLED',
     entityType: 'StudioDocument',
     entityId: String(oid),
-    metadata: { documentNumber: src.documentNumber, reason: parsed.data.reason.trim() },
+    afterState: { documentNumber: src.documentNumber, reason: parsed.data.reason.trim() },
   });
 
   return ok(c, serializeDoc(updated || src));
@@ -1024,11 +1034,13 @@ documentStudioRoutes.post('/document-studio/documents/:id/share-log', requireAut
     },
   );
 
-  await recordAuditLog(c, db, {
+  await recordAuditLog(db, {
+    actorUserId: user.userId,
+    actorRole: user.role,
     action: 'STUDIO_DOCUMENT_SHARED',
     entityType: 'StudioDocument',
     entityId: String(oid),
-    metadata: {
+    afterState: {
       documentNumber: src.documentNumber,
       channel: parsed.data.channel,
       recipient: parsed.data.recipient,
@@ -1137,11 +1149,13 @@ documentStudioRoutes.get('/document-studio/documents/:id/pdf', requireAuth, asyn
     templateConfig,
   });
 
-  await recordAuditLog(c, db, {
+  await recordAuditLog(db, {
+    actorUserId: user.userId,
+    actorRole: user.role,
     action: 'STUDIO_DOCUMENT_PDF_ACCESSED',
     entityType: 'StudioDocument',
     entityId: String(oid),
-    metadata: { documentNumber: doc.documentNumber, inline: c.req.query('inline') === 'true' },
+    afterState: { documentNumber: doc.documentNumber, inline: c.req.query('inline') === 'true' },
   });
 
   const inline = c.req.query('inline') === 'true';

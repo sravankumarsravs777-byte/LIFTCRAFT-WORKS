@@ -1,16 +1,17 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { MaterialRequestStatus, normalizePaginatedPayload } from '@lcw/shared';
+import { BusinessDivision, MaterialRequestStatus, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
+import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TableFilters } from '../../components/ui/TableFilters';
 import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
-import { apiFetch } from '../../modules/api-client';
+import { apiFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
 
 interface MaterialCatalogItem {
   _id: string;
@@ -51,9 +52,49 @@ interface InventoryTx {
   materialRequestId?: { requestCode: string };
 }
 
+interface SupplierRow {
+  _id: string;
+  supplierCode: string;
+  name: string;
+  contactPerson?: string;
+  phone: string;
+  gstNumber?: string;
+}
+
+interface PurchaseOrderRow {
+  _id: string;
+  poCode: string;
+  supplierName?: string;
+  division: BusinessDivision;
+  grandTotal: number;
+  status: string;
+  createdAt: string;
+}
+
+interface MrnRow {
+  _id: string;
+  mrnCode: string;
+  supplierName?: string;
+  supplierInvoiceNo: string;
+  items: Array<{ materialName: string; receivedQty: number }>;
+  createdAt: string;
+}
+
+interface TransferRow {
+  _id: string;
+  transferCode: string;
+  materialName?: string;
+  quantity: number;
+  fromLocation: string;
+  toLocation: string;
+  status: string;
+}
+
 export default function MaterialsPage() {
   const { hasPermission } = useAuth();
-  const [tab, setTab] = useState<'requests' | 'catalog' | 'transactions'>('requests');
+  const [tab, setTab] = useState<
+    'requests' | 'catalog' | 'transactions' | 'suppliers' | 'pos' | 'mrns' | 'transfers'
+  >('requests');
   const requestsTable = useServerTable<MaterialRequestRecord, { status: string }>({
     endpoint: '/material-requests',
     enabled: tab === 'requests',
@@ -77,8 +118,56 @@ export default function MaterialsPage() {
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
   });
+  const suppliersTable = useServerTable<SupplierRow>({
+    endpoint: '/suppliers',
+    enabled: tab === 'suppliers',
+    urlPrefix: 'sup',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+  });
+  const posTable = useServerTable<PurchaseOrderRow>({
+    endpoint: '/purchase-orders',
+    enabled: tab === 'pos',
+    urlPrefix: 'po',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+  });
+  const mrnsTable = useServerTable<MrnRow>({
+    endpoint: '/mrns',
+    enabled: tab === 'mrns',
+    urlPrefix: 'mrn',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+  });
+  const transfersTable = useServerTable<TransferRow>({
+    endpoint: '/stock-transfers',
+    enabled: tab === 'transfers',
+    urlPrefix: 'stn',
+    initialSortBy: 'createdAt',
+    initialSortOrder: 'desc',
+  });
   const catalog = catalogTable.rows;
   const [lowStockItems, setLowStockItems] = useState<MaterialCatalogItem[]>([]);
+  const [supOptions, setSupOptions] = useState<SupplierRow[]>([]);
+  const [supModalOpen, setSupModalOpen] = useState(false);
+  const [supForm, setSupForm] = useState({ name: '', phone: '', gstNumber: '', contactPerson: '', address: '' });
+  const [poModalOpen, setPoModalOpen] = useState(false);
+  const [poForm, setPoForm] = useState({
+    supplierId: '',
+    division: BusinessDivision.LIFTS_ELEVATORS,
+    description: 'Elevator Traction Wire Rope & Sheaves',
+    quantity: 1,
+    unitPrice: 25000,
+    gstRatePercent: 18,
+  });
+  const [mrnModalOpen, setMrnModalOpen] = useState(false);
+  const [mrnForm, setMrnForm] = useState({ supplierId: '', supplierInvoiceNo: '', materialId: '', receivedQty: 1 });
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferForm, setTransferForm] = useState({ materialId: '', quantity: 1, fromLocation: 'Main Warehouse', toLocation: 'Site Store' });
+  const [stockMoveTarget, setStockMoveTarget] = useState<{ item: MaterialCatalogItem; mode: 'issue' | 'return' | 'damaged' } | null>(null);
+  const [stockMoveQty, setStockMoveQty] = useState('1');
+  const [stockMoveRemarks, setStockMoveRemarks] = useState('');
+  const [poPreview, setPoPreview] = useState<PurchaseOrderRow | null>(null);
   const [createMatOpen, setCreateMatOpen] = useState(false);
   const [restockTarget, setRestockTarget] =
     useState<MaterialCatalogItem | null>(null);
@@ -90,7 +179,15 @@ export default function MaterialsPage() {
   const [dispatchQty, setDispatchQty] = useState(1);
   const [dispatchMatId, setDispatchMatId] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
-  const error = localError || requestsTable.error || catalogTable.error || txTable.error;
+  const error =
+    localError ||
+    requestsTable.error ||
+    catalogTable.error ||
+    txTable.error ||
+    suppliersTable.error ||
+    posTable.error ||
+    mrnsTable.error ||
+    transfersTable.error;
   const setError = setLocalError;
 
   const [matForm, setMatForm] = useState({
@@ -103,6 +200,22 @@ export default function MaterialsPage() {
   });
 
   const canApprove = hasPermission('materials.approve');
+  const canWrite = hasPermission('materials.write') || canApprove;
+
+  async function ensureDropdowns() {
+    if (supOptions.length === 0) {
+      fetchPaginated<SupplierRow>('/suppliers', { page: 1, limit: 100 })
+        .then((r) => {
+          setSupOptions(r.data);
+          if (r.data[0]) {
+            setPoForm((p) => ({ ...p, supplierId: p.supplierId || r.data[0]._id }));
+            setMrnForm((p) => ({ ...p, supplierId: p.supplierId || r.data[0]._id }));
+          }
+        })
+        .catch(() => {});
+    }
+    if (catalog.length === 0) catalogTable.reload();
+  }
 
   const loadData = useCallback(async () => {
     if (tab === 'requests') requestsTable.reload();
@@ -331,22 +444,48 @@ export default function MaterialsPage() {
     },
     {
       key: 'actions',
-      header: 'Purchase Restock',
-      render: (m) =>
-        canApprove ? (
-          <button
-            type="button"
-            onClick={() => {
-              setRestockTarget(m);
-              setRestockQty(10);
-            }}
-            className="rounded bg-lcw-blue px-2.5 py-1 text-xs font-bold text-lcw-white"
-          >
-            + Restock
-          </button>
-        ) : (
-          <span className="text-xs text-slate-400">-</span>
-        ),
+      header: 'Stock Actions',
+      render: (m) => (
+        <div className="flex flex-wrap gap-1.5">
+          {canApprove && (
+            <button
+              type="button"
+              onClick={() => {
+                setRestockTarget(m);
+                setRestockQty(10);
+              }}
+              className="rounded bg-lcw-blue px-2 py-1 text-[11px] font-bold text-lcw-white"
+            >
+              + Restock
+            </button>
+          )}
+          {canWrite && (
+            <>
+              <button
+                type="button"
+                onClick={() => setStockMoveTarget({ item: m, mode: 'issue' })}
+                className="rounded border border-lcw-navy px-2 py-1 text-[11px] font-bold text-lcw-navy"
+              >
+                Issue
+              </button>
+              <button
+                type="button"
+                onClick={() => setStockMoveTarget({ item: m, mode: 'return' })}
+                className="rounded border border-lcw-blue px-2 py-1 text-[11px] font-bold text-lcw-blue"
+              >
+                Return
+              </button>
+              <button
+                type="button"
+                onClick={() => setStockMoveTarget({ item: m, mode: 'damaged' })}
+                className="rounded border border-slate-300 px-2 py-1 text-[11px] text-slate-700"
+              >
+                Damaged
+              </button>
+            </>
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -400,15 +539,58 @@ export default function MaterialsPage() {
       title="Material Management & Inventory"
       subtitle="Admin-controlled request approvals, central stock dispatch, and site inventory transactions"
       actions={
-        canApprove && (
-          <button
-            type="button"
-            onClick={() => setCreateMatOpen(true)}
-            className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white"
-          >
-            + Add Inventory Item
-          </button>
-        )
+        <div className="flex flex-wrap gap-2">
+          {canWrite && (
+            <>
+              <button
+                type="button"
+                onClick={() => setSupModalOpen(true)}
+                className="rounded-lg border border-lcw-navy px-3 py-2 text-xs font-bold text-lcw-navy"
+              >
+                + Supplier
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  ensureDropdowns();
+                  setPoModalOpen(true);
+                }}
+                className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue"
+              >
+                + Purchase Order
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  ensureDropdowns();
+                  setMrnModalOpen(true);
+                }}
+                className="rounded-lg bg-lcw-navy px-3 py-2 text-xs font-bold text-white"
+              >
+                + Record MRN
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  ensureDropdowns();
+                  setTransferModalOpen(true);
+                }}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-lcw-navy"
+              >
+                Transfer Stock
+              </button>
+            </>
+          )}
+          {canApprove && (
+            <button
+              type="button"
+              onClick={() => setCreateMatOpen(true)}
+              className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white"
+            >
+              + Add Inventory Item
+            </button>
+          )}
+        </div>
       }
     >
       {error && (
@@ -460,6 +642,27 @@ export default function MaterialsPage() {
         >
           Inventory Ledger ({txTable.totalRecords})
         </button>
+        {(
+          [
+            ['suppliers', 'Suppliers'],
+            ['pos', 'Purchase Orders'],
+            ['mrns', 'MRN Receipts'],
+            ['transfers', 'Stock Transfers'],
+          ] as const
+        ).map(([k, lbl]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setTab(k)}
+            className={`rounded-lg px-4 py-2 text-xs font-bold ${
+              tab === k
+                ? 'bg-lcw-blue text-lcw-white'
+                : 'border border-slate-200 bg-lcw-white text-lcw-navy'
+            }`}
+          >
+            {lbl}
+          </button>
+        ))}
       </div>
 
       {tab === 'requests' && (
@@ -526,6 +729,69 @@ export default function MaterialsPage() {
               />
             </div>
           }
+        />
+      )}
+      {tab === 'suppliers' && (
+        <DataTable
+          columns={[
+            { key: 'code', header: 'Code', render: (s: SupplierRow) => <span className="font-bold text-lcw-navy">{s.supplierCode}</span> },
+            { key: 'name', header: 'Supplier Name', render: (s: SupplierRow) => s.name },
+            { key: 'phone', header: 'Phone', render: (s: SupplierRow) => s.phone },
+            { key: 'gst', header: 'GSTIN', render: (s: SupplierRow) => s.gstNumber || '-' },
+          ]}
+          rowKey={(s) => s._id}
+          {...suppliersTable.tableProps}
+        />
+      )}
+      {tab === 'pos' && (
+        <DataTable
+          columns={[
+            { key: 'code', header: 'PO Code', render: (p: PurchaseOrderRow) => <span className="font-bold text-lcw-navy">{p.poCode}</span> },
+            { key: 'sup', header: 'Supplier', render: (p: PurchaseOrderRow) => p.supplierName || '-' },
+            { key: 'total', header: 'Total (INR)', render: (p: PurchaseOrderRow) => `Rs. ${Number(p.grandTotal || 0).toLocaleString('en-IN')}` },
+            { key: 'status', header: 'Status', render: (p: PurchaseOrderRow) => <StatusBadge status={p.status} /> },
+            {
+              key: 'act',
+              header: 'Actions',
+              render: (p: PurchaseOrderRow) => (
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setPoPreview(p)} className="text-xs font-bold text-lcw-blue hover:underline">
+                    PO PDF
+                  </button>
+                  <button type="button" onClick={() => downloadApiFile(`/purchase-orders/${p._id}/pdf`, `${p.poCode}.pdf`)} className="text-xs font-bold text-lcw-navy hover:underline">
+                    Download
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+          rowKey={(p) => p._id}
+          {...posTable.tableProps}
+        />
+      )}
+      {tab === 'mrns' && (
+        <DataTable
+          columns={[
+            { key: 'code', header: 'MRN Code', render: (m: MrnRow) => <span className="font-bold text-lcw-navy">{m.mrnCode}</span> },
+            { key: 'sup', header: 'Supplier', render: (m: MrnRow) => m.supplierName || '-' },
+            { key: 'inv', header: 'Supplier Inv No', render: (m: MrnRow) => m.supplierInvoiceNo },
+            { key: 'items', header: 'Lines Received', render: (m: MrnRow) => `${m.items?.length || 0} item(s)` },
+          ]}
+          rowKey={(m) => m._id}
+          {...mrnsTable.tableProps}
+        />
+      )}
+      {tab === 'transfers' && (
+        <DataTable
+          columns={[
+            { key: 'code', header: 'Transfer No', render: (t: TransferRow) => <span className="font-bold text-lcw-navy">{t.transferCode}</span> },
+            { key: 'mat', header: 'Material', render: (t: TransferRow) => t.materialName || '-' },
+            { key: 'qty', header: 'Qty', render: (t: TransferRow) => t.quantity },
+            { key: 'route', header: 'Route', render: (t: TransferRow) => `${t.fromLocation} -> ${t.toLocation}` },
+            { key: 'status', header: 'Status', render: (t: TransferRow) => <StatusBadge status={t.status} /> },
+          ]}
+          rowKey={(t) => t._id}
+          {...transfersTable.tableProps}
         />
       )}
 
@@ -702,6 +968,178 @@ export default function MaterialsPage() {
           </form>
         )}
       </Modal>
+
+      {/* Supplier Modal */}
+      <Modal open={supModalOpen} title="Add Supplier" onClose={() => setSupModalOpen(false)}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              await apiFetch('/suppliers', { method: 'POST', body: JSON.stringify(supForm) });
+              setSupModalOpen(false);
+              setSupForm({ name: '', phone: '', gstNumber: '', contactPerson: '', address: '' });
+              suppliersTable.reload();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Supplier creation failed');
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <input required value={supForm.name} onChange={(e) => setSupForm((p) => ({ ...p, name: e.target.value }))} placeholder="Supplier Name *" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <input required value={supForm.phone} onChange={(e) => setSupForm((p) => ({ ...p, phone: e.target.value }))} placeholder="Phone *" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <input value={supForm.gstNumber} onChange={(e) => setSupForm((p) => ({ ...p, gstNumber: e.target.value }))} placeholder="GSTIN" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <input value={supForm.contactPerson} onChange={(e) => setSupForm((p) => ({ ...p, contactPerson: e.target.value }))} placeholder="Contact Person" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <button type="submit" className="w-full rounded-lg bg-lcw-navy py-2.5 font-bold text-white">Save Supplier</button>
+        </form>
+      </Modal>
+
+      {/* PO Modal */}
+      <Modal open={poModalOpen} title="Issue Purchase Order" onClose={() => setPoModalOpen(false)}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              await apiFetch('/purchase-orders', {
+                method: 'POST',
+                body: JSON.stringify({
+                  supplierId: poForm.supplierId,
+                  division: poForm.division,
+                  gstRatePercent: Number(poForm.gstRatePercent),
+                  items: [{ description: poForm.description, quantity: Number(poForm.quantity), unit: 'pcs', unitPrice: Number(poForm.unitPrice) }],
+                }),
+              });
+              setPoModalOpen(false);
+              posTable.reload();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'PO creation failed');
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <select required value={poForm.supplierId} onChange={(e) => setPoForm((p) => ({ ...p, supplierId: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2">
+            <option value="">Select Supplier</option>
+            {supOptions.map((s) => <option key={s._id} value={s._id}>{s.supplierCode} — {s.name}</option>)}
+          </select>
+          <input required value={poForm.description} onChange={(e) => setPoForm((p) => ({ ...p, description: e.target.value }))} placeholder="Item Description" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <div className="grid grid-cols-3 gap-2">
+            <input type="number" min="1" value={poForm.quantity} onChange={(e) => setPoForm((p) => ({ ...p, quantity: Number(e.target.value) }))} placeholder="Qty" className="rounded-lg border border-slate-300 px-2 py-2" />
+            <input type="number" min="0" value={poForm.unitPrice} onChange={(e) => setPoForm((p) => ({ ...p, unitPrice: Number(e.target.value) }))} placeholder="Rate" className="rounded-lg border border-slate-300 px-2 py-2" />
+            <input type="number" min="0" value={poForm.gstRatePercent} onChange={(e) => setPoForm((p) => ({ ...p, gstRatePercent: Number(e.target.value) }))} placeholder="GST %" className="rounded-lg border border-slate-300 px-2 py-2" />
+          </div>
+          <button type="submit" className="w-full rounded-lg bg-lcw-navy py-2.5 font-bold text-white">Create & Issue PO</button>
+        </form>
+      </Modal>
+
+      {/* MRN Modal */}
+      <Modal open={mrnModalOpen} title="Record Material Receipt Note (MRN)" onClose={() => setMrnModalOpen(false)}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              await apiFetch('/mrns', {
+                method: 'POST',
+                body: JSON.stringify({
+                  supplierId: mrnForm.supplierId,
+                  supplierInvoiceNo: mrnForm.supplierInvoiceNo,
+                  items: [{ materialId: mrnForm.materialId, receivedQty: Number(mrnForm.receivedQty) }],
+                }),
+              });
+              setMrnModalOpen(false);
+              mrnsTable.reload();
+              catalogTable.reload();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'MRN failed');
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <select required value={mrnForm.supplierId} onChange={(e) => setMrnForm((p) => ({ ...p, supplierId: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2">
+            <option value="">Select Supplier</option>
+            {supOptions.map((s) => <option key={s._id} value={s._id}>{s.supplierCode} — {s.name}</option>)}
+          </select>
+          <input required value={mrnForm.supplierInvoiceNo} onChange={(e) => setMrnForm((p) => ({ ...p, supplierInvoiceNo: e.target.value }))} placeholder="Supplier Invoice No *" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <select required value={mrnForm.materialId} onChange={(e) => setMrnForm((p) => ({ ...p, materialId: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2">
+            <option value="">Select Material SKU</option>
+            {catalog.map((m) => <option key={m._id} value={m._id}>{m.sku} — {m.name}</option>)}
+          </select>
+          <input type="number" min="1" value={mrnForm.receivedQty} onChange={(e) => setMrnForm((p) => ({ ...p, receivedQty: Number(e.target.value) }))} placeholder="Received Qty" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <button type="submit" className="w-full rounded-lg bg-lcw-navy py-2.5 font-bold text-white">Receive Stock & Save MRN</button>
+        </form>
+      </Modal>
+
+      {/* Transfer Modal */}
+      <Modal open={transferModalOpen} title="Transfer Warehouse Stock" onClose={() => setTransferModalOpen(false)}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              await apiFetch('/stock-transfers', {
+                method: 'POST',
+                body: JSON.stringify({ ...transferForm, quantity: Number(transferForm.quantity) }),
+              });
+              setTransferModalOpen(false);
+              transfersTable.reload();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Transfer failed');
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <select required value={transferForm.materialId} onChange={(e) => setTransferForm((p) => ({ ...p, materialId: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2">
+            <option value="">Select Material</option>
+            {catalog.map((m) => <option key={m._id} value={m._id}>{m.sku} — {m.name} (Stock: {m.currentStock})</option>)}
+          </select>
+          <input type="number" min="1" value={transferForm.quantity} onChange={(e) => setTransferForm((p) => ({ ...p, quantity: Number(e.target.value) }))} placeholder="Quantity" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <input required value={transferForm.fromLocation} onChange={(e) => setTransferForm((p) => ({ ...p, fromLocation: e.target.value }))} placeholder="Source Location" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <input required value={transferForm.toLocation} onChange={(e) => setTransferForm((p) => ({ ...p, toLocation: e.target.value }))} placeholder="Destination Site / Store" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <button type="submit" className="w-full rounded-lg bg-lcw-navy py-2.5 font-bold text-white">Record Transfer</button>
+        </form>
+      </Modal>
+
+      {/* Issue / Return / Damaged Modal */}
+      <Modal
+        open={Boolean(stockMoveTarget)}
+        title={stockMoveTarget ? `${stockMoveTarget.mode.toUpperCase()} Stock — ${stockMoveTarget.item.name}` : ''}
+        onClose={() => setStockMoveTarget(null)}
+      >
+        {stockMoveTarget && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError(null);
+              try {
+                await apiFetch(`/materials/${stockMoveTarget.item._id}/${stockMoveTarget.mode}`, {
+                  method: 'POST',
+                  body: JSON.stringify({ quantity: Number(stockMoveQty), remarks: stockMoveRemarks.trim() || undefined }),
+                });
+                setStockMoveTarget(null);
+                setStockMoveRemarks('');
+                catalogTable.reload();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Stock adjustment failed');
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            <p className="text-slate-600">Current Stock: {stockMoveTarget.item.currentStock} {stockMoveTarget.item.unit}</p>
+            <input type="number" min="1" required value={stockMoveQty} onChange={(e) => setStockMoveQty(e.target.value)} placeholder="Quantity" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+            <input value={stockMoveRemarks} onChange={(e) => setStockMoveRemarks(e.target.value)} placeholder="Remarks / Project Ref" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+            <button type="submit" className="w-full rounded-lg bg-lcw-navy py-2.5 font-bold text-white">Confirm {stockMoveTarget.mode.toUpperCase()}</button>
+          </form>
+        )}
+      </Modal>
+
+      <PdfPreviewModal
+        open={Boolean(poPreview)}
+        title={poPreview ? `Purchase Order — ${poPreview.poCode}` : ''}
+        fileName={`${poPreview?.poCode || 'po'}.pdf`}
+        pdfPath={poPreview ? `/purchase-orders/${poPreview._id}/pdf?inline=true` : undefined}
+        onClose={() => setPoPreview(null)}
+      />
     </CrmShell>
   );
 }

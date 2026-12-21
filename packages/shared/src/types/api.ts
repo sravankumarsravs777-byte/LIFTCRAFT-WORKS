@@ -61,7 +61,9 @@ export interface SyncOperationInput {
     | 'SITE_REPORT'
     | 'MATERIAL_REQUEST'
     | 'MATERIAL_RECEIPT'
-    | 'MATERIAL_USAGE';
+    | 'MATERIAL_USAGE'
+    | 'MATERIAL_RETURN'
+    | 'EXPENSE_CLAIM';
   deviceTimestamp: string;
   payload: Record<string, unknown>;
 }

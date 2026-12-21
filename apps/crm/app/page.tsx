@@ -4,9 +4,11 @@ import Link from 'next/link';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BusinessDivision,
+  DEPARTMENT_WORKSPACES,
   InvoiceStatus,
   LeadStatus,
   QuotationStatus,
+  resolveUserDepartmentWorkspaces,
   VerificationStatus,
 } from '@lcw/shared';
 import { BrandLogo } from '../components/BrandLogo';
@@ -203,135 +205,41 @@ export default function CrmDashboardPage() {
   const canEnquiries = hasPermission('enquiries.read');
   const canQuotations = hasPermission('quotations.read');
   const canFinance = hasPermission('finance.read');
-  const canTechnicians = hasPermission('technicians.read');
-  const canVerifyTech = hasPermission('technicians.verify');
   const canProjects = hasPermission('projects.read');
 
   useEffect(() => {
-    if (loading || !user) return;
+    if (loading || !user || !canDashboard) return;
     let active = true;
     setLoadingData(true);
     setError(null);
 
-    const requests: Promise<void>[] = [];
-
-    if (canDashboard) {
-      requests.push(
-        apiFetch<DashboardSummary>('/dashboard/summary')
-          .then((res) => {
-            if (active) {
-              setSummary(res);
-              setLastSyncedAt(new Date().toLocaleTimeString('en-IN', {
-                hour: '2-digit',
-                minute: '2-digit',
-              }));
-            }
-          })
-          .catch((err) => {
-            if (active) {
-              setError(
-                err instanceof Error ? err.message : 'Failed to load dashboard',
-              );
-            }
-          }),
-      );
-    }
-
-    if (canEnquiries) {
-      requests.push(
-        apiFetch<{ items: EnquirySummaryRow[] }>('/enquiries?limit=100')
-          .then((res) => {
-            if (active) setEnquiries(res.items || []);
-          })
-          .catch(() => {}),
-      );
-    }
-
-    if (canQuotations) {
-      requests.push(
-        apiFetch<{ items: QuotationSummaryRow[] }>('/quotations?limit=100')
-          .then((res) => {
-            if (active) setQuotations(res.items || []);
-          })
-          .catch(() => {}),
-      );
-    }
-
-    if (canFinance) {
-      requests.push(
-        apiFetch<FinanceExtraSummary>('/finance/summary')
-          .then((res) => {
-            if (active) setFinanceExtra(res);
-          })
-          .catch(() => {}),
-      );
-      requests.push(
-        apiFetch<{ items: InvoiceSummaryRow[] }>('/finance/invoices?limit=50')
-          .then((res) => {
-            if (active) setInvoices(res.items || []);
-          })
-          .catch(() => {}),
-      );
-    }
-
-    if (canTechnicians) {
-      requests.push(
-        apiFetch<{ items: TechnicianSummaryRow[] }>('/technicians?limit=100')
-          .then((res) => {
-            if (active) setTechnicians(res.items || []);
-          })
-          .catch(() => {}),
-      );
-    }
-
-    if (canVerifyTech) {
-      requests.push(
-        apiFetch<{ items?: unknown[]; total?: number }>(
-          '/technician-registration-requests?status=PENDING_APPROVAL',
-        )
-          .then((res) => {
-            if (active) {
-              setPendingTechRequests(
-                typeof res.total === 'number'
-                  ? res.total
-                  : Array.isArray(res.items)
-                    ? res.items.length
-                    : 0,
-              );
-            }
-          })
-          .catch(() => {}),
-      );
-    }
-
-    if (canProjects) {
-      requests.push(
-        apiFetch<AmcExpiringRow[]>('/amc/expiring')
-          .then((res) => {
-            if (active) setExpiringAmcs(Array.isArray(res) ? res : []);
-          })
-          .catch(() => {}),
-      );
-    }
-
-    Promise.all(requests).finally(() => {
-      if (active) setLoadingData(false);
-    });
+    apiFetch<DashboardSummary>('/dashboard/summary')
+      .then((res) => {
+        if (active) {
+          setSummary(res);
+          setLastSyncedAt(
+            new Date().toLocaleTimeString('en-IN', {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          );
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : 'Failed to load dashboard',
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingData(false);
+      });
 
     return () => {
       active = false;
     };
-  }, [
-    loading,
-    user,
-    canDashboard,
-    canEnquiries,
-    canQuotations,
-    canFinance,
-    canTechnicians,
-    canVerifyTech,
-    canProjects,
-  ]);
+  }, [loading, user, canDashboard]);
 
   const latestMonthInvoiced = useMemo(() => {
     const list = summary?.monthlyAnalytics;
@@ -784,6 +692,34 @@ export default function CrmDashboardPage() {
         />
       ) : (
         <div className="space-y-5">
+          {/* Authorized Department Workspaces Switcher */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-lcw-navy">
+                Department Workspaces
+              </p>
+              <Link
+                href="/workspaces"
+                className="text-xs font-bold text-lcw-blue hover:underline"
+              >
+                View All Authorized →
+              </Link>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {DEPARTMENT_WORKSPACES.filter((w) =>
+                user ? resolveUserDepartmentWorkspaces(user).includes(w.id) : false,
+              ).map((ws) => (
+                <Link
+                  key={ws.id}
+                  href={ws.defaultRoute}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-lcw-navy transition hover:border-lcw-blue hover:bg-lcw-blue hover:text-white"
+                >
+                  {ws.shortLabel}
+                </Link>
+              ))}
+            </div>
+          </section>
+
           {/* Screenshot-Reference Navy Hero Band + Floating Welcome User Card */}
           <section className="relative">
             <div className="rounded-2xl bg-lcw-navy px-4 pb-12 pt-4 text-white shadow-sm sm:rounded-3xl sm:px-6 sm:pb-14 sm:pt-5">

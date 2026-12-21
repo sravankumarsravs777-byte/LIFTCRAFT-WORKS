@@ -28,6 +28,7 @@ export function MaterialRequestScreen({
 }) {
   const { t } = useTranslation();
   const initialJobId = route?.params?.jobId || '';
+  const [mode, setMode] = useState<'REQUEST' | 'RETURN'>('REQUEST');
   const [selectedJobId, setSelectedJobId] = useState(initialJobId);
   const [jobs, setJobs] = useState<CachedJobRow[]>([]);
   const [stockState, setStockState] = useState<MaterialStockReportStatus>(
@@ -40,6 +41,7 @@ export function MaterialRequestScreen({
   const [photo, setPhoto] = useState<PickedImageFile | null>(null);
   const [requests, setRequests] = useState<CachedMaterialRequestRow[]>([]);
   const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const loadRequests = useCallback(async () => {
     const [reqs, cachedJobs] = await Promise.all([
@@ -57,95 +59,105 @@ export function MaterialRequestScreen({
     loadRequests();
   }, [loadRequests]);
 
-  async function handleSubmit() {
-    if (!selectedJobId || !materialName.trim() || !unit.trim() || Number(quantity) <= 0) return;
+  async function queueAction(syncImmediately: boolean) {
+    if (!selectedJobId || !materialName.trim() || Number(quantity) <= 0) return;
     setSaving(true);
-    const opId = generateOperationId('mat');
-    await offlineDb.enqueueOperation({
-      operationId: opId,
-      entityType: 'MATERIAL_REQUEST',
-      payload: {
-        jobId: selectedJobId,
-        materialName: materialName.trim(),
-        unit: unit.trim(),
-        requestedQty: Number(quantity),
-        stockStatusReported: stockState,
-        description: description.trim() || undefined,
-      },
-      media: photo
-        ? [
-            {
-              mediaId: `${opId}-img`,
-              localFilePath: photo.uri,
-              fileName: photo.fileName,
-              mimeType: photo.mimeType,
-              tag: 'SITE',
-            },
-          ]
-        : [],
-    });
-    await syncEngine.syncNow().catch(() => {});
+    setNotice(null);
+    const opId = generateOperationId(mode === 'RETURN' ? 'matret' : 'mat');
+
+    if (mode === 'RETURN') {
+      await offlineDb.enqueueOperation({
+        operationId: opId,
+        entityType: 'MATERIAL_RETURN',
+        payload: {
+          jobId: selectedJobId,
+          materialName: materialName.trim(),
+          unit: unit.trim() || 'pcs',
+          returnedQty: Number(quantity),
+          remarks: description.trim() || 'Unused site material returned',
+        },
+      });
+    } else {
+      await offlineDb.enqueueOperation({
+        operationId: opId,
+        entityType: 'MATERIAL_REQUEST',
+        payload: {
+          jobId: selectedJobId,
+          materialName: materialName.trim(),
+          unit: unit.trim() || 'pcs',
+          requestedQty: Number(quantity),
+          stockStatusReported: stockState,
+          description: description.trim() || undefined,
+        },
+        media: photo
+          ? [
+              {
+                mediaId: `${opId}-img`,
+                localFilePath: photo.uri,
+                fileName: photo.fileName,
+                mimeType: photo.mimeType,
+                tag: 'SITE',
+              },
+            ]
+          : [],
+      });
+    }
+
+    if (syncImmediately) {
+      await syncEngine.syncNow().catch(() => {});
+    }
+    setNotice(
+      syncImmediately
+        ? `${mode === 'RETURN' ? 'Material return' : 'Material request'} submitted.`
+        : 'Saved as offline draft. Use Manual Sync when ready.',
+    );
     setMaterialName('');
     setQuantity('1');
     setDescription('');
     setPhoto(null);
-    await loadRequests();
     setSaving(false);
-  }
-
-  async function handleConfirmReceipt(req: CachedMaterialRequestRow) {
-    await offlineDb.enqueueOperation({
-      operationId: generateOperationId('mat-rec'),
-      entityType: 'MATERIAL_RECEIPT',
-      payload: {
-        materialRequestId: req.id,
-        receivedQty: req.dispatched_qty,
-      },
-    });
-    await syncEngine.syncNow().catch(() => {});
-    await loadRequests();
-  }
-
-  async function handleLogUsage(req: CachedMaterialRequestRow) {
-    if (req.remaining_qty <= 0) return;
-    await offlineDb.enqueueOperation({
-      operationId: generateOperationId('mat-use'),
-      entityType: 'MATERIAL_USAGE',
-      payload: {
-        materialRequestId: req.id,
-        usedQty: 1,
-      },
-    });
-    await syncEngine.syncNow().catch(() => {});
     await loadRequests();
   }
 
   return (
     <LcwScreenContainer>
+      <View style={styles.modeSwitchRow}>
+        {(['REQUEST', 'RETURN'] as const).map((m) => (
+          <TouchableOpacity
+            key={m}
+            onPress={() => setMode(m)}
+            style={[styles.modeBtn, mode === m && styles.modeBtnActive]}
+          >
+            <Text style={[styles.modeBtnText, mode === m && styles.modeBtnTextActive]}>
+              {m === 'REQUEST' ? 'Request Material' : 'Return Unused Material'}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {notice && (
+        <LcwCard>
+          <Text style={styles.notice}>{notice}</Text>
+        </LcwCard>
+      )}
+
       <LcwCard>
-        <Text style={styles.title}>{t('materials.title')}</Text>
-        {!initialJobId && jobs.length > 0 && (
-          <View style={styles.chips}>
-            {jobs.slice(0, 5).map((j) => (
+        <Text style={styles.title}>
+          {mode === 'RETURN' ? 'Log Material Return' : t('materials.title')}
+        </Text>
+
+        {jobs.length > 0 && (
+          <View style={styles.chipRow}>
+            {jobs.slice(0, 6).map((j) => (
               <TouchableOpacity
                 key={j.id}
                 onPress={() => setSelectedJobId(j.id)}
-                style={[
-                  styles.chip,
-                  {
-                    backgroundColor:
-                      selectedJobId === j.id
-                        ? colors.PRIMARY_NAVY
-                        : colors.LIGHT_BACKGROUND,
-                  },
-                ]}
+                style={[styles.chip, selectedJobId === j.id && styles.chipActive]}
               >
                 <Text
                   style={[
-                    styles.chipLabel,
-                    selectedJobId === j.id
-                      ? styles.chipLabelActive
-                      : styles.chipLabelInactive,
+                    styles.chipText,
+                    selectedJobId === j.id && styles.chipTextActive,
                   ]}
                 >
                   {j.job_code}
@@ -154,110 +166,103 @@ export function MaterialRequestScreen({
             ))}
           </View>
         )}
-        <View style={styles.chips}>
-          {STOCK_STATES.map((st) => (
-            <TouchableOpacity
-              key={st}
-              onPress={() => setStockState(st)}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor:
-                    stockState === st
-                      ? colors.SECONDARY_BLUE
-                      : colors.LIGHT_BACKGROUND,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipLabel,
-                  stockState === st
-                    ? styles.chipLabelActive
-                    : styles.chipLabelInactive,
-                ]}
+
+        {mode === 'REQUEST' && (
+          <View style={styles.chipRow}>
+            {STOCK_STATES.map((st) => (
+              <TouchableOpacity
+                key={st}
+                onPress={() => setStockState(st)}
+                style={[styles.chip, stockState === st && styles.chipActive]}
               >
-                {formatStatusLabel(st, t)}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+                <Text
+                  style={[
+                    styles.chipText,
+                    stockState === st && styles.chipTextActive,
+                  ]}
+                >
+                  {formatStatusLabel(st)}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
 
         <LcwInput
-          label={t('materials.nameLabel')}
+          label={t('materials.materialName')}
           value={materialName}
           onChangeText={setMaterialName}
-          placeholder={t('materials.namePlaceholder')}
+          placeholder="e.g., SS304 Push Button / Wire Rope"
         />
+        <View style={styles.row}>
+          <View style={styles.half}>
+            <LcwInput
+              label={mode === 'RETURN' ? 'Returned Qty' : t('materials.qty')}
+              value={quantity}
+              onChangeText={setQuantity}
+              keyboardType="numeric"
+            />
+          </View>
+          <View style={styles.half}>
+            <LcwInput
+              label={t('materials.unit')}
+              value={unit}
+              onChangeText={setUnit}
+              placeholder="pcs / mtrs"
+            />
+          </View>
+        </View>
         <LcwInput
-          label={t('materials.qtyLabel')}
-          keyboardType="numeric"
-          value={quantity}
-          onChangeText={setQuantity}
-        />
-        <LcwInput label={t('materials.unitLabel')} value={unit} onChangeText={setUnit} />
-        <LcwInput
-          label={t('materials.descLabel')}
+          label={mode === 'RETURN' ? 'Return Remarks / Condition' : t('materials.remarks')}
           value={description}
           onChangeText={setDescription}
-          placeholder={t('materials.descPlaceholder')}
+          multiline
+          placeholder="Notes..."
         />
-        <LcwButton
-          title={
-            photo
-              ? t('materials.attachedPhoto', { name: photo.fileName })
-              : t('materials.attachPhoto')
-          }
-          onPress={async () => {
-            const p = await pickFromGallery();
-            if (p) setPhoto(p);
-          }}
-          variant="outline"
-        />
-        <LcwButton
-          title={t('materials.submitBtn')}
-          onPress={handleSubmit}
-          loading={saving}
-          variant="blue"
-        />
+
+        {mode === 'REQUEST' && (
+          <View style={styles.photoRow}>
+            <LcwButton
+              title={
+                photo ? `${t('materials.attachedPrefix')} ${photo.fileName}` : t('materials.attachPhoto')
+              }
+              variant="outline"
+              onPress={async () => {
+                const picked = await pickFromGallery();
+                if (picked) setPhoto(picked);
+              }}
+            />
+          </View>
+        )}
+
+        <View style={styles.btnCol}>
+          <LcwButton
+            title={mode === 'RETURN' ? 'Save Return Offline Draft' : 'Save Request Offline Draft'}
+            variant="outline"
+            disabled={saving || !materialName.trim()}
+            onPress={() => queueAction(false)}
+          />
+          <LcwButton
+            title={saving ? t('materials.submitting') : mode === 'RETURN' ? 'Submit Return & Sync Now' : t('materials.submit')}
+            disabled={saving || !materialName.trim()}
+            onPress={() => queueAction(true)}
+          />
+        </View>
       </LcwCard>
 
+      <Text style={styles.section}>{t('materials.recentRequests')}</Text>
       {requests.map((r) => (
         <LcwCard key={r.id}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.code}>{r.request_code}</Text>
-            <LcwBadge text={r.workflow_status} />
+          <View style={styles.reqHead}>
+            <Text style={styles.reqCode}>{r.request_code}</Text>
+            <LcwBadge text={formatStatusLabel(r.workflow_status)} />
           </View>
-          <Text style={styles.matName}>
-            {r.material_name} ({r.unit})
+          <Text style={styles.reqName}>
+            {r.material_name} — {r.requested_qty} {r.unit}
           </Text>
-          <Text style={styles.qtyText}>
-            {t('materials.qtySummary', {
-              req: r.requested_qty,
-              disp: r.dispatched_qty,
-              rec: r.received_qty,
-              used: r.used_qty,
-              rem: r.remaining_qty,
-            })}
+          <Text style={styles.reqSub}>
+            Used: {r.used_qty} • Remaining: {r.remaining_qty}
           </Text>
-          {r.workflow_status === 'DISPATCHED' && (
-            <LcwButton
-              title={t('materials.confirmReceiptBtn', {
-                qty: r.dispatched_qty,
-                unit: r.unit,
-              })}
-              onPress={() => handleConfirmReceipt(r)}
-              variant="navy"
-            />
-          )}
-          {['RECEIVED', 'PARTIALLY_USED'].includes(r.workflow_status) &&
-            r.remaining_qty > 0 && (
-              <LcwButton
-                title={t('materials.logUsageBtn', { unit: r.unit })}
-                onPress={() => handleLogUsage(r)}
-                variant="outline"
-              />
-            )}
         </LcwCard>
       ))}
     </LcwScreenContainer>
@@ -265,14 +270,40 @@ export function MaterialRequestScreen({
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 19, fontWeight: '800', color: colors.PRIMARY_NAVY, marginBottom: 10 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-  chip: { paddingHorizontal: 12, paddingVertical: 10, minHeight: 44, justifyContent: 'center', borderRadius: 8 },
-  chipLabel: { fontSize: 11, fontWeight: '700' },
-  chipLabelActive: { color: colors.WHITE },
-  chipLabelInactive: { color: colors.PRIMARY_NAVY },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  code: { fontSize: 12, fontWeight: '800', color: colors.SECONDARY_BLUE },
-  matName: { fontSize: 15, fontWeight: '700', color: colors.PRIMARY_NAVY, marginVertical: 6 },
-  qtyText: { fontSize: 12, color: colors.TEXT_BODY },
+  modeSwitchRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  modeBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.BORDER_SUBTLE,
+    backgroundColor: colors.WHITE,
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  modeBtnActive: { backgroundColor: colors.PRIMARY_NAVY, borderColor: colors.PRIMARY_NAVY },
+  modeBtnText: { fontSize: 12, fontWeight: '700', color: colors.PRIMARY_NAVY },
+  modeBtnTextActive: { color: colors.WHITE },
+  notice: { color: colors.SECONDARY_BLUE, fontSize: 12, fontWeight: '700' },
+  title: { fontSize: 16, fontWeight: '700', color: colors.PRIMARY_NAVY, marginBottom: 10 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+  chip: {
+    borderWidth: 1,
+    borderColor: colors.BORDER_SUBTLE,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    backgroundColor: colors.WHITE,
+  },
+  chipActive: { backgroundColor: colors.SECONDARY_BLUE, borderColor: colors.SECONDARY_BLUE },
+  chipText: { fontSize: 11, fontWeight: '600', color: colors.PRIMARY_NAVY },
+  chipTextActive: { color: colors.WHITE },
+  row: { flexDirection: 'row', gap: 10 },
+  half: { flex: 1 },
+  photoRow: { marginBottom: 10 },
+  btnCol: { gap: 8 },
+  section: { fontSize: 14, fontWeight: '700', color: colors.PRIMARY_NAVY, marginVertical: 10 },
+  reqHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+  reqCode: { fontWeight: '800', color: colors.SECONDARY_BLUE, fontSize: 13 },
+  reqName: { fontWeight: '700', color: colors.PRIMARY_NAVY, fontSize: 14 },
+  reqSub: { fontSize: 12, color: colors.TEXT_MUTED, marginTop: 2 },
 });

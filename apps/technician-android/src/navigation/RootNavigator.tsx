@@ -32,6 +32,8 @@ import { SiteReportScreen } from '../screens/field/SiteReportScreen';
 import { UploadHubScreen } from '../screens/field/UploadHubScreen';
 import { WorkProgressScreen } from '../screens/field/WorkProgressScreen';
 import { MaterialRequestScreen } from '../screens/materials/MaterialRequestScreen';
+import { ExpenseClaimScreen } from '../screens/finance/ExpenseClaimScreen';
+import { PaymentSlipsScreen } from '../screens/finance/PaymentSlipsScreen';
 import { LanguageSettingsScreen } from '../screens/account/LanguageSettingsScreen';
 import { NotificationsScreen } from '../screens/account/NotificationsScreen';
 import { OfflineSyncStatusScreen } from '../screens/account/OfflineSyncStatusScreen';
@@ -221,6 +223,16 @@ export function RootNavigator() {
               name="MaterialRequest"
               component={MaterialRequestScreen as any}
               options={{ title: t('nav.materialRequest') }}
+            />
+            <Stack.Screen
+              name="ExpenseClaims"
+              component={ExpenseClaimScreen}
+              options={{ title: 'Expense Claims' }}
+            />
+            <Stack.Screen
+              name="PaymentSlips"
+              component={PaymentSlipsScreen}
+              options={{ title: 'My Payment Slips' }}
             />
             <Stack.Screen
               name="SiteReport"

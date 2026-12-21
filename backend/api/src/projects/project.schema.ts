@@ -65,6 +65,57 @@ export class Project {
   @Prop({ type: Types.ObjectId, ref: 'User' })
   projectManagerId?: Types.ObjectId;
 
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  supervisorId?: Types.ObjectId;
+
+  @Prop({ type: [{ type: Types.ObjectId, ref: 'Technician' }], default: [] })
+  assignedTechnicianIds?: Types.ObjectId[];
+
+  @Prop({ type: String, trim: true })
+  siteAddress?: string;
+
+  @Prop({ type: String, trim: true })
+  googleMapsLink?: string;
+
+  @Prop({ type: Types.ObjectId, ref: 'Quotation' })
+  quotationId?: Types.ObjectId;
+
+  @Prop({ type: Types.ObjectId, ref: 'Agreement' })
+  agreementId?: Types.ObjectId;
+
+  @Prop({ type: Types.ObjectId, ref: 'WorkOrder' })
+  workOrderId?: Types.ObjectId;
+
+  @Prop({ type: Types.ObjectId, ref: 'SiteSurvey' })
+  siteSurveyId?: Types.ObjectId;
+
+  @Prop({ type: Number, default: 12 })
+  warrantyMonths?: number;
+
+  @Prop({ type: Date })
+  warrantyStartDate?: Date;
+
+  @Prop({ type: Date })
+  warrantyEndDate?: Date;
+
+  @Prop({ type: Date })
+  handoverDate?: Date;
+
+  @Prop({ type: String, trim: true })
+  handoverCertificateCode?: string;
+
+  @Prop({ type: String, trim: true })
+  warrantyCertificateCode?: string;
+
+  @Prop({ type: [Object], default: [] })
+  stages?: Array<{
+    name: string;
+    status: string;
+    completedAt?: Date;
+    approvedBy?: string;
+    remarks?: string;
+  }>;
+
   @Prop({ type: [ProjectMilestone], default: [] })
   milestones: ProjectMilestone[];
 

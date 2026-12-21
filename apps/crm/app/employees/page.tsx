@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { AttendanceStatus, LeaveStatus, UserRole, UserStatus, normalizePaginatedPayload } from '@lcw/shared';
+import { AttendanceStatus, BusinessDivision, LeaveStatus, UserRole, UserStatus, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
@@ -19,6 +19,7 @@ interface EmployeeRecord {
   mobile: string;
   email?: string;
   department: string;
+  allowedDepartments?: string[];
   status: UserStatus;
   extraPermissions: string[];
   roleId?: { name: string; permissionKeys: string[] };
@@ -93,6 +94,7 @@ export default function EmployeesPage() {
   const [leaveReason, setLeaveReason] = useState('');
   const [editTarget, setEditTarget] = useState<EmployeeRecord | null>(null);
   const [editPerms, setEditPerms] = useState<string[]>([]);
+  const [editDepts, setEditDepts] = useState<string[]>([]);
   const [editStatus, setEditStatus] = useState<UserStatus>(UserStatus.ACTIVE);
 
   const [form, setForm] = useState({
@@ -235,6 +237,7 @@ export default function EmployeesPage() {
         body: JSON.stringify({
           status: editStatus,
           extraPermissions: editPerms,
+          allowedDepartments: editDepts,
         }),
       });
       setEditTarget(null);
@@ -285,6 +288,7 @@ export default function EmployeesPage() {
             onClick={() => {
               setEditTarget(r);
               setEditPerms(r.extraPermissions || []);
+              setEditDepts(r.allowedDepartments || []);
               setEditStatus(r.status);
             }}
             className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
@@ -585,6 +589,32 @@ export default function EmployeesPage() {
             </div>
 
             <div>
+              <p className="mb-2 font-bold text-lcw-navy">
+                Allowed Department Divisions
+              </p>
+              <div className="mb-3 flex flex-wrap gap-3">
+                {Object.values(BusinessDivision).map((div) => (
+                  <label
+                    key={div}
+                    className="flex items-center gap-1.5 rounded border border-slate-200 px-2.5 py-1.5"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={editDepts.includes(div)}
+                      onChange={(e) =>
+                        setEditDepts((prev) =>
+                          e.target.checked
+                            ? [...prev, div]
+                            : prev.filter((x) => x !== div),
+                        )
+                      }
+                    />
+                    <span className="font-semibold text-lcw-navy">
+                      {div.replace(/_/g, ' ')}
+                    </span>
+                  </label>
+                ))}
+              </div>
               <p className="mb-2 font-bold text-lcw-navy">
                 Additional Granular Permissions
               </p>

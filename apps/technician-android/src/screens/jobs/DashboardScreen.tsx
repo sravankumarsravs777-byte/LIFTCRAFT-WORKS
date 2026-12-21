@@ -161,6 +161,18 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
         navigation.navigate('MaterialRequest', { jobId: '', siteId: '' }),
     },
     {
+      key: 'expenses',
+      label: 'Expense Claim',
+      icon: 'expenses',
+      onPress: () => navigation.navigate('ExpenseClaims'),
+    },
+    {
+      key: 'paymentSlips',
+      label: 'Payment Slips',
+      icon: 'payments',
+      onPress: () => navigation.navigate('PaymentSlips'),
+    },
+    {
       key: 'reports',
       label: t('dashboard.tiles.reports'),
       icon: 'reports',

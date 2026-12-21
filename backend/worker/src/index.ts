@@ -11,11 +11,16 @@ import { healthRoutes } from './routes/health';
 import { integrationsRoutes } from './routes/integrations';
 import { mediaRoutes } from './routes/media';
 import { operationsRoutes } from './routes/operations';
+import { pipelineRoutes } from './routes/pipeline';
+import { procurementRoutes } from './routes/procurement';
 import { publicCmsRoutes } from './routes/public-cms';
 import { parityRoutes } from './routes/parity';
+import { reportsSuiteRoutes } from './routes/reports-suite';
 import { syncRoutes } from './routes/sync';
+import { technicianPaymentRoutes } from './routes/technician-payments';
 import { technicianOnboardingRoutes } from './routes/technician-onboarding';
 import { verificationRoutes } from './routes/verification';
+import { workspacesRoutes } from './routes/workspaces';
 import type { AppVariables, WorkerEnv } from './types';
 
 export { MongoPoolDO };
@@ -119,8 +124,13 @@ export function createApp() {
   v1.route('/', verificationRoutes);
   v1.route('/', syncRoutes);
   v1.route('/', operationsRoutes);
+  v1.route('/', pipelineRoutes);
   v1.route('/', commerceRoutes);
   v1.route('/', documentStudioRoutes);
+  v1.route('/', technicianPaymentRoutes);
+  v1.route('/', procurementRoutes);
+  v1.route('/', reportsSuiteRoutes);
+  v1.route('/', workspacesRoutes);
   v1.route('/', integrationsRoutes);
   v1.route('/', parityRoutes);
 

@@ -19,7 +19,9 @@ export type LcwIconName =
   | 'settings'
   | 'bell'
   | 'scan'
-  | 'profile';
+  | 'profile'
+  | 'payments'
+  | 'expenses';
 
 const ICON_MAP: Record<
   LcwIconName,
@@ -43,6 +45,8 @@ const ICON_MAP: Record<
   bell: { glyph: '🔔', tint: '#FFFFFF', bg: 'transparent' },
   scan: { glyph: '⌗', tint: '#FFFFFF', bg: '#2563EB' },
   profile: { glyph: '☺', tint: '#071A32', bg: '#E2E8F0' },
+  payments: { glyph: '₹', tint: '#0284C7', bg: '#E0F2FE' },
+  expenses: { glyph: '🧾', tint: '#071A32', bg: '#EFF6FF' },
 };
 
 export function LcwTileIcon({
