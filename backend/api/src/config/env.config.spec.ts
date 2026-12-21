@@ -201,13 +201,13 @@ describe('env.config validateEnv & getAppConfig', () => {
     expect(() =>
       validateEnv({
         NODE_ENV: 'staging',
-        MONGODB_URI: 'mongodb://localhost:27017/lcw-staging',
+        MONGODB_URI: 'mongodb://localhost:27017/lcw_staging',
       }),
     ).toThrow('Missing required staging environment variable: JWT_ACCESS_SECRET');
 
     const supaCfg = getAppConfig({
       NODE_ENV: 'staging',
-      MONGODB_URI: 'mongodb://localhost:27017/lcw-staging',
+      MONGODB_URI: 'mongodb://localhost:27017/lcw_staging',
       JWT_ACCESS_SECRET: 'a'.repeat(32),
       JWT_REFRESH_SECRET: 'b'.repeat(32),
       KYC_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
@@ -215,6 +215,7 @@ describe('env.config validateEnv & getAppConfig', () => {
       SUPABASE_URL: 'https://example.supabase.co/',
       SUPABASE_SECRET_KEY: 'sb_secret_valid_staging_key_123456',
     });
+    expect(supaCfg.mongodbDbName).toBe('lcw_staging');
     expect(supaCfg.storageDriver).toBe('supabase');
     expect(supaCfg.supabase).toEqual({
       url: 'https://example.supabase.co',
@@ -222,5 +223,83 @@ describe('env.config validateEnv & getAppConfig', () => {
       publicBucket: 'lcw-public-media',
       privateBucket: 'lcw-private-documents',
     });
+  });
+
+  it('enforces MongoDB database name guardrail in staging, production, and development', () => {
+    const baseStaging = {
+      NODE_ENV: 'staging',
+      JWT_ACCESS_SECRET: 'a'.repeat(32),
+      JWT_REFRESH_SECRET: 'b'.repeat(32),
+      KYC_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
+    };
+
+    // Reject empty DB paths in staging
+    expect(() =>
+      validateEnv({
+        ...baseStaging,
+        MONGODB_URI: 'mongodb+srv://user:pass@cluster.example.net/?retryWrites=true',
+      }),
+    ).toThrow('Missing MongoDB database name');
+
+    expect(() =>
+      validateEnv({
+        ...baseStaging,
+        MONGODB_URI: 'mongodb+srv://user:pass@cluster.example.net?retryWrites=true/lcw_staging',
+      }),
+    ).toThrow('Missing MongoDB database name');
+
+    // Reject unsafe "test" and "lcw_production" in staging
+    expect(() =>
+      validateEnv({
+        ...baseStaging,
+        MONGODB_URI: 'mongodb+srv://user:pass@cluster.example.net/test?retryWrites=true',
+      }),
+    ).toThrow('Unsafe MongoDB database "test" rejected in staging');
+
+    expect(() =>
+      validateEnv({
+        ...baseStaging,
+        MONGODB_URI: 'mongodb+srv://user:pass@cluster.example.net/lcw_production?retryWrites=true',
+      }),
+    ).toThrow('Unsafe MongoDB database "lcw_production" rejected in staging');
+
+    expect(() =>
+      validateEnv({
+        ...baseStaging,
+        MONGODB_URI: 'mongodb+srv://user:pass@cluster.example.net/',
+        MONGODB_DB_NAME: 'other_db',
+      }),
+    ).toThrow('expected "lcw_staging"');
+
+    // Reject conflicting URI DB vs MONGODB_DB_NAME
+    expect(() =>
+      validateEnv({
+        ...baseStaging,
+        MONGODB_URI: 'mongodb+srv://user:pass@cluster.example.net/lcw_staging',
+        MONGODB_DB_NAME: 'lcw_production',
+      }),
+    ).toThrow('Conflicting MongoDB database configuration');
+
+    // Accept explicit URI path /lcw_staging and empty-path URI + MONGODB_DB_NAME=lcw_staging
+    const viaUri = getAppConfig({
+      ...baseStaging,
+      MONGODB_URI: 'mongodb+srv://user:pass@cluster.example.net/lcw_staging?retryWrites=true',
+    });
+    expect(viaUri.mongodbDbName).toBe('lcw_staging');
+
+    const viaEnvVar = getAppConfig({
+      ...baseStaging,
+      MONGODB_URI: 'mongodb+srv://user:pass@cluster.example.net/?retryWrites=true',
+      MONGODB_DB_NAME: 'lcw_staging',
+    });
+    expect(viaEnvVar.mongodbDbName).toBe('lcw_staging');
+
+    // Reject staging/test DB in production
+    expect(() =>
+      validateEnv({
+        ...validProd,
+        MONGODB_URI: 'mongodb+srv://cluster.example.net/lcw_staging',
+      }),
+    ).toThrow('Unsafe MongoDB database "lcw_staging" rejected in production');
   });
 });

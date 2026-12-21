@@ -74,11 +74,16 @@ const logoutSchema = z.object({
   refreshToken: z.string().optional(),
 });
 
-const technicianLoginSchema = z.object({
-  mobile: z.string().trim().min(1),
-  password: z.string().min(1),
-  deviceId: z.string().optional(),
-});
+const technicianLoginSchema = z
+  .object({
+    mobile: z.string().trim().min(1),
+    pin: z.string().trim().min(1).optional(),
+    password: z.string().min(1).optional(),
+    deviceId: z.string().optional(),
+  })
+  .refine((data) => Boolean(data.pin || data.password), {
+    message: 'Mobile number and 6-digit PIN are required',
+  });
 
 const passwordResetRequestSchema = z.object({
   mobile: z.string().trim().min(1),
@@ -454,11 +459,12 @@ authRoutes.post('/technician/login', rateLimit('auth-tech-login', 20, 60_000), a
   const rawBody = await c.req.json().catch(() => null);
   const parsed = technicianLoginSchema.safeParse(rawBody);
   if (!parsed.success) {
-    return fail(c, 400, 'Mobile number and password are required', 'BadRequestException');
+    return fail(c, 400, 'Mobile number and 6-digit PIN are required', 'BadRequestException');
   }
 
+  const secret = (parsed.data.pin ?? parsed.data.password ?? '').trim();
   const mobile = normalizeIndianMobile(parsed.data.mobile);
-  if (!mobile) {
+  if (!mobile || !secret) {
     return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
   }
 
@@ -479,7 +485,7 @@ authRoutes.post('/technician/login', rateLimit('auth-tech-login', 20, 60_000), a
     return fail(c, 403, 'Account is inactive or suspended', 'ForbiddenException');
   }
 
-  const valid = await verifyPasswordHash(parsed.data.password, user.passwordHash);
+  const valid = await verifyPasswordHash(secret, user.passwordHash);
   if (!valid) {
     return fail(c, 401, 'Invalid credentials', 'UnauthorizedException');
   }

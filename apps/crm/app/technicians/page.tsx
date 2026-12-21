@@ -1,10 +1,15 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { VerificationStatus, normalizePaginatedPayload } from '@lcw/shared';
+import {
+  isValidTechnicianPin,
+  normalizePaginatedPayload,
+  VerificationStatus,
+} from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
+import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TableFilters } from '../../components/ui/TableFilters';
 import { TableSearch } from '../../components/ui/TableSearch';
@@ -21,31 +26,47 @@ import {
   REGISTRATION_STATUS_FILTER_OPTIONS,
   rejectTechnicianRegistrationRequest,
   requestTechnicianRegistrationInfo,
+  resetTechnicianPin,
+  updateTechnicianProfile,
   validateRegistrationDecisionNote,
   type TechnicianRegistrationRequestRecord,
 } from '../../modules/technicians';
 
-interface KycDocRef {
-  _id: string;
-  documentCategory: 'IDENTITY_PROOF' | 'ADDRESS_PROOF';
+interface TechnicianDocItem {
+  _id?: string;
+  id?: string;
+  source?: 'KYC' | 'REGISTRATION';
+  category?: string;
+  documentCategory?: 'IDENTITY_PROOF' | 'ADDRESS_PROOF';
   documentType: string;
-  documentContainsAddress: boolean;
+  documentContainsAddress?: boolean;
   maskedDocumentNumber?: string;
-  reviewStatus: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  reviewStatus?: string;
 }
 
 interface TechnicianRecord {
   _id: string;
   technicianCode: string;
+  fullName?: string;
   firstName: string;
   lastName: string;
   mobile: string;
   email?: string;
+  loginPin?: string | null;
+  hasProfilePhoto?: boolean;
+  address?: string;
+  emergencyContact?: string;
+  joiningDate?: string;
+  department?: string;
+  designation?: string;
+  serviceAreas?: string[];
   specializations: string[];
   verificationStatus: VerificationStatus;
   verificationRemarks?: string;
   isActive: boolean;
-  documents?: KycDocRef[];
+  documents?: TechnicianDocItem[];
 }
 
 export default function TechniciansPage() {
@@ -55,8 +76,10 @@ export default function TechniciansPage() {
   const [pendingRows, setPendingRows] = useState<TechnicianRecord[]>([]);
   const [pendingTotal, setPendingTotal] = useState(0);
   const canRead = hasPermission('technicians.read');
+  const canWrite = hasPermission('technicians.write');
   const canVerify = hasPermission('technicians.verify');
   const authReady = !authLoading && Boolean(user);
+
   const requestsTable = useServerTable<
     TechnicianRegistrationRequestRecord,
     { status: string }
@@ -78,6 +101,8 @@ export default function TechniciansPage() {
     initialSortOrder: 'desc',
     initialFilters: { verificationStatus: '' },
   });
+
+  const [visiblePins, setVisiblePins] = useState<Record<string, boolean>>({});
   const [selectedRequest, setSelectedRequest] =
     useState<TechnicianRegistrationRequestRecord | null>(null);
   const [requestNote, setRequestNote] = useState('');
@@ -87,20 +112,45 @@ export default function TechniciansPage() {
     contentType: string;
     documentType: string;
   } | null>(null);
-  const [approvalInvite, setApprovalInvite] = useState<{
+  const [approvalBanner, setApprovalBanner] = useState<{
     requestCode: string;
     applicantName: string;
+    technicianId: string;
     technicianCode: string;
-    setupUrl: string;
-    setupExpiresAt?: string;
-    copied?: boolean;
+    mobile: string;
+    loginPin?: string | null;
   } | null>(null);
+
   const [selected, setSelected] = useState<TechnicianRecord | null>(null);
   const [remarks, setRemarks] = useState('');
   const [signedPreview, setSignedPreview] = useState<{
     url: string;
     label: string;
   } | null>(null);
+
+  const [resetTarget, setResetTarget] = useState<TechnicianRecord | null>(null);
+  const [resetPinInput, setResetPinInput] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+
+  const [editTarget, setEditTarget] = useState<TechnicianRecord | null>(null);
+  const [editForm, setEditForm] = useState({
+    fullName: '',
+    mobile: '',
+    email: '',
+    address: '',
+    emergencyContact: '',
+    department: '',
+    designation: '',
+    joiningDate: '',
+  });
+  const [editSaving, setEditSaving] = useState(false);
+
+  const [pdfModal, setPdfModal] = useState<{
+    title: string;
+    fileName: string;
+    pdfPath: string;
+  } | null>(null);
+
   const [actionError, setActionError] = useState<string | null>(null);
   const error =
     actionError ||
@@ -112,6 +162,10 @@ export default function TechniciansPage() {
     },
     [allTechTable],
   );
+
+  const togglePinVisibility = (id: string) => {
+    setVisiblePins((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const loadPending = useCallback(async () => {
     if (!authReady || !canVerify) return;
@@ -191,14 +245,14 @@ export default function TechniciansPage() {
     setSubmittingRequestAction(true);
     try {
       const res = await approveTechnicianRegistrationRequest(selectedRequest._id);
-      if (res.technicianCode && res.setupUrl) {
-        setApprovalInvite({
+      if (res.technicianId && res.technicianCode) {
+        setApprovalBanner({
           requestCode: selectedRequest.requestCode,
           applicantName: formatRegistrationDisplayName(selectedRequest),
+          technicianId: res.technicianId,
           technicianCode: res.technicianCode,
-          setupUrl: res.setupUrl,
-          setupExpiresAt: res.setupExpiresAt,
-          copied: false,
+          mobile: res.mobile || selectedRequest.mobile,
+          loginPin: res.loginPin ?? selectedRequest.loginPin ?? null,
         });
       }
       closeRequestModal();
@@ -261,16 +315,25 @@ export default function TechniciansPage() {
     }
   }
 
-  async function handleViewKycDocument(doc: KycDocRef) {
+  async function handleViewKycDocument(doc: TechnicianDocItem) {
+    const docId = doc._id || doc.id;
+    if (!docId || doc.source === 'REGISTRATION') {
+      setError(
+        'Registration document attachments are included in the Technician PDF dossier.',
+      );
+      return;
+    }
     setError(null);
     try {
       const res = await apiFetch<{ signedPath: string; expiresInSeconds: number }>(
-        `/verification/documents/${doc._id}/signed-url`,
+        `/verification/documents/${docId}/signed-url`,
       );
       const apiOrigin = getApiBaseUrl().replace(/\/api\/v1\/?$/, '');
+      const catLabel = (doc.documentCategory || doc.category || 'IDENTITY_PROOF')
+        .replace(/_/g, ' ');
       setSignedPreview({
         url: `${apiOrigin}${res.signedPath}`,
-        label: `${doc.documentCategory.replace(/_/g, ' ')} — ${doc.documentType} (Valid ${res.expiresInSeconds}s)`,
+        label: `${catLabel} — ${doc.documentType} (Valid ${res.expiresInSeconds}s)`,
       });
     } catch (err) {
       setError(
@@ -308,6 +371,93 @@ export default function TechniciansPage() {
     }
   }
 
+  async function handleResetPinSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetTarget || resetSubmitting) return;
+    const trimmedPin = resetPinInput.trim();
+    if (trimmedPin && !isValidTechnicianPin(trimmedPin)) {
+      setError('Custom PIN must be exactly 6 numeric digits.');
+      return;
+    }
+    setError(null);
+    setResetSubmitting(true);
+    try {
+      const res = await resetTechnicianPin(resetTarget._id, trimmedPin || undefined);
+      setVisiblePins((prev) => ({ ...prev, [resetTarget._id]: true }));
+      setApprovalBanner({
+        requestCode: res.technicianCode,
+        applicantName:
+          resetTarget.fullName || `${resetTarget.firstName} ${resetTarget.lastName}`,
+        technicianId: res.technicianId,
+        technicianCode: res.technicianCode,
+        mobile: res.mobile,
+        loginPin: res.loginPin,
+      });
+      setResetTarget(null);
+      setResetPinInput('');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reset PIN');
+    } finally {
+      setResetSubmitting(false);
+    }
+  }
+
+  function openEditModal(tech: TechnicianRecord) {
+    setError(null);
+    setEditTarget(tech);
+    setEditForm({
+      fullName: tech.fullName || `${tech.firstName} ${tech.lastName}`.trim(),
+      mobile: tech.mobile || '',
+      email: tech.email || '',
+      address: tech.address || '',
+      emergencyContact: tech.emergencyContact || '',
+      department: tech.department || '',
+      designation: tech.designation || '',
+      joiningDate: tech.joiningDate || '',
+    });
+  }
+
+  async function handleEditSave(openPdfAfterSave = false) {
+    if (!editTarget || editSaving) return;
+    setError(null);
+    setEditSaving(true);
+    try {
+      await updateTechnicianProfile(editTarget._id, {
+        fullName: editForm.fullName.trim() || undefined,
+        mobile: editForm.mobile.trim() || undefined,
+        email: editForm.email.trim() || undefined,
+        address: editForm.address.trim() || undefined,
+        emergencyContact: editForm.emergencyContact.trim() || null,
+        department: editForm.department.trim() || undefined,
+        designation: editForm.designation.trim() || undefined,
+        joiningDate: editForm.joiningDate.trim() || undefined,
+      });
+      const target = editTarget;
+      setEditTarget(null);
+      await loadData();
+      if (openPdfAfterSave) {
+        setPdfModal({
+          title: `Technician Dossier — ${target.technicianCode}`,
+          fileName: `${target.technicianCode}-dossier.pdf`,
+          pdfPath: `/technicians/${target._id}/pdf`,
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update technician');
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
+  function openTechnicianPdf(tech: TechnicianRecord) {
+    setPdfModal({
+      title: `Technician Dossier — ${tech.technicianCode}`,
+      fileName: `${tech.technicianCode}-dossier.pdf`,
+      pdfPath: `/technicians/${tech._id}/pdf`,
+    });
+  }
+
   const registrationColumns: ColumnDef<TechnicianRegistrationRequestRecord>[] = [
     {
       key: 'requestCode',
@@ -325,20 +475,42 @@ export default function TechniciansPage() {
     },
     {
       key: 'fullName',
-      header: 'Applicant',
+      header: 'Applicant & Login PIN',
       sortable: true,
       sortKey: 'fullName',
-      render: (r) => (
-        <div>
-          <p className="font-semibold text-lcw-navy">
-            {formatRegistrationDisplayName(r)}
-          </p>
-          <p className="text-xs text-slate-500">
-            {r.mobile}
-            {r.email ? ` • ${r.email}` : ''}
-          </p>
-        </div>
-      ),
+      render: (r) => {
+        const revealed = Boolean(visiblePins[`req-${r._id}`]);
+        return (
+          <div>
+            <p className="font-semibold text-lcw-navy">
+              {formatRegistrationDisplayName(r)}
+            </p>
+            <p className="text-xs text-slate-600">
+              Login: <span className="font-semibold">{r.mobile}</span>
+              {r.email ? ` • ${r.email}` : ''}
+            </p>
+            <div className="mt-1 flex items-center gap-2 text-[11px]">
+              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-lcw-navy">
+                PIN: {r.loginPin ? (revealed ? r.loginPin : '••••••') : 'Not Set'}
+              </span>
+              {r.loginPin && (
+                <button
+                  type="button"
+                  onClick={() => togglePinVisibility(`req-${r._id}`)}
+                  className="font-semibold text-lcw-blue hover:underline"
+                >
+                  {revealed ? 'Hide' : 'Show'}
+                </button>
+              )}
+              {r.documents && r.documents.length > 0 && (
+                <span className="text-slate-500">
+                  • {r.documents.length} doc ({r.documents[0].documentType})
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      },
     },
     {
       key: 'preferredDepartment',
@@ -379,21 +551,36 @@ export default function TechniciansPage() {
       key: 'actions',
       header: 'Actions',
       render: (r) => (
-        <button
-          type="button"
-          onClick={() => {
-            setError(null);
-            setSelectedRequest(r);
-            setRequestNote(r.informationRequest || r.rejectionReason || '');
-            setRegDocPreview((prev) => {
-              if (prev?.url) URL.revokeObjectURL(prev.url);
-              return null;
-            });
-          }}
-          className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
-        >
-          {canReviewRegistrationRequest(r.status) ? 'Review & Decide' : 'View Details'}
-        </button>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setSelectedRequest(r);
+              setRequestNote(r.informationRequest || r.rejectionReason || '');
+              setRegDocPreview((prev) => {
+                if (prev?.url) URL.revokeObjectURL(prev.url);
+                return null;
+              });
+            }}
+            className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
+          >
+            {canReviewRegistrationRequest(r.status) ? 'Review & Approve' : 'View Details'}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setPdfModal({
+                title: `Registration Dossier — ${r.requestCode}`,
+                fileName: `${r.requestCode}-registration.pdf`,
+                pdfPath: `/technician-registration-requests/${r._id}/pdf`,
+              })
+            }
+            className="rounded-md border border-lcw-navy/30 bg-lcw-white px-2.5 py-1 text-xs font-bold text-lcw-navy hover:bg-lcw-bg"
+          >
+            PDF
+          </button>
+        </div>
       ),
     },
   ];
@@ -403,39 +590,113 @@ export default function TechniciansPage() {
       key: 'code',
       header: 'Technician ID',
       render: (r) => (
-        <span className="font-bold text-lcw-navy">{r.technicianCode}</span>
-      ),
-    },
-    {
-      key: 'name',
-      header: 'Technician',
-      render: (r) => (
         <div>
-          <p className="font-semibold text-lcw-navy">
-            {r.firstName} {r.lastName}
-          </p>
-          <p className="text-xs text-slate-500">{r.mobile}</p>
+          <span className="font-bold text-lcw-navy">{r.technicianCode}</span>
+          {r.department && (
+            <p className="text-[11px] text-slate-500">{r.department}</p>
+          )}
         </div>
       ),
     },
     {
-      key: 'verification',
-      header: 'KYC Status',
-      render: (r) => <StatusBadge status={r.verificationStatus} />,
+      key: 'name',
+      header: 'Technician & Login',
+      render: (r) => {
+        const revealed = Boolean(visiblePins[r._id]);
+        return (
+          <div>
+            <p className="font-semibold text-lcw-navy">
+              {r.fullName || `${r.firstName} ${r.lastName}`}
+            </p>
+            <p className="text-xs text-slate-600">
+              Mobile: <span className="font-semibold">{r.mobile}</span>
+            </p>
+            <div className="mt-1 flex items-center gap-2 text-[11px]">
+              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-lcw-navy">
+                PIN: {r.loginPin ? (revealed ? r.loginPin : '••••••') : 'Not Set'}
+              </span>
+              {r.loginPin && (
+                <button
+                  type="button"
+                  onClick={() => togglePinVisibility(r._id)}
+                  className="font-semibold text-lcw-blue hover:underline"
+                >
+                  {revealed ? 'Hide' : 'Show'}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      },
     },
     {
-      key: 'active',
-      header: 'Active',
+      key: 'documents',
+      header: 'Docs & Photo',
+      render: (r) => {
+        const docs = r.documents || [];
+        return (
+          <div className="text-xs">
+            <p className="font-semibold text-lcw-navy">
+              {docs.length} Document{docs.length === 1 ? '' : 's'}
+              {r.hasProfilePhoto ? ' • Photo ✓' : ''}
+            </p>
+            <p className="max-w-[180px] truncate text-[11px] text-slate-500">
+              {docs.length > 0
+                ? docs.map((d) => d.documentType).join(', ')
+                : 'No docs uploaded'}
+            </p>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'verification',
+      header: 'KYC / Status',
       render: (r) => (
-        <StatusBadge status={r.isActive ? 'ACTIVE' : 'INACTIVE'} />
+        <div className="space-y-1">
+          <StatusBadge status={r.verificationStatus} />
+          <div>
+            <StatusBadge status={r.isActive ? 'ACTIVE' : 'INACTIVE'} />
+          </div>
+        </div>
       ),
     },
     {
       key: 'actions',
       header: 'Actions',
       render: (r) => (
-        <div className="flex flex-wrap gap-2">
-          {canVerify && r.documents && (
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => openTechnicianPdf(r)}
+            className="rounded-md bg-lcw-navy px-2.5 py-1 text-xs font-bold text-lcw-white"
+            title="Preview & download full technician PDF with photo, docs, and login credentials"
+          >
+            PDF
+          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => openEditModal(r)}
+              className="rounded-md border border-slate-300 bg-lcw-white px-2.5 py-1 text-xs font-semibold text-lcw-navy hover:bg-lcw-bg"
+            >
+              Edit
+            </button>
+          )}
+          {canVerify && (
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setResetTarget(r);
+                setResetPinInput('');
+              }}
+              className="rounded-md border border-lcw-blue/40 bg-lcw-white px-2.5 py-1 text-xs font-semibold text-lcw-blue hover:bg-lcw-bg"
+            >
+              Reset PIN
+            </button>
+          )}
+          {canVerify && (
             <button
               type="button"
               onClick={() => {
@@ -443,16 +704,16 @@ export default function TechniciansPage() {
                 setSignedPreview(null);
                 setRemarks(r.verificationRemarks || '');
               }}
-              className="rounded-md bg-lcw-blue px-3 py-1 text-xs font-semibold text-lcw-white"
+              className="rounded-md bg-lcw-blue px-2.5 py-1 text-xs font-semibold text-lcw-white"
             >
-              Verify KYC
+              Docs / KYC
             </button>
           )}
           {canVerify && r.verificationStatus === VerificationStatus.VERIFIED && (
             <button
               type="button"
               onClick={() => handleToggleActive(r)}
-              className="rounded-md border border-slate-300 px-3 py-1 text-xs font-semibold text-lcw-navy"
+              className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-semibold text-lcw-navy"
             >
               {r.isActive ? 'Deactivate' : 'Activate'}
             </button>
@@ -465,7 +726,7 @@ export default function TechniciansPage() {
   return (
     <CrmShell
       title="Technicians & Approvals"
-      subtitle="Review self-registration requests, verify KYC documents, and manage active field technicians"
+      subtitle="Review registrations, inspect login PINs & documents, reset forgotten PINs, edit profiles, and download complete technician PDF dossiers"
     >
       {error && (
         <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">
@@ -473,42 +734,44 @@ export default function TechniciansPage() {
         </div>
       )}
 
-      {approvalInvite && (
+      {approvalBanner && (
         <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-lcw-navy">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <p className="font-bold text-emerald-900">
-                Approved {approvalInvite.requestCode} — {approvalInvite.applicantName} ({approvalInvite.technicianCode})
+                Active Credentials Ready — {approvalBanner.applicantName} ({approvalBanner.technicianCode})
               </p>
               <p className="mt-1 text-emerald-800">
-                Share this one-time password setup link with the technician so they can activate their account:
+                Technician can sign in immediately in the LCW Technician App with:
               </p>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <span className="rounded bg-lcw-white px-2.5 py-1 font-mono text-xs font-bold text-lcw-navy">
+                  Mobile: {approvalBanner.mobile}
+                </span>
+                <span className="rounded bg-lcw-white px-2.5 py-1 font-mono text-xs font-bold text-lcw-navy">
+                  6-Digit PIN: {approvalBanner.loginPin || 'Not Set'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPdfModal({
+                      title: `Technician Dossier — ${approvalBanner.technicianCode}`,
+                      fileName: `${approvalBanner.technicianCode}-dossier.pdf`,
+                      pdfPath: `/technicians/${approvalBanner.technicianId}/pdf`,
+                    })
+                  }
+                  className="rounded-md bg-lcw-navy px-3 py-1 text-xs font-bold text-lcw-white"
+                >
+                  Download Full PDF
+                </button>
+              </div>
             </div>
             <button
               type="button"
-              onClick={() => setApprovalInvite(null)}
+              onClick={() => setApprovalBanner(null)}
               className="rounded px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
             >
               Dismiss
-            </button>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <code className="max-w-full break-all rounded bg-lcw-white px-2.5 py-1.5 text-[11px] text-lcw-navy">
-              {approvalInvite.setupUrl}
-            </code>
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                  void navigator.clipboard.writeText(approvalInvite.setupUrl);
-                }
-                setApprovalInvite((prev) =>
-                  prev ? { ...prev, copied: true } : null,
-                );
-              }}
-              className="rounded-md bg-lcw-blue px-3 py-1.5 text-xs font-semibold text-lcw-white"
-            >
-              {approvalInvite.copied ? 'Copied' : 'Copy Invite Link'}
             </button>
           </div>
         </div>
@@ -625,6 +888,7 @@ export default function TechniciansPage() {
         />
       )}
 
+      {/* Registration Request Details & Approval Modal */}
       <Modal
         open={Boolean(selectedRequest)}
         title={
@@ -648,8 +912,14 @@ export default function TechniciansPage() {
                 </div>
               </div>
               <div>
-                <p className="text-slate-500">Mobile</p>
+                <p className="text-slate-500">Login Mobile Number</p>
                 <p className="font-semibold text-lcw-navy">{selectedRequest.mobile}</p>
+              </div>
+              <div>
+                <p className="text-slate-500">Registered 6-Digit PIN</p>
+                <p className="font-mono font-bold text-lcw-blue">
+                  {selectedRequest.loginPin || 'Will auto-generate on approve'}
+                </p>
               </div>
               <div>
                 <p className="text-slate-500">Email</p>
@@ -722,6 +992,22 @@ export default function TechniciansPage() {
               </div>
             )}
 
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+              <button
+                type="button"
+                onClick={() =>
+                  setPdfModal({
+                    title: `Registration Dossier — ${selectedRequest.requestCode}`,
+                    fileName: `${selectedRequest.requestCode}-registration.pdf`,
+                    pdfPath: `/technician-registration-requests/${selectedRequest._id}/pdf`,
+                  })
+                }
+                className="rounded-lg border border-lcw-navy/30 px-3 py-1.5 text-xs font-bold text-lcw-navy"
+              >
+                Preview / Download Registration PDF
+              </button>
+            </div>
+
             {canReviewRegistrationRequest(selectedRequest.status) && (
               <div className="space-y-2 border-t pt-3">
                 <textarea
@@ -738,7 +1024,7 @@ export default function TechniciansPage() {
                     onClick={handleApproveRegistration}
                     className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white disabled:opacity-60"
                   >
-                    {submittingRequestAction ? 'Processing...' : 'Approve & Issue Invite'}
+                    {submittingRequestAction ? 'Approving...' : 'Approve Technician'}
                   </button>
                   <button
                     type="button"
@@ -763,11 +1049,12 @@ export default function TechniciansPage() {
         )}
       </Modal>
 
+      {/* Technician Details, Credentials & KYC Documents Modal */}
       <Modal
         open={Boolean(selected)}
         title={
           selected
-            ? `Verify Technician ${selected.technicianCode} (${selected.firstName} ${selected.lastName})`
+            ? `Technician ${selected.technicianCode} (${selected.fullName || `${selected.firstName} ${selected.lastName}`})`
             : ''
         }
         onClose={() => {
@@ -777,6 +1064,28 @@ export default function TechniciansPage() {
       >
         {selected && (
           <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-1 gap-2 rounded-lg bg-lcw-bg p-3 text-xs sm:grid-cols-3">
+              <div>
+                <p className="text-slate-500">Login Mobile</p>
+                <p className="font-bold text-lcw-navy">{selected.mobile}</p>
+              </div>
+              <div>
+                <p className="text-slate-500">6-Digit Login PIN</p>
+                <p className="font-mono font-bold text-lcw-blue">
+                  {selected.loginPin || 'Not Set (Click Reset PIN)'}
+                </p>
+              </div>
+              <div className="flex items-center sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => openTechnicianPdf(selected)}
+                  className="rounded-md bg-lcw-navy px-3 py-1.5 text-xs font-bold text-lcw-white"
+                >
+                  Download PDF Dossier
+                </button>
+              </div>
+            </div>
+
             <div className="rounded-lg bg-lcw-bg p-3 text-xs">
               <p>
                 <strong>Notice:</strong> Viewing KYC documents is strictly
@@ -786,40 +1095,53 @@ export default function TechniciansPage() {
 
             <div className="space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-lcw-navy">
-                Submitted Verification Documents
+                Uploaded Documents ({(selected.documents || []).length})
               </h4>
               {(selected.documents || []).length === 0 ? (
                 <p className="text-xs text-slate-500">
                   No documents uploaded yet.
                 </p>
               ) : (
-                selected.documents!.map((doc) => (
-                  <div
-                    key={doc._id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-xs"
-                  >
-                    <div>
-                      <p className="font-bold text-lcw-navy">
-                        {doc.documentCategory.replace(/_/g, ' ')} —{' '}
-                        {doc.documentType}
-                      </p>
-                      <p className="text-slate-500">
-                        {doc.maskedDocumentNumber
-                          ? `ID: ${doc.maskedDocumentNumber} • `
-                          : ''}
-                        Address Included:{' '}
-                        {doc.documentContainsAddress ? 'Yes' : 'No'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleViewKycDocument(doc)}
-                      className="rounded bg-lcw-navy px-3 py-1.5 text-xs font-semibold text-lcw-white"
+                selected.documents!.map((doc, idx) => {
+                  const cat = (
+                    doc.documentCategory ||
+                    doc.category ||
+                    'IDENTITY_PROOF'
+                  ).replace(/_/g, ' ');
+                  return (
+                    <div
+                      key={doc._id || doc.id || idx}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-xs"
                     >
-                      View Secure File
-                    </button>
-                  </div>
-                ))
+                      <div>
+                        <p className="font-bold text-lcw-navy">
+                          {cat} — {doc.documentType}
+                        </p>
+                        <p className="text-slate-500">
+                          {doc.maskedDocumentNumber
+                            ? `ID: ${doc.maskedDocumentNumber} • `
+                            : ''}
+                          {doc.source === 'REGISTRATION'
+                            ? 'Uploaded at Registration'
+                            : `Review: ${doc.reviewStatus || 'PENDING'}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          doc.source === 'REGISTRATION'
+                            ? openTechnicianPdf(selected)
+                            : handleViewKycDocument(doc)
+                        }
+                        className="rounded bg-lcw-navy px-3 py-1.5 text-xs font-semibold text-lcw-white"
+                      >
+                        {doc.source === 'REGISTRATION'
+                          ? 'View in PDF'
+                          : 'View Secure File'}
+                      </button>
+                    </div>
+                  );
+                })
               )}
             </div>
 
@@ -888,6 +1210,187 @@ export default function TechniciansPage() {
           </div>
         )}
       </Modal>
+
+      {/* Reset 6-Digit PIN Modal */}
+      <Modal
+        open={Boolean(resetTarget)}
+        title={
+          resetTarget
+            ? `Reset 6-Digit Login PIN — ${resetTarget.technicianCode}`
+            : ''
+        }
+        onClose={() => {
+          setResetTarget(null);
+          setResetPinInput('');
+        }}
+      >
+        {resetTarget && (
+          <form onSubmit={handleResetPinSubmit} className="space-y-4 text-xs">
+            <div className="rounded-lg bg-lcw-bg p-3">
+              <p className="font-semibold text-lcw-navy">
+                {resetTarget.fullName ||
+                  `${resetTarget.firstName} ${resetTarget.lastName}`}
+              </p>
+              <p className="mt-0.5 text-slate-600">
+                Registered Mobile: <strong>{resetTarget.mobile}</strong>
+              </p>
+              {resetTarget.loginPin && (
+                <p className="mt-0.5 text-slate-600">
+                  Current PIN: <strong className="font-mono">{resetTarget.loginPin}</strong>
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block font-bold text-lcw-navy">
+                New 6-Digit PIN (leave blank to auto-generate)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={resetPinInput}
+                onChange={(e) =>
+                  setResetPinInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))
+                }
+                placeholder="e.g. 654321 or leave blank for auto 6-digit PIN"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
+              />
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetTarget(null);
+                  setResetPinInput('');
+                }}
+                className="rounded-lg border border-slate-300 px-4 py-2 font-semibold text-lcw-navy"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={resetSubmitting}
+                className="rounded-lg bg-lcw-blue px-4 py-2 font-bold text-lcw-white disabled:opacity-60"
+              >
+                {resetSubmitting
+                  ? 'Resetting...'
+                  : resetPinInput.trim()
+                    ? 'Set New 6-Digit PIN'
+                    : 'Auto-Generate 6-Digit PIN'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Edit Technician Profile Modal (with direct PDF generation) */}
+      <Modal
+        open={Boolean(editTarget)}
+        title={editTarget ? `Edit Technician — ${editTarget.technicianCode}` : ''}
+        onClose={() => setEditTarget(null)}
+      >
+        {editTarget && (
+          <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-bold text-lcw-navy">Full Name</label>
+                <input
+                  value={editForm.fullName}
+                  onChange={(e) => setEditForm((f) => ({ ...f, fullName: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-lcw-navy">Login Mobile</label>
+                <input
+                  value={editForm.mobile}
+                  onChange={(e) => setEditForm((f) => ({ ...f, mobile: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-lcw-navy">Email</label>
+                <input
+                  value={editForm.email}
+                  onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-lcw-navy">Emergency Contact</label>
+                <input
+                  value={editForm.emergencyContact}
+                  onChange={(e) =>
+                    setEditForm((f) => ({ ...f, emergencyContact: e.target.value }))
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-lcw-navy">Department</label>
+                <input
+                  value={editForm.department}
+                  onChange={(e) => setEditForm((f) => ({ ...f, department: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-lcw-navy">Designation</label>
+                <input
+                  value={editForm.designation}
+                  onChange={(e) => setEditForm((f) => ({ ...f, designation: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block font-bold text-lcw-navy">Address</label>
+                <textarea
+                  rows={2}
+                  value={editForm.address}
+                  onChange={(e) => setEditForm((f) => ({ ...f, address: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                className="rounded-lg border border-slate-300 px-4 py-2 font-semibold text-lcw-navy"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={editSaving}
+                onClick={() => handleEditSave(false)}
+                className="rounded-lg bg-lcw-blue px-4 py-2 font-bold text-lcw-white disabled:opacity-60"
+              >
+                {editSaving ? 'Saving...' : 'Save Changes'}
+              </button>
+              <button
+                type="button"
+                disabled={editSaving}
+                onClick={() => handleEditSave(true)}
+                className="rounded-lg bg-lcw-navy px-4 py-2 font-bold text-lcw-white disabled:opacity-60"
+              >
+                Save &amp; Download PDF
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <PdfPreviewModal
+        open={Boolean(pdfModal)}
+        title={pdfModal?.title || ''}
+        fileName={pdfModal?.fileName}
+        pdfPath={pdfModal?.pdfPath}
+        onClose={() => setPdfModal(null)}
+      />
     </CrmShell>
   );
 }

@@ -359,6 +359,8 @@ export class AuthService {
     fullName?: string;
     mobile: string;
     email?: string;
+    pin?: string;
+    confirmPin?: string;
     password?: string;
     address?: string;
     emergencyContact?: string | null;
@@ -494,11 +496,13 @@ export class AuthService {
 
   async technicianLogin(dto: {
     mobile: string;
-    password: string;
+    pin?: string;
+    password?: string;
     deviceId?: string;
   }) {
     const mobile = normalizeIndianMobile(dto.mobile);
-    if (!mobile) {
+    const secret = (dto.pin ?? dto.password ?? '').trim();
+    if (!mobile || !secret) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
@@ -520,7 +524,7 @@ export class AuthService {
       throw new ForbiddenException('Account is inactive or suspended');
     }
 
-    const valid = await verifyCompatPasswordHash(dto.password, user.passwordHash);
+    const valid = await verifyCompatPasswordHash(secret, user.passwordHash);
     if (!valid) {
       throw new UnauthorizedException('Invalid credentials');
     }

@@ -1,6 +1,10 @@
 import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import {
+  VerificationDocument,
+  VerificationDocumentSchema,
+} from '../verification/verification-document.schema';
+import {
   TechnicianRegistrationRequest,
   TechnicianRegistrationRequestSchema,
 } from './technician-registration-request.schema';
@@ -16,6 +20,10 @@ import { TechniciansService } from './technicians.service';
       {
         name: TechnicianRegistrationRequest.name,
         schema: TechnicianRegistrationRequestSchema,
+      },
+      {
+        name: VerificationDocument.name,
+        schema: VerificationDocumentSchema,
       },
     ]),
   ],

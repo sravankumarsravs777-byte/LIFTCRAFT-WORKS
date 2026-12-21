@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BusinessDivision,
+  GstSupplyType,
   QuotationItemType,
   QuotationStatus,
 } from '@lcw/shared';
@@ -16,70 +17,18 @@ import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
-
-interface ProjectOption {
-  _id: string;
-  projectCode: string;
-  title: string;
-  division: BusinessDivision;
-}
-
-interface CustomerOption {
-  _id: string;
-  customerCode: string;
-  name: string;
-  companyName?: string;
-}
-
-interface QuotationLineItem {
-  itemType: QuotationItemType;
-  description: string;
-  quantity: number;
-  unit: string;
-  unitPrice: number;
-  lineTotal: number;
-}
-
-interface QuotationRecord {
-  _id: string;
-  quotationCode: string;
-  version: number;
-  title: string;
-  division: BusinessDivision;
-  status: QuotationStatus;
-  subtotal: number;
-  discountPercent: number;
-  discountAmount: number;
-  taxableAmount: number;
-  gstRatePercent: number;
-  gstAmount: number;
-  grandTotal: number;
-  serviceSubtotal: number;
-  materialSubtotal: number;
-  labourSubtotal: number;
-  notes?: string;
-  rejectionReason?: string;
-  customerId?: CustomerOption;
-  projectId?: { _id: string; projectCode: string; title: string };
-  items: QuotationLineItem[];
-  history?: Array<{
-    action: string;
-    version: number;
-    grandTotal: number;
-    note?: string;
-    recordedAt: string;
-    actorUserId?: { fullName: string };
-  }>;
-  createdAt: string;
-}
-
-interface DraftLine {
-  itemType: QuotationItemType;
-  description: string;
-  quantity: number;
-  unit: string;
-  unitPrice: number;
-}
+import {
+  CustomerOption,
+  DEFAULT_SAFETY_FEATURES,
+  DEFAULT_SCOPE_OF_SUPPLY,
+  ProjectOption,
+  QuotationFormState,
+  QuotationRecord,
+  buildQuotationRequestPayload,
+  computeFormPricingPreview,
+  createInitialQuotationFormState,
+  populateFormFromQuotation,
+} from '../../modules/quotation-form';
 
 export default function QuotationsPage() {
   const { hasPermission } = useAuth();
@@ -98,49 +47,34 @@ export default function QuotationsPage() {
   const setError = quotationsTable.setError;
   const loadData = quotationsTable.reload;
 
-  const [createOpen, setCreateOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingQuotationId, setEditingQuotationId] = useState<string | null>(null);
+  const [form, setForm] = useState<QuotationFormState>(() =>
+    createInitialQuotationFormState(),
+  );
+  const [activeTab, setActiveTab] = useState<
+    'commercial' | 'specs' | 'cabin' | 'terms'
+  >('commercial');
+  const [saving, setSaving] = useState(false);
+
+  const [selected, setSelected] = useState<QuotationRecord | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<QuotationRecord | null>(null);
+  const [draftPreviewPayload, setDraftPreviewPayload] = useState<Record<
+    string,
+    unknown
+  > | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   useEffect(() => {
     if (
       new URLSearchParams(window.location.search).get('new') === '1' &&
       hasPermission('quotations.write')
     ) {
-      setCreateOpen(true);
+      setForm(createInitialQuotationFormState());
+      setEditingQuotationId(null);
+      setFormOpen(true);
     }
   }, [hasPermission]);
-  const [selected, setSelected] = useState<QuotationRecord | null>(null);
-  const [previewDoc, setPreviewDoc] = useState<QuotationRecord | null>(null);
-  const [rejectReason, setRejectReason] = useState('');
-
-  const [customerMode, setCustomerMode] = useState<'existing' | 'new'>('existing');
-  const [customerId, setCustomerId] = useState('');
-  const [projectId, setProjectId] = useState('');
-  const [newCustName, setNewCustName] = useState('');
-  const [newCustCompany, setNewCustCompany] = useState('');
-  const [newCustMobile, setNewCustMobile] = useState('');
-  const [newCustGst, setNewCustGst] = useState('');
-  const [title, setTitle] = useState('');
-  const [projectDescription, setProjectDescription] = useState('');
-  const [division, setDivision] = useState<BusinessDivision>(
-    BusinessDivision.LIFTS_ELEVATORS,
-  );
-  const [discountPercent, setDiscountPercent] = useState('0');
-  const [gstRatePercent, setGstRatePercent] = useState('18');
-  const [validUntil, setValidUntil] = useState('');
-  const [termsAndConditions, setTermsAndConditions] = useState(
-    '50% advance, 40% material delivery, 10% commissioning handover. Validity 30 days.',
-  );
-  const [issueImmediately, setIssueImmediately] = useState(false);
-  const [notes, setNotes] = useState('');
-  const [items, setItems] = useState<DraftLine[]>([
-    {
-      itemType: QuotationItemType.SERVICE,
-      description: 'Lift supply & installation package',
-      quantity: 1,
-      unit: 'lot',
-      unitPrice: 250000,
-    },
-  ]);
 
   useEffect(() => {
     Promise.all([
@@ -151,66 +85,80 @@ export default function QuotationsPage() {
         setCustomers(cRes.data);
         setProjects(pRes.data);
         if (cRes.data.length > 0) {
-          setCustomerId((prev) => prev || cRes.data[0]._id);
+          setForm((prev) =>
+            prev.customerId ? prev : { ...prev, customerId: cRes.data[0]._id },
+          );
         }
       })
       .catch(() => {});
   }, []);
 
-  const draftSubtotal = items.reduce(
-    (acc, item) => acc + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
-    0,
-  );
-  const draftDiscount = (draftSubtotal * (Number(discountPercent) || 0)) / 100;
-  const draftTaxable = Math.max(0, draftSubtotal - draftDiscount);
-  const draftGst = (draftTaxable * (Number(gstRatePercent) || 0)) / 100;
-  const draftTotal = draftTaxable + draftGst;
+  const pricingPreview = computeFormPricingPreview(form);
 
-  async function handleCreate(e: React.FormEvent) {
+  function openNewQuotationModal() {
+    setEditingQuotationId(null);
+    setActiveTab('commercial');
+    setForm(createInitialQuotationFormState(customers[0]?._id || ''));
+    setFormOpen(true);
+  }
+
+  function openEditDraftModal(doc: QuotationRecord) {
+    setEditingQuotationId(doc._id);
+    setActiveTab('commercial');
+    setForm(populateFormFromQuotation(doc));
+    setSelected(null);
+    setFormOpen(true);
+  }
+
+  function handleDraftPreview() {
+    setError(null);
+    const payload = buildQuotationRequestPayload(form, { forPreview: true });
+    setDraftPreviewPayload(payload);
+  }
+
+  function handleImageUpload(
+    file: File | undefined,
+    onLoad: (dataUri: string) => void,
+  ) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onLoad(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSaveQuotation(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setSaving(true);
     try {
-      await apiFetch('/quotations', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...(customerMode === 'new'
-            ? {
-                newCustomer: {
-                  name: newCustName.trim(),
-                  companyName: newCustCompany.trim() || undefined,
-                  primaryMobile: newCustMobile.trim(),
-                  gstNumber: newCustGst.trim() || undefined,
-                },
-              }
-            : { customerId: customerId || undefined }),
-          projectId: projectId || undefined,
-          title,
-          projectDescription: projectDescription.trim() || undefined,
-          division,
-          discountPercent: Number(discountPercent) || 0,
-          gstRatePercent: Number(gstRatePercent) || 0,
-          validUntil: validUntil || undefined,
-          termsAndConditions: termsAndConditions.trim() || undefined,
-          issueImmediately,
-          notes: notes.trim() || undefined,
-          items: items.map((i) => ({
-            ...i,
-            quantity: Number(i.quantity),
-            unitPrice: Number(i.unitPrice),
-          })),
-        }),
+      const payload = buildQuotationRequestPayload(form, {
+        forPreview: false,
+        isUpdate: Boolean(editingQuotationId),
       });
-      setCreateOpen(false);
-      setTitle('');
-      setProjectDescription('');
-      setNewCustName('');
-      setNewCustCompany('');
-      setNewCustMobile('');
-      setNewCustGst('');
-      setNotes('');
+      if (editingQuotationId) {
+        await apiFetch(`/quotations/${editingQuotationId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiFetch('/quotations', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
+      setFormOpen(false);
+      setEditingQuotationId(null);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create quotation');
+      setError(
+        err instanceof Error ? err.message : 'Failed to save quotation',
+      );
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -228,6 +176,20 @@ export default function QuotationsPage() {
     }
   }
 
+  async function handleDuplicate(id: string) {
+    setError(null);
+    try {
+      const duplicated = await apiFetch<QuotationRecord>(
+        `/quotations/${id}/duplicate`,
+        { method: 'POST' },
+      );
+      setSelected(duplicated);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Duplicate failed');
+    }
+  }
+
   async function handleConvertToProject(id: string) {
     setError(null);
     try {
@@ -242,6 +204,21 @@ export default function QuotationsPage() {
     }
   }
 
+  function toggleChecklistValue(
+    key: 'safetyFeatures' | 'scopeOfSupply',
+    item: string,
+  ) {
+    setForm((prev) => {
+      const exists = prev[key].includes(item);
+      return {
+        ...prev,
+        [key]: exists
+          ? prev[key].filter((v) => v !== item)
+          : [...prev[key], item],
+      };
+    });
+  }
+
   const columns: ColumnDef<QuotationRecord>[] = [
     {
       key: 'code',
@@ -251,7 +228,9 @@ export default function QuotationsPage() {
       render: (r) => (
         <button
           type="button"
-          onClick={() => apiFetch<QuotationRecord>(`/quotations/${r._id}`).then(setSelected)}
+          onClick={() =>
+            apiFetch<QuotationRecord>(`/quotations/${r._id}`).then(setSelected)
+          }
           className="font-bold text-lcw-blue hover:underline"
         >
           {r.quotationCode} (v{r.version})
@@ -280,6 +259,7 @@ export default function QuotationsPage() {
           <p className="font-medium text-lcw-navy">{r.title}</p>
           <p className="text-xs text-slate-500">
             {r.division.replace(/_/g, ' ')}
+            {r.projectLocation ? ` • ${r.projectLocation}` : ''}
           </p>
         </div>
       ),
@@ -305,10 +285,12 @@ export default function QuotationsPage() {
       key: 'actions',
       header: 'Actions',
       render: (r) => (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => apiFetch<QuotationRecord>(`/quotations/${r._id}`).then(setSelected)}
+            onClick={() =>
+              apiFetch<QuotationRecord>(`/quotations/${r._id}`).then(setSelected)
+            }
             className="text-xs font-bold text-lcw-blue hover:underline"
           >
             Inspect
@@ -318,7 +300,7 @@ export default function QuotationsPage() {
             onClick={() => setPreviewDoc(r)}
             className="text-xs font-bold text-lcw-blue hover:underline"
           >
-            Preview
+            Preview PDF
           </button>
           <button
             type="button"
@@ -327,12 +309,14 @@ export default function QuotationsPage() {
                 `/quotations/${r._id}/pdf`,
                 `${r.quotationCode}-v${r.version}.pdf`,
               ).catch((err) =>
-                setError(err instanceof Error ? err.message : 'PDF export failed'),
+                setError(
+                  err instanceof Error ? err.message : 'PDF download failed',
+                ),
               )
             }
             className="text-xs font-bold text-lcw-navy hover:underline"
           >
-            PDF
+            Download
           </button>
         </div>
       ),
@@ -342,12 +326,12 @@ export default function QuotationsPage() {
   return (
     <CrmShell
       title="Quotations & Proposals"
-      subtitle="Generate itemized service, material & labour quotes with GST, approvals, and project conversion"
+      subtitle="Generate elevator commercial proposals, preview live A4 PDFs, manage revisions, GST & approvals"
       actions={
         hasPermission('quotations.write') && (
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
+            onClick={openNewQuotationModal}
             className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white hover:bg-lcw-navy"
           >
             + New Quotation
@@ -412,308 +396,951 @@ export default function QuotationsPage() {
       />
 
       <Modal
-        open={createOpen}
-        title="Create New Commercial Quotation"
-        onClose={() => setCreateOpen(false)}
+        open={formOpen}
+        title={
+          editingQuotationId
+            ? 'Edit Quotation Draft & Preview PDF'
+            : 'Create Elevator Commercial Quotation'
+        }
+        onClose={() => {
+          setFormOpen(false);
+          setEditingQuotationId(null);
+        }}
       >
-        <form onSubmit={handleCreate} className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 rounded-lg bg-lcw-bg p-2.5 text-xs">
-            <label className="flex items-center gap-1.5 font-bold text-lcw-navy">
-              <input
-                type="radio"
-                checked={customerMode === 'existing'}
-                onChange={() => setCustomerMode('existing')}
-              />
-              Existing Customer
-            </label>
-            <label className="flex items-center gap-1.5 font-bold text-lcw-navy">
-              <input
-                type="radio"
-                checked={customerMode === 'new'}
-                onChange={() => setCustomerMode('new')}
-              />
-              Create New Customer Inline
-            </label>
+        <form onSubmit={handleSaveQuotation} className="space-y-4">
+          <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
+            {(
+              [
+                ['commercial', '1. Customer & Offer'],
+                ['specs', '2. Elevator Specs'],
+                ['cabin', '3. Cabin & Safety'],
+                ['terms', '4. Payment, AMC & Terms'],
+              ] as const
+            ).map(([tabKey, label]) => (
+              <button
+                key={tabKey}
+                type="button"
+                onClick={() => setActiveTab(tabKey)}
+                className={`flex-1 rounded-md px-2.5 py-1.5 text-xs font-bold transition ${
+                  activeTab === tabKey
+                    ? 'bg-lcw-navy text-white shadow-sm'
+                    : 'text-lcw-navy hover:bg-white/70'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
-          {customerMode === 'new' ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              <input
-                required
-                value={newCustName}
-                onChange={(e) => setNewCustName(e.target.value)}
-                placeholder="Customer Full Name *"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                required
-                value={newCustMobile}
-                onChange={(e) => setNewCustMobile(e.target.value)}
-                placeholder="Mobile (+91 / 10-digit) *"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                value={newCustCompany}
-                onChange={(e) => setNewCustCompany(e.target.value)}
-                placeholder="Company Name (optional)"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                value={newCustGst}
-                onChange={(e) => setNewCustGst(e.target.value)}
-                placeholder="GSTIN (optional)"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="text-xs font-bold text-lcw-navy">Customer *</label>
-                <select
-                  required={!projectId}
-                  value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                >
-                  <option value="">Select customer...</option>
-                  {customers.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.customerCode} — {c.name}
-                    </option>
-                  ))}
-                </select>
+          {activeTab === 'commercial' && (
+            <div className="space-y-4">
+              {!editingQuotationId && (
+                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-lcw-bg p-2.5 text-xs">
+                  <label className="flex items-center gap-1.5 font-bold text-lcw-navy">
+                    <input
+                      type="radio"
+                      checked={form.customerMode === 'existing'}
+                      onChange={() =>
+                        setForm((p) => ({ ...p, customerMode: 'existing' }))
+                      }
+                    />
+                    Existing Customer
+                  </label>
+                  <label className="flex items-center gap-1.5 font-bold text-lcw-navy">
+                    <input
+                      type="radio"
+                      checked={form.customerMode === 'new'}
+                      onChange={() =>
+                        setForm((p) => ({ ...p, customerMode: 'new' }))
+                      }
+                    />
+                    Create New Customer Inline
+                  </label>
+                </div>
+              )}
+
+              {form.customerMode === 'new' && !editingQuotationId ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input
+                    required
+                    value={form.newCustName}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, newCustName: e.target.value }))
+                    }
+                    placeholder="Customer Full Name *"
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    required
+                    value={form.newCustMobile}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, newCustMobile: e.target.value }))
+                    }
+                    placeholder="Mobile (+91 / 10-digit) *"
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    value={form.newCustCompany}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        newCustCompany: e.target.value,
+                      }))
+                    }
+                    placeholder="Company Name (optional)"
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="email"
+                    value={form.newCustEmail}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, newCustEmail: e.target.value }))
+                    }
+                    placeholder="Email (optional)"
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    value={form.newCustBillingAddress}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        newCustBillingAddress: e.target.value,
+                      }))
+                    }
+                    placeholder="Billing Address (optional)"
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm sm:col-span-2"
+                  />
+                  <input
+                    value={form.newCustGst}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, newCustGst: e.target.value }))
+                    }
+                    placeholder="GSTIN (optional)"
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="text-xs font-bold text-lcw-navy">
+                      Customer *
+                    </label>
+                    <select
+                      required={!form.projectId}
+                      value={form.customerId}
+                      onChange={(e) =>
+                        setForm((p) => ({ ...p, customerId: e.target.value }))
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    >
+                      <option value="">Select customer...</option>
+                      {customers.map((c) => (
+                        <option key={c._id} value={c._id}>
+                          {c.customerCode} — {c.name}
+                          {c.companyName ? ` (${c.companyName})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-lcw-navy">
+                      Link Project (Optional)
+                    </label>
+                    <select
+                      value={form.projectId}
+                      onChange={(e) =>
+                        setForm((p) => ({ ...p, projectId: e.target.value }))
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    >
+                      <option value="">Standalone Proposal</option>
+                      {projects.map((p) => (
+                        <option key={p._id} value={p._id}>
+                          {p.projectCode} — {p.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Division *
+                  </label>
+                  <select
+                    value={form.division}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        division: e.target.value as BusinessDivision,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    {Object.values(BusinessDivision).map((d) => (
+                      <option key={d} value={d}>
+                        {d.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Project Location
+                  </label>
+                  <input
+                    value={form.projectLocation}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        projectLocation: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g., Hyderabad, Telangana"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
               </div>
+
               <div>
-                <label className="text-xs font-bold text-lcw-navy">Link Project (Optional)</label>
-                <select
-                  value={projectId}
-                  onChange={(e) => setProjectId(e.target.value)}
+                <label className="text-xs font-bold text-lcw-navy">
+                  Quotation Title *
+                </label>
+                <input
+                  required
+                  value={form.title}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, title: e.target.value }))
+                  }
+                  placeholder="e.g., Supply, Installation & Commissioning of Passenger Elevator for G+3 Building"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                >
-                  <option value="">Standalone Manual Quote</option>
-                  {projects.map((p) => (
-                    <option key={p._id} value={p._id}>
-                      {p.projectCode} — {p.title}
+                />
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input
+                  value={form.projectDescription}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      projectDescription: e.target.value,
+                    }))
+                  }
+                  placeholder="Proposal Subtitle / Scope Summary"
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  value={form.siteAddress}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, siteAddress: e.target.value }))
+                  }
+                  placeholder="Site Address (if different from billing)"
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase text-lcw-navy">
+                    Commercial Line Items
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((p) => ({
+                        ...p,
+                        items: [
+                          ...p.items,
+                          {
+                            itemType: QuotationItemType.ADDITIONAL,
+                            description: '',
+                            hsnSac: '',
+                            quantity: 1,
+                            unit: 'Unit',
+                            unitPrice: 0,
+                            discountPercent: 0,
+                          },
+                        ],
+                      }))
+                    }
+                    className="text-xs font-bold text-lcw-blue hover:underline"
+                  >
+                    + Add Line Item
+                  </button>
+                </div>
+                {form.items.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-12"
+                  >
+                    <select
+                      value={item.itemType}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          items: p.items.map((row, i) =>
+                            i === idx
+                              ? {
+                                  ...row,
+                                  itemType: e.target
+                                    .value as QuotationItemType,
+                                }
+                              : row,
+                          ),
+                        }))
+                      }
+                      className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-2"
+                    >
+                      {Object.values(QuotationItemType).map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      required
+                      value={item.description}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          items: p.items.map((row, i) =>
+                            i === idx
+                              ? { ...row, description: e.target.value }
+                              : row,
+                          ),
+                        }))
+                      }
+                      placeholder="Item description *"
+                      className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-4"
+                    />
+                    <input
+                      value={item.hsnSac}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          items: p.items.map((row, i) =>
+                            i === idx
+                              ? { ...row, hsnSac: e.target.value }
+                              : row,
+                          ),
+                        }))
+                      }
+                      placeholder="HSN/SAC"
+                      className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-1"
+                    />
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      required
+                      value={item.quantity}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          items: p.items.map((row, i) =>
+                            i === idx
+                              ? { ...row, quantity: Number(e.target.value) }
+                              : row,
+                          ),
+                        }))
+                      }
+                      placeholder="Qty"
+                      className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-1"
+                    />
+                    <input
+                      value={item.unit}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          items: p.items.map((row, i) =>
+                            i === idx ? { ...row, unit: e.target.value } : row,
+                          ),
+                        }))
+                      }
+                      placeholder="Unit"
+                      className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-1"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      required
+                      value={item.unitPrice}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          items: p.items.map((row, i) =>
+                            i === idx
+                              ? { ...row, unitPrice: Number(e.target.value) }
+                              : row,
+                          ),
+                        }))
+                      }
+                      placeholder="Rate"
+                      className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-2"
+                    />
+                    {form.items.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((p) => ({
+                            ...p,
+                            items: p.items.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="text-xs font-bold text-slate-500 hover:text-lcw-navy sm:col-span-1"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-4">
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    GST Supply Type
+                  </label>
+                  <select
+                    value={form.supplyType}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        supplyType: e.target.value as GstSupplyType,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                  >
+                    <option value={GstSupplyType.INTRA_STATE}>
+                      Intra-State (CGST + SGST)
                     </option>
-                  ))}
-                </select>
+                    <option value={GstSupplyType.INTER_STATE}>
+                      Inter-State (IGST)
+                    </option>
+                    <option value={GstSupplyType.EXEMPT}>
+                      Exempt (0% GST)
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Discount (%)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    value={form.discountPercent}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        discountPercent: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    GST Rate (%)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="50"
+                    step="0.1"
+                    disabled={form.supplyType === GstSupplyType.EXEMPT}
+                    value={form.gstRatePercent}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        gstRatePercent: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Other Charges (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={form.otherCharges}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, otherCharges: e.target.value }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-lcw-bg p-3 text-xs font-semibold text-lcw-navy">
+                <div>
+                  Subtotal: ₹ {pricingPreview.subtotal.toLocaleString('en-IN')}{' '}
+                  &bull; Discount: -₹{' '}
+                  {pricingPreview.discountAmount.toLocaleString('en-IN')}{' '}
+                  &bull;{' '}
+                  {pricingPreview.supplyType === GstSupplyType.INTER_STATE
+                    ? `IGST: ₹ ${pricingPreview.igstAmount.toLocaleString('en-IN')}`
+                    : `CGST+SGST: ₹ ${pricingPreview.gstAmount.toLocaleString('en-IN')}`}{' '}
+                  &bull;{' '}
+                  <span className="font-bold text-lcw-blue">
+                    Grand Total: ₹{' '}
+                    {pricingPreview.grandTotal.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <label className="flex items-center gap-1.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={form.applyRoundOff}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        applyRoundOff: e.target.checked,
+                      }))
+                    }
+                  />
+                  Round off
+                </label>
               </div>
             </div>
           )}
 
-          <div>
-            <label className="text-xs font-bold text-lcw-navy">Division *</label>
-            <select
-              value={division}
-              onChange={(e) => setDivision(e.target.value as BusinessDivision)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              {Object.values(BusinessDivision).map((d) => (
-                <option key={d} value={d}>
-                  {d.replace(/_/g, ' ')}
-                </option>
+          {activeTab === 'specs' && (
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              {(
+                [
+                  ['elevatorType', 'Elevator Type'],
+                  ['buildingConfiguration', 'Building Config (e.g., G + 3)'],
+                  ['numberOfFloors', 'Number of Floors'],
+                  ['numberOfStops', 'Number of Stops'],
+                  ['numberOfOpenings', 'Number of Openings'],
+                  ['capacity', 'Capacity (e.g., 6 Persons / 408 kg)'],
+                  ['persons', 'Persons (Numeric)'],
+                  ['ratedLoad', 'Rated Load (e.g., 408 kg)'],
+                  ['speed', 'Speed (e.g., 1.0 m/s)'],
+                  ['driveSystem', 'Drive System'],
+                  ['machineRoomType', 'Machine Room Type'],
+                  ['doorType', 'Door Type'],
+                  ['cabinMaterial', 'Cabin Material'],
+                  ['cabinFinish', 'Cabin Finish'],
+                  ['flooring', 'Flooring'],
+                  ['powerSupply', 'Power Supply'],
+                  ['controller', 'Controller'],
+                ] as const
+              ).map(([field, label]) => (
+                <div key={field}>
+                  <label className="text-[11px] font-bold text-lcw-navy">
+                    {label}
+                  </label>
+                  <input
+                    value={String(form.elevatorSpecs[field] ?? '')}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        elevatorSpecs: {
+                          ...p.elevatorSpecs,
+                          [field]: e.target.value,
+                        },
+                      }))
+                    }
+                    className="mt-0.5 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
               ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-lcw-navy">Quotation Title *</label>
-            <input
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., 2x 13-Passenger Elevator Supply & Commissioning"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <input
-            value={projectDescription}
-            onChange={(e) => setProjectDescription(e.target.value)}
-            placeholder="Project Scope / Description (optional)"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-
-          <div className="space-y-2 rounded-lg border border-slate-200 p-3">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-bold uppercase text-lcw-navy">
-                Line Items (Service / Material / Labour)
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setItems((prev) => [
-                    ...prev,
-                    {
-                      itemType: QuotationItemType.MATERIAL,
-                      description: '',
-                      quantity: 1,
-                      unit: 'unit',
-                      unitPrice: 0,
-                    },
-                  ])
-                }
-                className="text-xs font-bold text-lcw-blue hover:underline"
-              >
-                + Add Line
-              </button>
             </div>
-            {items.map((item, idx) => (
-              <div key={idx} className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-12">
-                <select
-                  value={item.itemType}
-                  onChange={(e) =>
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx
-                          ? { ...row, itemType: e.target.value as QuotationItemType }
-                          : row,
-                      ),
-                    )
-                  }
-                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-3"
-                >
-                  {Object.values(QuotationItemType).map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  required
-                  value={item.description}
-                  onChange={(e) =>
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, description: e.target.value } : row,
-                      ),
-                    )
-                  }
-                  placeholder="Description"
-                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-4"
-                />
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  required
-                  value={item.quantity}
-                  onChange={(e) =>
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, quantity: Number(e.target.value) } : row,
-                      ),
-                    )
-                  }
-                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-2"
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  required
-                  value={item.unitPrice}
-                  onChange={(e) =>
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, unitPrice: Number(e.target.value) } : row,
-                      ),
-                    )
-                  }
-                  className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-2"
-                />
-                {items.length > 1 && (
+          )}
+
+          {activeTab === 'cabin' && (
+            <div className="space-y-4">
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Hero Cabin Photo (Optional PNG/JPEG)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    onChange={(e) =>
+                      handleImageUpload(e.target.files?.[0], (uri) =>
+                        setForm((p) => ({
+                          ...p,
+                          cabinDesign: { ...p.cabinDesign, heroImageBase64: uri },
+                        })),
+                      )
+                    }
+                    className="mt-1 w-full text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Ceiling Design
+                  </label>
+                  <input
+                    value={form.cabinDesign.ceilingDesign || ''}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        cabinDesign: {
+                          ...p.cabinDesign,
+                          ceilingDesign: e.target.value,
+                        },
+                      }))
+                    }
+                    className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Cabin Lighting
+                  </label>
+                  <input
+                    value={form.cabinDesign.cabinLighting || ''}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        cabinDesign: {
+                          ...p.cabinDesign,
+                          cabinLighting: e.target.value,
+                        },
+                      }))
+                    }
+                    className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    COP & LOP Panels
+                  </label>
+                  <input
+                    value={form.cabinDesign.copAndLop || ''}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        cabinDesign: {
+                          ...p.cabinDesign,
+                          copAndLop: e.target.value,
+                        },
+                      }))
+                    }
+                    className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border border-slate-200 p-2.5">
+                  <p className="mb-1.5 text-xs font-bold text-lcw-navy">
+                    Key Features & Safety
+                  </p>
+                  <div className="max-h-44 space-y-1 overflow-y-auto text-xs">
+                    {DEFAULT_SAFETY_FEATURES.map((feat) => (
+                      <label key={feat} className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          checked={form.safetyFeatures.includes(feat)}
+                          onChange={() =>
+                            toggleChecklistValue('safetyFeatures', feat)
+                          }
+                        />
+                        <span>{feat}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200 p-2.5">
+                  <p className="mb-1.5 text-xs font-bold text-lcw-navy">
+                    Scope of Supply
+                  </p>
+                  <div className="max-h-44 space-y-1 overflow-y-auto text-xs">
+                    {DEFAULT_SCOPE_OF_SUPPLY.map((sc) => (
+                      <label key={sc} className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          checked={form.scopeOfSupply.includes(sc)}
+                          onChange={() =>
+                            toggleChecklistValue('scopeOfSupply', sc)
+                          }
+                        />
+                        <span>{sc}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'terms' && (
+            <div className="space-y-3">
+              <div className="rounded-lg border border-slate-200 p-2.5">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs font-bold text-lcw-navy">
+                    Configurable Payment Milestones
+                  </p>
                   <button
                     type="button"
                     onClick={() =>
-                      setItems((prev) => prev.filter((_, i) => i !== idx))
+                      setForm((p) => ({
+                        ...p,
+                        paymentMilestones: [
+                          ...p.paymentMilestones,
+                          { label: 'Milestone', percentage: 0, description: '' },
+                        ],
+                      }))
                     }
-                    className="text-xs font-bold text-slate-500 hover:text-lcw-navy sm:col-span-1"
+                    className="text-xs font-bold text-lcw-blue hover:underline"
                   >
-                    X
+                    + Add Milestone
                   </button>
+                </div>
+                <div className="space-y-1.5">
+                  {form.paymentMilestones.map((m, idx) => (
+                    <div key={idx} className="grid gap-1.5 sm:grid-cols-12">
+                      <input
+                        value={m.label}
+                        onChange={(e) =>
+                          setForm((p) => ({
+                            ...p,
+                            paymentMilestones: p.paymentMilestones.map(
+                              (row, i) =>
+                                i === idx
+                                  ? { ...row, label: e.target.value }
+                                  : row,
+                            ),
+                          }))
+                        }
+                        placeholder="Stage"
+                        className="rounded border border-slate-300 px-2 py-1 text-xs sm:col-span-5"
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={m.percentage ?? ''}
+                        onChange={(e) =>
+                          setForm((p) => ({
+                            ...p,
+                            paymentMilestones: p.paymentMilestones.map(
+                              (row, i) =>
+                                i === idx
+                                  ? {
+                                      ...row,
+                                      percentage: Number(e.target.value),
+                                    }
+                                  : row,
+                            ),
+                          }))
+                        }
+                        placeholder="%"
+                        className="rounded border border-slate-300 px-2 py-1 text-xs sm:col-span-2"
+                      />
+                      <input
+                        value={m.description || ''}
+                        onChange={(e) =>
+                          setForm((p) => ({
+                            ...p,
+                            paymentMilestones: p.paymentMilestones.map(
+                              (row, i) =>
+                                i === idx
+                                  ? { ...row, description: e.target.value }
+                                  : row,
+                            ),
+                          }))
+                        }
+                        placeholder="Notes"
+                        className="rounded border border-slate-300 px-2 py-1 text-xs sm:col-span-4"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((p) => ({
+                            ...p,
+                            paymentMilestones: p.paymentMilestones.filter(
+                              (_, i) => i !== idx,
+                            ),
+                          }))
+                        }
+                        className="text-xs font-bold text-slate-500 hover:text-lcw-navy sm:col-span-1"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Warranty Period
+                  </label>
+                  <input
+                    value={form.warranty.period || ''}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        warranty: { ...p.warranty, period: e.target.value },
+                      }))
+                    }
+                    className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Annual Maintenance (Optional ₹ / yr)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={form.amc.annualCharges ?? ''}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        amc: {
+                          ...p.amc,
+                          annualCharges: e.target.value
+                            ? Number(e.target.value)
+                            : undefined,
+                        },
+                      }))
+                    }
+                    placeholder="Leave empty for quote on request"
+                    className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Estimated Delivery
+                  </label>
+                  <input
+                    value={form.deliverySchedule.estimatedDelivery || ''}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        deliverySchedule: {
+                          ...p.deliverySchedule,
+                          estimatedDelivery: e.target.value,
+                        },
+                      }))
+                    }
+                    className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Installation Duration
+                  </label>
+                  <input
+                    value={form.deliverySchedule.installationDuration || ''}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        deliverySchedule: {
+                          ...p.deliverySchedule,
+                          installationDuration: e.target.value,
+                        },
+                      }))
+                    }
+                    className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs font-bold text-lcw-navy">
+                    Valid Until
+                  </label>
+                  <input
+                    type="date"
+                    value={form.validUntil}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, validUntil: e.target.value }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  />
+                </div>
+                {!editingQuotationId && (
+                  <label className="mt-5 flex items-center gap-2 text-xs font-semibold text-lcw-navy">
+                    <input
+                      type="checkbox"
+                      checked={form.issueImmediately}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          issueImmediately: e.target.checked,
+                        }))
+                      }
+                    />
+                    Issue quote (`LCW-QUO-...`) immediately (Sent)
+                  </label>
                 )}
               </div>
-            ))}
-          </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="text-xs font-bold text-lcw-navy">Discount (%)</label>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.1"
-                value={discountPercent}
-                onChange={(e) => setDiscountPercent(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
+              <div>
+                <label className="text-xs font-bold text-lcw-navy">
+                  Terms & Conditions
+                </label>
+                <textarea
+                  value={form.termsAndConditions}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      termsAndConditions: e.target.value,
+                    }))
+                  }
+                  rows={3}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-lcw-navy">
+                  Internal Notes (never shown in customer PDF)
+                </label>
+                <textarea
+                  value={form.notes}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, notes: e.target.value }))
+                  }
+                  rows={2}
+                  placeholder="Private commercial margin notes for internal team only..."
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
             </div>
-            <div>
-              <label className="text-xs font-bold text-lcw-navy">GST Rate (%)</label>
-              <input
-                type="number"
-                min="0"
-                max="50"
-                step="0.1"
-                value={gstRatePercent}
-                onChange={(e) => setGstRatePercent(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-3">
+            <button
+              type="button"
+              onClick={handleDraftPreview}
+              className="rounded-lg border border-lcw-blue px-4 py-2 text-xs font-bold text-lcw-blue hover:bg-lcw-bg"
+            >
+              Preview Draft PDF
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-lcw-blue px-5 py-2 text-xs font-bold text-lcw-white hover:bg-lcw-navy disabled:opacity-50"
+            >
+              {saving
+                ? 'Saving...'
+                : editingQuotationId
+                  ? 'Save Draft Changes'
+                  : form.issueImmediately
+                    ? 'Issue & Send Quotation'
+                    : 'Save Quotation Draft'}
+            </button>
           </div>
-
-          <div className="rounded-lg bg-lcw-bg p-3 text-xs font-semibold text-lcw-navy">
-            Subtotal: Rs. {draftSubtotal.toLocaleString('en-IN')} &bull; GST: Rs.{' '}
-            {draftGst.toLocaleString('en-IN')} &bull; Estimated Total:{' '}
-            <span className="font-bold text-lcw-blue">
-              Rs. {draftTotal.toLocaleString('en-IN')}
-            </span>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="text-xs font-bold text-lcw-navy">Valid Until</label>
-              <input
-                type="date"
-                value={validUntil}
-                onChange={(e) => setValidUntil(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <label className="mt-5 flex items-center gap-2 text-xs font-semibold text-lcw-navy">
-              <input
-                type="checkbox"
-                checked={issueImmediately}
-                onChange={(e) => setIssueImmediately(e.target.checked)}
-              />
-              Issue quote (`LCW-QUO-...`) immediately (Sent)
-            </label>
-          </div>
-
-          <textarea
-            value={termsAndConditions}
-            onChange={(e) => setTermsAndConditions(e.target.value)}
-            rows={2}
-            placeholder="Terms & conditions..."
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            rows={2}
-            placeholder="Internal / proposal notes..."
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-
-          <button
-            type="submit"
-            className="w-full rounded-lg bg-lcw-blue py-2.5 text-sm font-bold text-lcw-white hover:bg-lcw-navy"
-          >
-            {issueImmediately ? 'Issue & Send Quotation' : 'Save Quotation Draft (No Number Consumed)'}
-          </button>
         </form>
       </Modal>
 
@@ -745,7 +1372,9 @@ export default function QuotationsPage() {
                 <tbody className="divide-y divide-slate-100">
                   {selected.items.map((item, idx) => (
                     <tr key={idx}>
-                      <td className="px-3 py-2 font-semibold">{item.itemType}</td>
+                      <td className="px-3 py-2 font-semibold">
+                        {item.itemType}
+                      </td>
                       <td className="px-3 py-2">{item.description}</td>
                       <td className="px-3 py-2">
                         {item.quantity} {item.unit}
@@ -762,22 +1391,60 @@ export default function QuotationsPage() {
               </table>
             </div>
 
-            <div className="rounded-lg bg-lcw-bg p-3 text-xs space-y-1">
+            <div className="space-y-1 rounded-lg bg-lcw-bg p-3 text-xs">
               <p>Subtotal: Rs. {selected.subtotal.toLocaleString('en-IN')}</p>
               <p>
                 Discount ({selected.discountPercent}%): - Rs.{' '}
                 {selected.discountAmount.toLocaleString('en-IN')}
               </p>
+              {Number(selected.otherCharges || 0) > 0 && (
+                <p>
+                  Other Charges: + Rs.{' '}
+                  {Number(selected.otherCharges).toLocaleString('en-IN')}
+                </p>
+              )}
               <p>
                 GST ({selected.gstRatePercent}%): + Rs.{' '}
                 {selected.gstAmount.toLocaleString('en-IN')}
               </p>
+              {Number(selected.roundOff || 0) !== 0 && (
+                <p>Round Off: Rs. {Number(selected.roundOff).toFixed(2)}</p>
+              )}
               <p className="text-sm font-bold text-lcw-navy">
                 Grand Total: Rs. {selected.grandTotal.toLocaleString('en-IN')}
               </p>
             </div>
 
             <div className="flex flex-wrap gap-2">
+              {selected.status === QuotationStatus.DRAFT &&
+                hasPermission('quotations.write') && (
+                  <button
+                    type="button"
+                    onClick={() => openEditDraftModal(selected)}
+                    className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-white"
+                  >
+                    Edit Draft
+                  </button>
+                )}
+
+              {hasPermission('quotations.write') && (
+                <button
+                  type="button"
+                  onClick={() => handleDuplicate(selected._id)}
+                  className="rounded-lg border border-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-blue"
+                >
+                  Duplicate
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(selected)}
+                className="rounded-lg border border-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-blue"
+              >
+                Preview PDF
+              </button>
+
               <button
                 type="button"
                 onClick={() =>
@@ -785,7 +1452,9 @@ export default function QuotationsPage() {
                     `/quotations/${selected._id}/pdf`,
                     `${selected.quotationCode}-v${selected.version}.pdf`,
                   ).catch((err) =>
-                    setError(err instanceof Error ? err.message : 'Download failed'),
+                    setError(
+                      err instanceof Error ? err.message : 'Download failed',
+                    ),
                   )
                 }
                 className="rounded-lg border border-lcw-navy px-3 py-1.5 text-xs font-bold text-lcw-navy"
@@ -797,7 +1466,9 @@ export default function QuotationsPage() {
                 hasPermission('quotations.write') && (
                   <button
                     type="button"
-                    onClick={() => runAction(`/quotations/${selected._id}/send`, {})}
+                    onClick={() =>
+                      runAction(`/quotations/${selected._id}/send`, {})
+                    }
                     className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-white"
                   >
                     Issue & Mark Sent
@@ -808,7 +1479,9 @@ export default function QuotationsPage() {
                 hasPermission('quotations.write') && (
                   <button
                     type="button"
-                    onClick={() => runAction(`/quotations/${selected._id}/viewed`, {})}
+                    onClick={() =>
+                      runAction(`/quotations/${selected._id}/viewed`, {})
+                    }
                     className="rounded-lg border border-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-blue"
                   >
                     Mark Viewed
@@ -822,14 +1495,18 @@ export default function QuotationsPage() {
                   <>
                     <button
                       type="button"
-                      onClick={() => runAction(`/quotations/${selected._id}/accept`, {})}
+                      onClick={() =>
+                        runAction(`/quotations/${selected._id}/accept`, {})
+                      }
                       className="rounded-lg bg-lcw-blue px-3 py-1.5 text-xs font-bold text-lcw-white"
                     >
                       Mark Accepted
                     </button>
                     <button
                       type="button"
-                      onClick={() => runAction(`/quotations/${selected._id}/approve`, {})}
+                      onClick={() =>
+                        runAction(`/quotations/${selected._id}/approve`, {})
+                      }
                       className="rounded-lg bg-lcw-navy px-3 py-1.5 text-xs font-bold text-lcw-white"
                     >
                       Approve Quote
@@ -854,7 +1531,9 @@ export default function QuotationsPage() {
                 hasPermission('quotations.write') && (
                   <button
                     type="button"
-                    onClick={() => runAction(`/quotations/${selected._id}/expire`, {})}
+                    onClick={() =>
+                      runAction(`/quotations/${selected._id}/expire`, {})
+                    }
                     className="rounded-lg border border-slate-400 px-3 py-1.5 text-xs font-bold text-slate-700"
                   >
                     Mark Expired
@@ -910,11 +1589,28 @@ export default function QuotationsPage() {
       </Modal>
 
       <PdfPreviewModal
-        open={Boolean(previewDoc)}
-        title={previewDoc ? `Quotation Preview — ${previewDoc.quotationCode}` : ''}
-        fileName={`${previewDoc?.quotationCode || 'quotation'}-v${previewDoc?.version || 1}.pdf`}
-        pdfPath={previewDoc ? `/quotations/${previewDoc._id}/pdf` : undefined}
-        onClose={() => setPreviewDoc(null)}
+        open={Boolean(previewDoc || draftPreviewPayload)}
+        title={
+          draftPreviewPayload
+            ? 'Draft PDF Preview'
+            : previewDoc
+              ? `Quotation Preview — ${previewDoc.quotationCode}`
+              : ''
+        }
+        fileName={
+          draftPreviewPayload
+            ? 'draft-quotation-preview.pdf'
+            : `${previewDoc?.quotationCode || 'quotation'}-v${previewDoc?.version || 1}.pdf`
+        }
+        pdfPath={
+          previewDoc ? `/quotations/${previewDoc._id}/pdf?inline=true` : undefined
+        }
+        previewPayload={draftPreviewPayload || undefined}
+        previewEndpoint="/quotations/preview-pdf"
+        onClose={() => {
+          setPreviewDoc(null);
+          setDraftPreviewPayload(null);
+        }}
       />
     </CrmShell>
   );

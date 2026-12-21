@@ -72,8 +72,13 @@ class TechnicianLoginDto {
   @IsString()
   mobile: string;
 
+  @IsOptional()
   @IsString()
-  password: string;
+  pin?: string;
+
+  @IsOptional()
+  @IsString()
+  password?: string;
 
   @IsOptional()
   @IsString()
@@ -102,6 +107,14 @@ class RegisterTechnicianDto {
   @IsOptional()
   @IsString()
   email?: string;
+
+  @IsOptional()
+  @IsString()
+  pin?: string;
+
+  @IsOptional()
+  @IsString()
+  confirmPin?: string;
 
   @IsOptional()
   @IsString()

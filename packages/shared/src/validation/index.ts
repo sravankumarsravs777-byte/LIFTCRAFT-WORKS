@@ -2,6 +2,13 @@ import { IdentityDocumentType } from '../enums';
 
 const INDIAN_MOBILE_REGEX = /^(?:\+91|91|0)?([6-9]\d{9})$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const TECHNICIAN_PIN_REGEX = /^\d{6}$/;
+
+/** Validates a 6-digit numeric technician login PIN. */
+export function isValidTechnicianPin(input?: string | null): boolean {
+  if (typeof input !== 'string') return false;
+  return TECHNICIAN_PIN_REGEX.test(input.trim());
+}
 
 /**
  * Normalizes an Indian mobile number to 10-digit format (or returns null if invalid).

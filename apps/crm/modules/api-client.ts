@@ -251,15 +251,68 @@ export async function fetchPaginated<T>(
   return normalizePaginatedPayload<T>(raw, params.page || 1, params.limit || 10);
 }
 
+export function formatPdfErrorResponse(status: number, rawBody: string): string {
+  let detail = '';
+  if (rawBody) {
+    try {
+      const parsed = JSON.parse(rawBody) as {
+        message?: string | string[];
+        error?: string;
+      };
+      if (Array.isArray(parsed.message) && parsed.message.length > 0) {
+        detail = parsed.message.join(', ');
+      } else if (typeof parsed.message === 'string' && parsed.message.trim()) {
+        detail = parsed.message.trim();
+      } else if (typeof parsed.error === 'string' && parsed.error.trim()) {
+        detail = parsed.error.trim();
+      }
+    } catch {
+      if (rawBody.trim().length > 0 && rawBody.trim().length <= 200) {
+        detail = rawBody.trim();
+      }
+    }
+  }
+
+  if (status === 400) {
+    return detail
+      ? `${detail} (400)`
+      : 'Invalid or incomplete PDF request data. Please review required fields (400).';
+  }
+  if (status === 401) {
+    return 'Session expired or unauthorized. Please sign in again to view this PDF (401).';
+  }
+  if (status === 403) {
+    return 'Access denied: you do not have permission to view this PDF (403).';
+  }
+  if (status === 404) {
+    return detail
+      ? `${detail} (404)`
+      : 'The requested document or quotation was not found (404).';
+  }
+  if (status >= 500) {
+    return detail
+      ? `Server error while generating PDF: ${detail} (${status})`
+      : `Server error while generating PDF. Please retry (${status}).`;
+  }
+  return detail ? `${detail} (${status})` : `Unable to render PDF preview (${status})`;
+}
+
 export async function downloadApiFile(
   path: string,
   filename: string,
 ): Promise<void> {
   const res = await authorizedFetch(path);
   if (!res.ok) {
-    throw new ApiError(`Failed to download file (${res.status})`, res.status);
+    const text = await res.text().catch(() => '');
+    throw new ApiError(
+      formatPdfErrorResponse(res.status, text) || `Failed to download file (${res.status})`,
+      res.status,
+    );
   }
   const blob = await res.blob();
+  if (blob.size === 0) {
+    throw new ApiError('Downloaded file is empty.', 500);
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -267,5 +320,5 @@ export async function downloadApiFile(
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

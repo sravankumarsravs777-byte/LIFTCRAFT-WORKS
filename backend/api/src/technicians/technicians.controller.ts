@@ -85,6 +85,16 @@ class CreateManualTechnicianDto {
   @IsArray()
   @IsEnum(BusinessDivision, { each: true })
   specializations?: BusinessDivision[];
+
+  @IsOptional()
+  @IsString()
+  pin?: string;
+}
+
+class ResetTechnicianPinDto {
+  @IsOptional()
+  @IsString()
+  pin?: string;
 }
 
 class UpdateTechnicianDto {
@@ -233,6 +243,35 @@ export class TechniciansController {
     return this.techniciansService.issueSetupInvitation(id);
   }
 
+  @Post('technicians/:id/reset-pin')
+  @RequirePermissions('technicians.verify')
+  resetTechnicianPin(
+    @Param('id') id: string,
+    @Body() dto: ResetTechnicianPinDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.techniciansService.resetTechnicianPin(id, dto, user);
+  }
+
+  @Get('technicians/:id/pdf')
+  @RequirePermissions('technicians.read')
+  async downloadTechnicianPdf(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename } =
+      await this.techniciansService.generateTechnicianPdf(id, user);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${filename}"`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buffer);
+  }
+
   @Get('technicians/:id/history')
   @RequirePermissions('technicians.read')
   getHistory(@Param('id') id: string) {
@@ -249,6 +288,25 @@ export class TechniciansController {
   @RequirePermissions('technicians.verify')
   getRegistrationRequest(@Param('id') id: string) {
     return this.techniciansService.getRegistrationRequest(id);
+  }
+
+  @Get('technician-registration-requests/:id/pdf')
+  @RequirePermissions('technicians.verify')
+  async downloadRegistrationRequestPdf(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename } =
+      await this.techniciansService.generateRegistrationRequestPdf(id, user);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${filename}"`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buffer);
   }
 
   @Get('technician-registration-requests/:id/document')

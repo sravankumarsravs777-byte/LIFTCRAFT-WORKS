@@ -88,6 +88,42 @@ export class Quotation {
   @Prop({ type: String, trim: true })
   projectDescription?: string;
 
+  @Prop({ type: String, trim: true })
+  projectLocation?: string;
+
+  @Prop({ type: String, trim: true })
+  siteAddress?: string;
+
+  @Prop({ type: Object })
+  elevatorSpecs?: Record<string, unknown>;
+
+  @Prop({ type: [Object], default: undefined })
+  elevatorUnits?: Array<Record<string, unknown>>;
+
+  @Prop({ type: Object })
+  cabinDesign?: Record<string, unknown>;
+
+  @Prop({ type: [String], default: undefined })
+  safetyFeatures?: string[];
+
+  @Prop({ type: [Object], default: undefined })
+  scopeOfSupply?: Array<Record<string, unknown> | string>;
+
+  @Prop({ type: [Object], default: undefined })
+  paymentMilestones?: Array<Record<string, unknown>>;
+
+  @Prop({ type: Object })
+  warranty?: Record<string, unknown>;
+
+  @Prop({ type: Object })
+  amc?: Record<string, unknown>;
+
+  @Prop({ type: Object })
+  deliverySchedule?: Record<string, unknown>;
+
+  @Prop({ type: Object })
+  signatory?: Record<string, unknown>;
+
   @Prop({
     type: String,
     enum: Object.values(BusinessDivision),

@@ -609,7 +609,7 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     const { token: adminToken } = await seedAdminUser(pool);
     const env = makeEnv(pool, { withSupabase: true, nodeEnv: 'test' });
 
-    // 1. Register technician from Android app
+    // 1. Register technician from Android app with 6-digit PIN
     const regRes = await app.request(
       'https://api.test/api/v1/auth/technician/register',
       {
@@ -619,6 +619,8 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
           fullName: 'Kiran Reddy',
           mobile: '9502326793',
           email: 'kiran@example.com',
+          pin: '246810',
+          confirmPin: '246810',
           address: 'Madhapur, Hyderabad',
           experienceYears: 4,
           skills: ['Elevator AMC', 'CCTV'],
@@ -635,7 +637,7 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     expect(regJson.data.request.requestCode).toBe('LCW-REG-0001');
     expect(regJson.data.request.status).toBe(TechnicianRegistrationStatus.PENDING_APPROVAL);
 
-    // 2. Super Admin approves in CRM
+    // 2. Super Admin approves in CRM (receives loginPin, no setupUrl)
     const approveRes = await app.request(
       `https://api.test/api/v1/technician-registration-requests/${regJson.data.request._id}/approve`,
       {
@@ -650,66 +652,50 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     );
     expect(approveRes.status).toBe(201);
     const approveJson = (await approveRes.json()) as {
-      data: { technicianId: string; technicianCode: string; setupUrl: string };
+      data: { technicianId: string; technicianCode: string; loginPin: string };
     };
     const techId = approveJson.data.technicianId;
-    const setupUrl = new URL(approveJson.data.setupUrl);
-    expect(setupUrl.pathname).toBe('/technician/setup-password');
-    const setupToken = setupUrl.searchParams.get('token')!;
-    expect(setupToken.length).toBeGreaterThanOrEqual(32);
+    expect(approveJson.data.loginPin).toBe('246810');
 
-    // 3. Website Setup Password rejects short password & succeeds on 12+ chars
-    const badSetup = await app.request(
+    // 3. Deprecated setup-password returns 400
+    const deprecatedSetup = await app.request(
       'https://api.test/api/v1/auth/technician/setup-password',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: setupToken, password: 'short' }),
+        body: JSON.stringify({ token: 'x'.repeat(40), password: 'TechPassword@2026' }),
       },
       env,
     );
-    expect(badSetup.status).toBe(400);
+    expect(deprecatedSetup.status).toBe(400);
 
-    const okSetup = await app.request(
-      'https://api.test/api/v1/auth/technician/setup-password',
+    // 4. CRM resets technician PIN and downloads PDF dossier
+    const resetPinRes = await app.request(
+      `https://api.test/api/v1/technicians/${techId}/reset-pin`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: setupToken, password: 'TechPassword@2026' }),
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ pin: '654321' }),
       },
       env,
     );
-    expect(okSetup.status).toBe(201);
+    expect(resetPinRes.status).toBe(201);
 
-    // 4. Technician forgot/reset password flow works
-    const resetReq = await app.request(
-      'https://api.test/api/v1/auth/password-reset/request',
+    const pdfRes = await app.request(
+      `https://api.test/api/v1/technicians/${techId}/pdf`,
       {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile: '9502326793' }),
+        headers: { Authorization: `Bearer ${adminToken}` },
       },
       env,
     );
-    expect(resetReq.status).toBe(201);
-    const resetReqJson = (await resetReq.json()) as { data: { devResetOtp: string } };
+    expect(pdfRes.status).toBe(200);
+    const pdfBytes = new Uint8Array(await pdfRes.arrayBuffer());
+    expect(new TextDecoder().decode(pdfBytes.subarray(0, 5))).toBe('%PDF-');
 
-    const resetConfirm = await app.request(
-      'https://api.test/api/v1/auth/password-reset/confirm',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mobile: '9502326793',
-          token: resetReqJson.data.devResetOtp,
-          newPassword: 'TechNewPass@2026',
-        }),
-      },
-      env,
-    );
-    expect(resetConfirm.status).toBe(201);
-
-    // 5. Technician logs in with new password
+    // 5. Technician logs in with reset 6-digit PIN
     const loginRes = await app.request(
       'https://api.test/api/v1/auth/technician/login',
       {
@@ -717,7 +703,7 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mobile: '9502326793',
-          password: 'TechNewPass@2026',
+          pin: '654321',
         }),
       },
       env,

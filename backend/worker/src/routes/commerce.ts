@@ -4,6 +4,7 @@ import {
   AgreementStatus,
   AgreementType,
   BusinessDivision,
+  computeDocumentPricing,
   DocumentCategory,
   ExpenseCategory,
   GstSupplyType,
@@ -16,11 +17,19 @@ import {
   normalizeIndianMobile,
   PaymentMethod,
   ProjectStatus,
+  type QuotationAmcDetails,
+  type QuotationCabinDesign,
+  type QuotationDeliverySchedule,
+  type QuotationElevatorSpecs,
   QuotationItemType,
+  type QuotationPaymentMilestone,
+  type QuotationSignatoryDetails,
   QuotationStatus,
+  type QuotationWarrantyDetails,
   UPLOAD_LIMITS,
 } from '@lcw/shared';
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
 import { signShortLivedToken } from '../lib/crypto';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
@@ -31,6 +40,7 @@ import {
   parseWorkerPagination,
 } from '../lib/pagination';
 import { buildLcwPdfBytes, pdfBinaryResponse } from '../lib/pdf';
+import { buildQuotationPdfBytes } from '../lib/quotation-pdf';
 import {
   deleteFromSupabase,
   downloadFromSupabase,
@@ -180,7 +190,7 @@ async function resolveOrCreateCustomer(
     const now = new Date();
     const doc = {
       customerCode,
-      name: String(newCustomer.name || '').trim() || 'Customer',
+      name: String(newCustomer.name || newCustomer.fullName || '').trim() || 'Customer',
       ...(newCustomer.companyName
         ? { companyName: String(newCustomer.companyName).trim() }
         : {}),
@@ -188,8 +198,8 @@ async function resolveOrCreateCustomer(
       ...(newCustomer.email
         ? { email: String(newCustomer.email).trim().toLowerCase() }
         : {}),
-      ...(newCustomer.billingAddress
-        ? { billingAddress: String(newCustomer.billingAddress).trim() }
+      ...(newCustomer.billingAddress || newCustomer.address
+        ? { billingAddress: String(newCustomer.billingAddress || newCustomer.address).trim() }
         : {}),
       ...(newCustomer.gstNumber
         ? { gstNumber: String(newCustomer.gstNumber).trim() }
@@ -265,8 +275,17 @@ async function hydrateRefs<T extends Record<string, unknown>>(
       }),
     );
 
-  const cMap = mapOf(customers, ['customerCode', 'name', 'companyName', 'primaryMobile']);
-  const pMap = mapOf(projects, ['projectCode', 'title', 'division']);
+  const cMap = mapOf(customers, [
+    'customerCode',
+    'name',
+    'companyName',
+    'primaryMobile',
+    'email',
+    'billingAddress',
+    'locations',
+    'gstNumber',
+  ]);
+  const pMap = mapOf(projects, ['projectCode', 'title', 'division', 'location']);
   const sMap = mapOf(sites, ['siteCode', 'siteName']);
   const qMap = mapOf(quotations, ['quotationCode', 'title']);
   const iMap = mapOf(invoices, ['invoiceCode', 'invoiceType']);
@@ -323,8 +342,321 @@ export const commerceRoutes = new Hono<{
 }>();
 
 // ========================
+// ========================
 // QUOTATIONS
 // ========================
+
+const quotationLineItemSchema = z
+  .object({
+    itemType: z.nativeEnum(QuotationItemType).optional(),
+    description: z.string().trim().optional(),
+    title: z.string().trim().optional(),
+    hsnSac: z.string().trim().optional(),
+    quantity: z.coerce.number().finite().min(0.01, 'Quantity must be greater than 0'),
+    unit: z.string().trim().optional(),
+    unitPrice: z.coerce.number().finite().min(0, 'Unit price cannot be negative'),
+    discountPercent: z.coerce.number().finite().min(0).max(100).optional(),
+  })
+  .transform((row, ctx) => {
+    const desc = (row.description || row.title || '').trim();
+    if (!desc) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Line item description is required',
+        path: ['description'],
+      });
+      return z.NEVER;
+    }
+    return {
+      itemType: row.itemType,
+      description: desc,
+      hsnSac: row.hsnSac,
+      quantity: row.quantity,
+      unit: row.unit,
+      unitPrice: row.unitPrice,
+      discountPercent: row.discountPercent,
+    };
+  });
+
+const quotationInlineCustomerSchema = z
+  .object({
+    name: z.string().trim().optional(),
+    fullName: z.string().trim().optional(),
+    companyName: z.string().trim().optional(),
+    primaryMobile: z.string().trim().optional(),
+    email: z.string().trim().email('Invalid customer email address').optional().or(z.literal('')),
+    billingAddress: z.string().trim().optional(),
+    address: z.string().trim().optional(),
+    siteAddress: z.string().trim().optional(),
+    gstNumber: z.string().trim().optional(),
+  })
+  .transform((cust, ctx) => {
+    const resolvedName = (cust.name || cust.fullName || '').trim();
+    if (resolvedName.length < 2) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Customer name must be at least 2 characters',
+        path: ['name'],
+      });
+      return z.NEVER;
+    }
+    return {
+      name: resolvedName,
+      companyName: cust.companyName,
+      primaryMobile: cust.primaryMobile,
+      email: cust.email,
+      billingAddress: (cust.billingAddress || cust.address || '').trim() || undefined,
+      siteAddress: cust.siteAddress,
+      gstNumber: cust.gstNumber,
+    };
+  });
+
+const quotationCommonFieldsSchema = z.object({
+  customerId: z.string().trim().optional(),
+  newCustomer: quotationInlineCustomerSchema.optional(),
+  projectId: z.string().trim().optional(),
+  enquiryId: z.string().trim().optional(),
+  quotationCode: z.string().trim().optional(),
+  version: z.coerce.number().int().min(1).optional(),
+  title: z.string().trim().optional(),
+  projectDescription: z.string().trim().optional(),
+  projectLocation: z.string().trim().optional(),
+  siteAddress: z.string().trim().optional(),
+  division: z.nativeEnum(BusinessDivision).optional(),
+  serviceCategory: z.string().trim().optional(),
+  items: z.array(quotationLineItemSchema).min(1, 'At least one quotation line item is required'),
+  discountPercent: z.coerce.number().finite().min(0).max(100).optional(),
+  gstRatePercent: z.coerce.number().finite().min(0).max(50).optional(),
+  supplyType: z.nativeEnum(GstSupplyType).optional(),
+  placeOfSupply: z.string().trim().optional(),
+  otherCharges: z.coerce.number().finite().min(0).optional(),
+  applyRoundOff: z.boolean().optional(),
+  validUntil: z.string().trim().optional(),
+  issueDate: z.string().trim().optional(),
+  termsAndConditions: z.string().trim().optional(),
+  notes: z.string().trim().optional(),
+  issueImmediately: z.boolean().optional(),
+  elevatorSpecs: z.record(z.unknown()).optional(),
+  elevatorUnits: z.array(z.record(z.unknown())).optional(),
+  cabinDesign: z.record(z.unknown()).optional(),
+  safetyFeatures: z.array(z.string()).optional(),
+  scopeOfSupply: z.array(z.union([z.string(), z.record(z.unknown())])).optional(),
+  paymentMilestones: z.array(z.record(z.unknown())).optional(),
+  warranty: z.record(z.unknown()).optional(),
+  amc: z.record(z.unknown()).optional(),
+  deliverySchedule: z.record(z.unknown()).optional(),
+  signatory: z.record(z.unknown()).optional(),
+  revisionNote: z.string().trim().optional(),
+});
+
+function createWorkerDraftRef(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `DRAFT-${hex}`;
+}
+
+async function readSupabaseImageBytes(
+  env: WorkerEnv,
+  storageKey?: string,
+): Promise<Uint8Array | undefined> {
+  if (!storageKey || !env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return undefined;
+  try {
+    const obj = await downloadFromSupabase(env, 'private', storageKey);
+    if (!obj?.body) return undefined;
+    return new Uint8Array(await new Response(obj.body).arrayBuffer());
+  } catch {
+    return undefined;
+  }
+}
+
+async function loadQuotationPdfSettings(db: WorkerDb, env: WorkerEnv) {
+  const doc = await db.findOne<Record<string, unknown>>(COLLECTIONS.SETTINGS, {
+    $or: [{ singletonKey: 'PAYMENT_SETTINGS' }, { key: 'default' }],
+  });
+  const defaults = defaultTermsTemplates();
+  const [signatureBytes, sealBytes] = await Promise.all([
+    readSupabaseImageBytes(env, doc?.signatureStorageKey as string | undefined),
+    readSupabaseImageBytes(env, doc?.sealStorageKey as string | undefined),
+  ]);
+  return {
+    quotationTerms: Array.isArray(doc?.quotationTerms)
+      ? (doc.quotationTerms as string[])
+      : defaults.quotationTerms,
+    companyAddress: doc?.companyAddress ? String(doc.companyAddress) : undefined,
+    authorizedSignatoryName: doc?.authorizedSignatoryName
+      ? String(doc.authorizedSignatoryName)
+      : undefined,
+    paymentInstructions: doc?.paymentInstructions
+      ? String(doc.paymentInstructions)
+      : undefined,
+    snapshot: doc ? serializeDoc(doc) : undefined,
+    signatureBytes,
+    sealBytes,
+  };
+}
+
+async function buildRenderedQuotationPdf(
+  db: WorkerDb,
+  env: WorkerEnv,
+  q: Record<string, unknown>,
+  inlineCustomer?: Record<string, unknown>,
+): Promise<{ filename: string; bytes: Uint8Array }> {
+  let customer: Record<string, unknown> | null = null;
+  if (q.customerId && typeof q.customerId === 'object' && 'name' in (q.customerId as object)) {
+    customer = q.customerId as Record<string, unknown>;
+  } else if (q.customerId) {
+    const cid = toObjectId(String(q.customerId));
+    if (cid) {
+      customer = await db.findOne<Record<string, unknown>>(COLLECTIONS.CUSTOMERS, { _id: cid });
+    }
+  }
+
+  let project: Record<string, unknown> | null = null;
+  if (q.projectId && typeof q.projectId === 'object' && 'title' in (q.projectId as object)) {
+    project = q.projectId as Record<string, unknown>;
+  } else if (q.projectId) {
+    const pid = toObjectId(String(q.projectId));
+    if (pid) {
+      project = await db.findOne<Record<string, unknown>>(COLLECTIONS.PROJECTS, { _id: pid });
+    }
+  }
+
+  const settings = await loadQuotationPdfSettings(db, env);
+  const pricing = computeDocumentPricing({
+    items: (Array.isArray(q.items) ? q.items : []) as Array<{
+      itemType?: QuotationItemType;
+      description: string;
+      hsnSac?: string;
+      quantity: number;
+      unit?: string;
+      unitPrice: number;
+      discountPercent?: number;
+    }>,
+    discountPercent: Number(q.discountPercent ?? 0),
+    gstRatePercent: q.gstRatePercent !== undefined ? Number(q.gstRatePercent) : 18,
+    supplyType: (q.supplyType as GstSupplyType) || GstSupplyType.INTRA_STATE,
+    otherCharges: Number(q.otherCharges ?? 0),
+    applyRoundOff: Boolean(q.applyRoundOff ?? (Number(q.roundOff || 0) !== 0)),
+  });
+
+  const rawLocations = Array.isArray(customer?.locations)
+    ? (customer.locations as Array<Record<string, unknown>>)
+    : [];
+  const primaryLoc = rawLocations.find((l) => l.isPrimary) || rawLocations[0];
+  const srcCust = customer || inlineCustomer || {};
+  const customTerms = q.termsAndConditions
+    ? String(q.termsAndConditions)
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : settings.quotationTerms;
+
+  const quotationNumber = String(q.quotationCode || 'DRAFT-PREVIEW');
+  const version = Number(q.version || 1);
+
+  // Security: Internal `notes` are intentionally NEVER forwarded to customer PDFs.
+  const bytes = await buildQuotationPdfBytes({
+    quotationNumber,
+    isDraft: Boolean(q.isDraft ?? quotationNumber.startsWith('DRAFT')),
+    status: String(q.status || QuotationStatus.DRAFT),
+    version,
+    issueDate: String(q.issuedAt || q.createdAt || new Date().toISOString()),
+    validUntil: q.validUntil ? String(q.validUntil) : undefined,
+    title: String(q.title || project?.title || 'Commercial Elevator Proposal'),
+    projectDescription: q.projectDescription ? String(q.projectDescription) : undefined,
+    projectLocation: q.projectLocation
+      ? String(q.projectLocation)
+      : primaryLoc?.address
+        ? String(primaryLoc.address)
+        : q.placeOfSupply
+          ? String(q.placeOfSupply)
+          : undefined,
+    division: String(q.division || project?.division || BusinessDivision.LIFTS_ELEVATORS),
+    placeOfSupply: q.placeOfSupply ? String(q.placeOfSupply) : undefined,
+    customer: {
+      name: String(srcCust.name || 'Customer'),
+      companyName: srcCust.companyName ? String(srcCust.companyName) : undefined,
+      customerCode: srcCust.customerCode ? String(srcCust.customerCode) : undefined,
+      billingAddress: srcCust.billingAddress ? String(srcCust.billingAddress) : undefined,
+      siteAddress: q.siteAddress
+        ? String(q.siteAddress)
+        : srcCust.siteAddress
+          ? String(srcCust.siteAddress)
+          : primaryLoc?.address
+            ? String(primaryLoc.address)
+            : undefined,
+      phone: srcCust.primaryMobile ? String(srcCust.primaryMobile) : undefined,
+      email: srcCust.email ? String(srcCust.email) : undefined,
+      gstin: srcCust.gstNumber ? String(srcCust.gstNumber) : undefined,
+    },
+    pricing,
+    elevatorSpecs: q.elevatorSpecs as QuotationElevatorSpecs | undefined,
+    elevatorUnits: q.elevatorUnits as QuotationElevatorSpecs[] | undefined,
+    cabinDesign: q.cabinDesign as QuotationCabinDesign | undefined,
+    safetyFeatures: Array.isArray(q.safetyFeatures) ? (q.safetyFeatures as string[]) : undefined,
+    scopeOfSupply: Array.isArray(q.scopeOfSupply)
+      ? (q.scopeOfSupply as Array<string | { label: string; included?: boolean }>)
+      : undefined,
+    paymentMilestones: Array.isArray(q.paymentMilestones)
+      ? (q.paymentMilestones as QuotationPaymentMilestone[])
+      : undefined,
+    warranty: q.warranty as QuotationWarrantyDetails | undefined,
+    amc: q.amc as QuotationAmcDetails | undefined,
+    deliverySchedule: q.deliverySchedule as QuotationDeliverySchedule | undefined,
+    termsAndConditions: customTerms,
+    signatory: q.signatory as QuotationSignatoryDetails | undefined,
+    companyAddress: settings.companyAddress,
+    authorizedSignatoryName: settings.authorizedSignatoryName,
+    paymentInstructions: settings.paymentInstructions,
+    signatureBytes: settings.signatureBytes,
+    sealBytes: settings.sealBytes,
+  });
+
+  return {
+    filename: `${quotationNumber}-v${version}.pdf`,
+    bytes,
+  };
+}
+
+async function storeQuotationPdfSnapshotIfConfigured(
+  db: WorkerDb,
+  env: WorkerEnv,
+  quotation: Record<string, unknown>,
+): Promise<string | undefined> {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return undefined;
+  try {
+    const { filename, bytes } = await buildRenderedQuotationPdf(db, env, quotation);
+    const file = new File([bytes.slice().buffer], filename, {
+      type: 'application/pdf',
+    });
+    const stored = await uploadFileToSupabase(env, file, {
+      bucket: 'private',
+      folder: `quotations/${String(quotation.quotationCode)}`,
+      allowedMimes: ['application/pdf'],
+    });
+    return stored.storageKey;
+  } catch {
+    return undefined;
+  }
+}
+
+function extractQuotationSpecFields(body: Record<string, unknown>) {
+  return {
+    ...(body.projectLocation ? { projectLocation: String(body.projectLocation).trim() } : {}),
+    ...(body.siteAddress ? { siteAddress: String(body.siteAddress).trim() } : {}),
+    ...(body.placeOfSupply ? { placeOfSupply: String(body.placeOfSupply).trim() } : {}),
+    ...(body.elevatorSpecs ? { elevatorSpecs: body.elevatorSpecs } : {}),
+    ...(body.elevatorUnits ? { elevatorUnits: body.elevatorUnits } : {}),
+    ...(body.cabinDesign ? { cabinDesign: body.cabinDesign } : {}),
+    ...(body.safetyFeatures ? { safetyFeatures: body.safetyFeatures } : {}),
+    ...(body.scopeOfSupply ? { scopeOfSupply: body.scopeOfSupply } : {}),
+    ...(body.paymentMilestones ? { paymentMilestones: body.paymentMilestones } : {}),
+    ...(body.warranty ? { warranty: body.warranty } : {}),
+    ...(body.amc ? { amc: body.amc } : {}),
+    ...(body.deliverySchedule ? { deliverySchedule: body.deliverySchedule } : {}),
+    ...(body.signatory ? { signatory: body.signatory } : {}),
+  };
+}
 
 commerceRoutes.get(
   '/quotations',
@@ -349,18 +681,82 @@ commerceRoutes.get(
       db.count(COLLECTIONS.QUOTATIONS, filter),
     ]);
     const hydrated = await hydrateRefs(db, items);
-    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
-    return ok(c, {
-      data: hydrated,
-      items: hydrated,
-      page,
-      limit,
-      total,
-      totalRecords: total,
-      totalPages,
-      hasNextPage: totalPages > 0 && page < totalPages,
-      hasPreviousPage: totalPages > 0 && page > 1,
-    });
+    return paginatedOk(c, hydrated, total, page, limit);
+  },
+);
+
+commerceRoutes.post(
+  '/quotations/preview-pdf',
+  requireAuth,
+  requirePermissions('quotations.read'),
+  async (c) => {
+    const rawBody = await c.req.json().catch(() => null);
+    const parsed = quotationCommonFieldsSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      return fail(
+        c,
+        400,
+        firstIssue?.message || 'Invalid quotation preview payload',
+        'BadRequestException',
+      );
+    }
+    const dto = parsed.data;
+    const db = new WorkerDb(c.env);
+
+    let linkedProject: Record<string, unknown> | null = null;
+    if (dto.projectId) {
+      const pid = toObjectId(dto.projectId);
+      if (!pid) return fail(c, 400, 'Invalid projectId for preview', 'BadRequestException');
+      linkedProject = await db.findOne<Record<string, unknown>>(COLLECTIONS.PROJECTS, { _id: pid });
+      if (!linkedProject) return fail(c, 404, 'Project not found', 'NotFoundException');
+    }
+
+    let resolvedCustomer: Record<string, unknown> | null = null;
+    let inlineCustomer: Record<string, unknown> | undefined;
+    if (dto.customerId) {
+      const cid = toObjectId(dto.customerId);
+      if (!cid) return fail(c, 400, 'Invalid customerId for preview', 'BadRequestException');
+      resolvedCustomer = await db.findOne<Record<string, unknown>>(COLLECTIONS.CUSTOMERS, { _id: cid });
+      if (!resolvedCustomer) return fail(c, 404, 'Customer not found', 'NotFoundException');
+    } else if (linkedProject?.customerId) {
+      const cid = toObjectId(String(linkedProject.customerId));
+      if (cid) {
+        resolvedCustomer = await db.findOne<Record<string, unknown>>(COLLECTIONS.CUSTOMERS, { _id: cid });
+      }
+    } else if (dto.newCustomer) {
+      inlineCustomer = {
+        ...dto.newCustomer,
+        primaryMobile: dto.newCustomer.primaryMobile
+          ? normalizeIndianMobile(dto.newCustomer.primaryMobile) || dto.newCustomer.primaryMobile
+          : undefined,
+      };
+    } else {
+      return fail(
+        c,
+        400,
+        'Provide customerId, projectId, or newCustomer details to preview quotation PDF',
+        'BadRequestException',
+      );
+    }
+
+    const { filename, bytes } = await buildRenderedQuotationPdf(
+      db,
+      c.env,
+      {
+        ...(rawBody as Record<string, unknown>),
+        quotationCode: dto.quotationCode || 'DRAFT-PREVIEW',
+        isDraft: true,
+        status: QuotationStatus.DRAFT,
+        version: dto.version || 1,
+        customerId: resolvedCustomer || undefined,
+        projectId: linkedProject || undefined,
+        issuedAt: dto.issueDate || new Date().toISOString(),
+      },
+      inlineCustomer,
+    );
+
+    return pdfBinaryResponse(c, bytes, filename, true);
   },
 );
 
@@ -384,66 +780,261 @@ commerceRoutes.post(
   requireAuth,
   requirePermissions('quotations.write'),
   async (c) => {
-    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!body || !Array.isArray(body.items) || body.items.length === 0) {
-      return fail(c, 400, 'At least one quotation line item is required', 'BadRequestException');
+    const rawBody = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed = quotationCommonFieldsSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      return fail(
+        c,
+        400,
+        firstIssue?.message || 'At least one quotation line item is required',
+        'BadRequestException',
+      );
     }
-
+    const dto = parsed.data;
     const db = new WorkerDb(c.env);
     const actor = c.get('user')!;
     const customer = await resolveOrCreateCustomer(
       db,
-      body.customerId,
-      body.newCustomer as Record<string, unknown> | undefined,
+      dto.customerId,
+      dto.newCustomer as Record<string, unknown> | undefined,
       actor.userId,
     );
-    const pricing = computePricing({
-      items: body.items as RawLineItem[],
-      discountPercent: Number(body.discountPercent || 0),
-      gstRatePercent: body.gstRatePercent !== undefined ? Number(body.gstRatePercent) : 18,
-      supplyType: (body.supplyType as GstSupplyType) || GstSupplyType.INTRA_STATE,
-      otherCharges: Number(body.otherCharges || 0),
-      applyRoundOff: Boolean(body.applyRoundOff),
+    const pricing = computeDocumentPricing({
+      items: dto.items,
+      discountPercent: dto.discountPercent,
+      gstRatePercent: dto.gstRatePercent,
+      supplyType: dto.supplyType,
+      otherCharges: dto.otherCharges,
+      applyRoundOff: dto.applyRoundOff,
     });
 
-    const quotationCode = await db.nextCode('QUO', LCW_ID_PREFIXES.QUOTATION);
-    const issueImmediately = Boolean(body.issueImmediately);
+    const issueImmediately = Boolean(dto.issueImmediately);
+    const quotationCode = issueImmediately
+      ? await db.nextCode('QUO', LCW_ID_PREFIXES.QUOTATION)
+      : createWorkerDraftRef();
     const now = new Date();
-    const doc = {
+    const doc: Record<string, unknown> = {
       quotationCode,
       isDraft: !issueImmediately,
+      version: 1,
       customerId: customer._id,
-      ...(typeof body.projectId === 'string' && toObjectId(body.projectId)
-        ? { projectId: toObjectId(body.projectId) }
+      ...(dto.projectId && toObjectId(dto.projectId)
+        ? { projectId: toObjectId(dto.projectId) }
         : {}),
-      title: String(body.title || 'Project Quotation').trim(),
-      ...(body.projectDescription
-        ? { projectDescription: String(body.projectDescription).trim() }
+      ...(dto.enquiryId && toObjectId(dto.enquiryId)
+        ? { enquiryId: toObjectId(dto.enquiryId) }
         : {}),
-      division: (body.division as BusinessDivision) || BusinessDivision.LIFTS_ELEVATORS,
+      title: String(dto.title || 'Project Quotation').trim(),
+      ...(dto.projectDescription ? { projectDescription: dto.projectDescription } : {}),
+      division: dto.division || BusinessDivision.LIFTS_ELEVATORS,
       status: issueImmediately ? QuotationStatus.SENT : QuotationStatus.DRAFT,
       ...pricing,
-      ...(body.termsAndConditions
-        ? { termsAndConditions: String(body.termsAndConditions).trim() }
-        : {}),
-      ...(body.notes ? { notes: String(body.notes).trim() } : {}),
-      ...(body.validUntil ? { validUntil: new Date(String(body.validUntil)) } : {}),
-      ...(issueImmediately ? { issuedAt: now } : {}),
+      ...extractQuotationSpecFields(rawBody || {}),
+      ...(dto.termsAndConditions ? { termsAndConditions: dto.termsAndConditions } : {}),
+      ...(dto.notes ? { notes: dto.notes } : {}),
+      ...(dto.validUntil ? { validUntil: new Date(dto.validUntil) } : {}),
+      ...(issueImmediately ? { issuedAt: dto.issueDate ? new Date(dto.issueDate) : now } : {}),
+      history: [
+        {
+          action: issueImmediately ? 'CREATED_AND_ISSUED' : 'CREATED_DRAFT',
+          version: 1,
+          grandTotal: pricing.grandTotal,
+          actorUserId: toObjectId(actor.userId),
+          note: issueImmediately
+            ? `Issued immediately as ${quotationCode}`
+            : 'Saved as draft without consuming sequence number',
+          recordedAt: now,
+        },
+      ],
       createdBy: toObjectId(actor.userId),
       createdAt: now,
       updatedAt: now,
     };
 
+    if (issueImmediately) {
+      const settings = await loadQuotationPdfSettings(db, c.env);
+      if (settings.snapshot) doc.paymentSettingsSnapshot = settings.snapshot;
+      const snapshotKey = await storeQuotationPdfSnapshotIfConfigured(db, c.env, doc);
+      if (snapshotKey) doc.pdfSnapshotStorageKey = snapshotKey;
+    }
+
     const ins = await db.insertOne(COLLECTIONS.QUOTATIONS, doc);
     await recordAuditLog(db, {
       actorUserId: actor.userId,
       actorRole: actor.role,
-      action: 'QUOTATION_CREATED',
+      action: issueImmediately ? 'QUOTATION_ISSUED' : 'QUOTATION_DRAFT_CREATED',
       entityType: 'Quotation',
       entityId: String(ins.insertedId),
-      afterState: { quotationCode, grandTotal: pricing.grandTotal },
+      afterState: { quotationCode, isDraft: !issueImmediately, grandTotal: pricing.grandTotal },
     });
     const [hydrated] = await hydrateRefs(db, [{ _id: ins.insertedId, ...doc }]);
+    return ok(c, hydrated, 201);
+  },
+);
+
+commerceRoutes.patch(
+  '/quotations/:id',
+  requireAuth,
+  requirePermissions('quotations.write'),
+  async (c) => {
+    const oid = toObjectId(c.req.param('id'));
+    if (!oid) return fail(c, 404, 'Quotation not found', 'NotFoundException');
+    const rawBody = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!rawBody) return fail(c, 400, 'Invalid JSON body', 'BadRequestException');
+
+    const db = new WorkerDb(c.env);
+    const existing = await db.findOne<Record<string, unknown>>(COLLECTIONS.QUOTATIONS, { _id: oid });
+    if (!existing) return fail(c, 404, 'Quotation not found', 'NotFoundException');
+
+    const currentStatus = String(existing.status || QuotationStatus.DRAFT);
+    if (
+      currentStatus !== QuotationStatus.DRAFT &&
+      currentStatus !== QuotationStatus.SENT &&
+      currentStatus !== QuotationStatus.VIEWED
+    ) {
+      return fail(c, 400, `Cannot modify a quotation in ${currentStatus} status`, 'BadRequestException');
+    }
+
+    const mergedItems = (
+      Array.isArray(rawBody.items) && rawBody.items.length > 0
+        ? rawBody.items
+        : (existing.items as unknown[])
+    ) as Array<{
+      itemType?: QuotationItemType;
+      description: string;
+      hsnSac?: string;
+      quantity: number;
+      unit?: string;
+      unitPrice: number;
+      discountPercent?: number;
+    }>;
+
+    const pricing = computeDocumentPricing({
+      items: mergedItems,
+      discountPercent:
+        rawBody.discountPercent !== undefined
+          ? Number(rawBody.discountPercent)
+          : Number(existing.discountPercent ?? 0),
+      gstRatePercent:
+        rawBody.gstRatePercent !== undefined
+          ? Number(rawBody.gstRatePercent)
+          : Number(existing.gstRatePercent ?? 18),
+      supplyType: (rawBody.supplyType as GstSupplyType) || (existing.supplyType as GstSupplyType),
+      otherCharges:
+        rawBody.otherCharges !== undefined
+          ? Number(rawBody.otherCharges)
+          : Number(existing.otherCharges ?? 0),
+      applyRoundOff:
+        rawBody.applyRoundOff !== undefined
+          ? Boolean(rawBody.applyRoundOff)
+          : Boolean(Number(existing.roundOff || 0) !== 0),
+    });
+
+    const actor = c.get('user')!;
+    const now = new Date();
+    const nextVersion = Number(existing.version || 1) + 1;
+    const prevHistory = Array.isArray(existing.history) ? existing.history : [];
+    const nextHistory = [
+      ...prevHistory,
+      {
+        action: 'REVISED',
+        version: nextVersion,
+        grandTotal: pricing.grandTotal,
+        actorUserId: toObjectId(actor.userId),
+        note: rawBody.revisionNote ? String(rawBody.revisionNote).trim() : `Revision v${nextVersion}`,
+        recordedAt: now,
+      },
+    ];
+
+    const $set: Record<string, unknown> = {
+      ...pricing,
+      ...extractQuotationSpecFields(rawBody),
+      version: nextVersion,
+      history: nextHistory,
+      updatedAt: now,
+    };
+    if (rawBody.title !== undefined) $set.title = String(rawBody.title).trim();
+    if (rawBody.projectDescription !== undefined) {
+      $set.projectDescription = String(rawBody.projectDescription).trim();
+    }
+    if (rawBody.division !== undefined) $set.division = rawBody.division;
+    if (rawBody.validUntil !== undefined) {
+      $set.validUntil = rawBody.validUntil ? new Date(String(rawBody.validUntil)) : undefined;
+    }
+    if (rawBody.termsAndConditions !== undefined) {
+      $set.termsAndConditions = String(rawBody.termsAndConditions).trim();
+    }
+    if (rawBody.notes !== undefined) $set.notes = String(rawBody.notes).trim();
+
+    if (!existing.isDraft) {
+      const mergedForSnapshot = { ...existing, ...$set };
+      const snapshotKey = await storeQuotationPdfSnapshotIfConfigured(
+        db,
+        c.env,
+        mergedForSnapshot,
+      );
+      if (snapshotKey) $set.pdfSnapshotStorageKey = snapshotKey;
+    }
+
+    const updated = await db.findOneAndUpdate<Record<string, unknown>>(
+      COLLECTIONS.QUOTATIONS,
+      { _id: oid },
+      { $set, ...(existing.isDraft ? { $unset: { pdfSnapshotStorageKey: '' } } : {}) },
+    );
+    const [hydrated] = await hydrateRefs(db, [updated || { ...existing, ...$set }]);
+    return ok(c, hydrated);
+  },
+);
+
+commerceRoutes.post(
+  '/quotations/:id/duplicate',
+  requireAuth,
+  requirePermissions('quotations.write'),
+  async (c) => {
+    const oid = toObjectId(c.req.param('id'));
+    if (!oid) return fail(c, 404, 'Quotation not found', 'NotFoundException');
+    const db = new WorkerDb(c.env);
+    const source = await db.findOne<Record<string, unknown>>(COLLECTIONS.QUOTATIONS, { _id: oid });
+    if (!source) return fail(c, 404, 'Quotation not found', 'NotFoundException');
+
+    const actor = c.get('user')!;
+    const now = new Date();
+    const quotationCode = createWorkerDraftRef();
+    const {
+      _id: _ignoredId,
+      issuedAt: _ignoredIssued,
+      approvedAt: _ignoredApprovedAt,
+      approvedBy: _ignoredApprovedBy,
+      rejectionReason: _ignoredReason,
+      pdfSnapshotStorageKey: _ignoredSnap,
+      ...restSource
+    } = source;
+
+    const clonedDoc: Record<string, unknown> = {
+      ...restSource,
+      quotationCode,
+      isDraft: true,
+      version: 1,
+      status: QuotationStatus.DRAFT,
+      title: `${String(source.title || 'Quotation')} (Copy)`,
+      history: [
+        {
+          action: 'DUPLICATED_DRAFT',
+          version: 1,
+          grandTotal: Number(source.grandTotal || 0),
+          actorUserId: toObjectId(actor.userId),
+          note: `Duplicated from ${String(source.quotationCode || '')}`,
+          recordedAt: now,
+        },
+      ],
+      createdBy: toObjectId(actor.userId),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const ins = await db.insertOne(COLLECTIONS.QUOTATIONS, clonedDoc);
+    const [hydrated] = await hydrateRefs(db, [{ _id: ins.insertedId, ...clonedDoc }]);
     return ok(c, hydrated, 201);
   },
 );
@@ -463,22 +1054,65 @@ for (const [actionPath, targetStatus] of [
   commerceRoutes.post(actionPath, requireAuth, requirePermissions(perm), async (c) => {
     const oid = toObjectId(c.req.param('id'));
     if (!oid) return fail(c, 404, 'Quotation not found', 'NotFoundException');
-    const body = (await c.req.json().catch(() => ({}))) as { reason?: string };
+    const body = (await c.req.json().catch(() => ({}))) as { reason?: string; note?: string; issueDate?: string };
     const db = new WorkerDb(c.env);
+    const existing = await db.findOne<Record<string, unknown>>(COLLECTIONS.QUOTATIONS, { _id: oid });
+    if (!existing) return fail(c, 404, 'Quotation not found', 'NotFoundException');
+
+    const now = new Date();
+    const shouldIssueCode =
+      (targetStatus === QuotationStatus.SENT ||
+        targetStatus === QuotationStatus.ACCEPTED ||
+        targetStatus === QuotationStatus.APPROVED) &&
+      (Boolean(existing.isDraft) || !String(existing.quotationCode || '').startsWith('LCW-QUO-'));
+
+    const nextCode = shouldIssueCode
+      ? await db.nextCode('QUO', LCW_ID_PREFIXES.QUOTATION)
+      : String(existing.quotationCode || '');
+
+    const prevHistory = Array.isArray(existing.history) ? existing.history : [];
+    const actor = c.get('user')!;
+    const $set: Record<string, unknown> = {
+      status: targetStatus,
+      isDraft: false,
+      quotationCode: nextCode,
+      ...(shouldIssueCode ? { issuedAt: body.issueDate ? new Date(body.issueDate) : now } : {}),
+      ...(targetStatus === QuotationStatus.APPROVED || targetStatus === QuotationStatus.ACCEPTED
+        ? { approvedAt: now, acceptedAt: now, approvedBy: toObjectId(actor.userId) }
+        : {}),
+      ...(body.reason ? { rejectionReason: body.reason.trim() } : {}),
+      history: [
+        ...prevHistory,
+        {
+          action: targetStatus,
+          version: Number(existing.version || 1),
+          grandTotal: Number(existing.grandTotal || 0),
+          actorUserId: toObjectId(actor.userId),
+          note: body.reason || body.note || `Marked ${targetStatus}`,
+          recordedAt: now,
+        },
+      ],
+      updatedAt: now,
+    };
+
+    if (shouldIssueCode) {
+      const settings = await loadQuotationPdfSettings(db, c.env);
+      if (settings.snapshot && !existing.paymentSettingsSnapshot) {
+        $set.paymentSettingsSnapshot = settings.snapshot;
+      }
+      const snapshotKey = await storeQuotationPdfSnapshotIfConfigured(db, c.env, {
+        ...existing,
+        ...$set,
+      });
+      if (snapshotKey) $set.pdfSnapshotStorageKey = snapshotKey;
+    }
+
     const updated = await db.findOneAndUpdate<Record<string, unknown>>(
       COLLECTIONS.QUOTATIONS,
       { _id: oid },
-      {
-        $set: {
-          status: targetStatus,
-          isDraft: false,
-          ...(body.reason ? { rejectionReason: body.reason } : {}),
-          updatedAt: new Date(),
-        },
-      },
+      { $set },
     );
-    if (!updated) return fail(c, 404, 'Quotation not found', 'NotFoundException');
-    const [hydrated] = await hydrateRefs(db, [updated]);
+    const [hydrated] = await hydrateRefs(db, [updated || { ...existing, ...$set }]);
     return ok(c, hydrated, 201);
   });
 }
@@ -535,32 +1169,31 @@ commerceRoutes.get(
     const db = new WorkerDb(c.env);
     const q = await db.findOne<Record<string, unknown>>(COLLECTIONS.QUOTATIONS, { _id: oid });
     if (!q) return fail(c, 404, 'Quotation not found', 'NotFoundException');
-    const [hydrated] = await hydrateRefs(db, [q]);
-    const items = Array.isArray(hydrated.items)
-      ? (hydrated.items as Array<Record<string, unknown>>)
-      : [];
-    const pdf = buildLcwPdfBytes({
-      title: 'QUOTATION',
-      documentCode: String(hydrated.quotationCode || c.req.param('id')),
-      subtitle: String(hydrated.title || 'Project Quotation'),
-      lines: [
-        `Status: ${String(hydrated.status || '-')}`,
-        `Customer: ${String((hydrated.customerId as Record<string, unknown> | undefined)?.name || '-')}`,
-        `Subtotal: INR ${String(hydrated.subtotal ?? 0)} | GST (${String(hydrated.gstRatePercent ?? 18)}%): INR ${String(hydrated.gstAmount ?? 0)}`,
-        `Grand Total: INR ${String(hydrated.grandTotal ?? 0)}`,
-        'Line Items:',
-        ...items.map(
-          (it, idx) =>
-            `${idx + 1}. ${String(it.description)} x${String(it.quantity)} ${String(it.unit)} = INR ${String(it.lineTotal)}`,
-        ),
-      ],
-    });
-    return pdfBinaryResponse(
-      c,
-      pdf,
-      `${String(hydrated.quotationCode || 'quotation')}.pdf`,
-      c.req.query('inline') === 'true',
-    );
+
+    const inline = c.req.query('inline') === 'true';
+
+    // Preserve stored issued snapshot when available in Supabase Storage
+    if (
+      !q.isDraft &&
+      typeof q.pdfSnapshotStorageKey === 'string' &&
+      q.pdfSnapshotStorageKey &&
+      c.env.SUPABASE_URL &&
+      c.env.SUPABASE_SECRET_KEY
+    ) {
+      try {
+        const obj = await downloadFromSupabase(c.env, 'private', q.pdfSnapshotStorageKey);
+        if (obj?.body) {
+          const snapshotBytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
+          const filename = `${String(q.quotationCode || 'quotation')}-v${String(q.version || 1)}.pdf`;
+          return pdfBinaryResponse(c, snapshotBytes, filename, inline);
+        }
+      } catch {
+        // Fallback to live render
+      }
+    }
+
+    const { filename, bytes } = await buildRenderedQuotationPdf(db, c.env, q);
+    return pdfBinaryResponse(c, bytes, filename, inline);
   },
 );
 

@@ -239,6 +239,8 @@ describe('Auth helpers and API integration', () => {
       lastName: 'Kumar',
       email: 'sravan@example.com',
       mobile: '9876543210',
+      pin: '123456',
+      confirmPin: '123456',
       emergencyContact: '',
       address: 'Hyderabad, Telangana',
       experienceYears: '2',
@@ -253,6 +255,8 @@ describe('Auth helpers and API integration', () => {
       lastName: '',
       email: 'sravan@example.com',
       mobile: '9876543210',
+      pin: '123456',
+      confirmPin: '123456',
       emergencyContact: '',
       address: 'Hyderabad, Telangana',
       experienceYears: '2',
@@ -267,6 +271,8 @@ describe('Auth helpers and API integration', () => {
       lastName: 'Kumar',
       email: 'bad-email',
       mobile: '9876543210',
+      pin: '123456',
+      confirmPin: '123456',
       emergencyContact: '9876543211',
       address: 'Hyderabad',
       experienceYears: '4',
@@ -276,11 +282,29 @@ describe('Auth helpers and API integration', () => {
     });
     expect(invalidReq.valid).toBe(false);
 
+    const mismatchPin = validateAccessRequestInput({
+      firstName: 'Sravan',
+      lastName: 'Kumar',
+      email: 'sravan@example.com',
+      mobile: '9876543210',
+      pin: '123456',
+      confirmPin: '654321',
+      emergencyContact: '',
+      address: 'Hyderabad, Telangana',
+      experienceYears: '2',
+      skills: ['Lifts & Elevators'],
+      preferredDepartment: 'Lifts & Elevators',
+      consentAccepted: true,
+    });
+    expect(mismatchPin.valid).toBe(false);
+
     const validOptionalEmergency = validateAccessRequestInput({
       firstName: 'శ్రవణ్',
       lastName: 'Kumar',
       email: '  Sravan@Example.COM ',
       mobile: '+91 98765 43210',
+      pin: '246810',
+      confirmPin: '246810',
       emergencyContact: '',
       address: 'Madhapur, Hyderabad',
       experienceYears: '2.5',
@@ -294,6 +318,8 @@ describe('Auth helpers and API integration', () => {
       expect(validOptionalEmergency.payload.lastName).toBe('Kumar');
       expect(validOptionalEmergency.payload.fullName).toBe('శ్రవణ్ Kumar');
       expect(validOptionalEmergency.payload.email).toBe('sravan@example.com');
+      expect(validOptionalEmergency.payload.pin).toBe('246810');
+      expect(validOptionalEmergency.payload.confirmPin).toBe('246810');
       expect(validOptionalEmergency.payload.emergencyContact).toBeUndefined();
       expect('emergencyContact' in validOptionalEmergency.payload).toBe(false);
       expect(validOptionalEmergency.payload.experienceYears).toBe(2.5);
@@ -305,6 +331,8 @@ describe('Auth helpers and API integration', () => {
         lastName: 'Kumar',
         email: 'sravan@example.com',
         mobile: '9876543210',
+        pin: '123456',
+        confirmPin: '123456',
         emergencyContact: optionalVal,
         address: 'Madhapur, Hyderabad',
         experienceYears: '2',
@@ -324,6 +352,8 @@ describe('Auth helpers and API integration', () => {
       lastName: 'Kumar',
       email: 'sravan@example.com',
       mobile: '9876543210',
+      pin: '123456',
+      confirmPin: '123456',
       emergencyContact: '',
       address: 'Madhapur, Hyderabad',
       experienceYears: '3',
@@ -448,7 +478,7 @@ describe('Auth helpers and API integration', () => {
 
     const resetRes = await requestTechnicianPasswordReset('9876543210');
     expect(resetRes.supported).toBe(false);
-    expect(resetRes.message).toContain('404');
+    expect(resetRes.message).toContain('CRM Admin');
 
     (globalThis as any).fetch = jest.fn().mockResolvedValueOnce({
       ok: false,
@@ -466,6 +496,8 @@ describe('Auth helpers and API integration', () => {
         fullName: 'Sravan Kumar',
         mobile: '9876543210',
         email: 'sravan@example.com',
+        pin: '123456',
+        confirmPin: '123456',
         address: 'Hyderabad, Telangana',
         experienceYears: 3,
         skills: ['Lifts & Elevators'],
@@ -540,10 +572,10 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
 
     expect(collectText(tree.root)).toContain('🇮🇳 +91');
 
-    // Toggle password visibility on Login
+    // Toggle PIN visibility on Login
     const inputsBefore = tree.root.findAllByType(TextInput);
     const pwdBefore = inputsBefore.find(
-      (i) => i.props.accessibilityLabel === 'Password',
+      (i) => i.props.accessibilityLabel === '6-Digit Login PIN *',
     );
     expect(pwdBefore?.props.secureTextEntry).toBe(true);
 
@@ -554,7 +586,7 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
 
     const pwdAfter = tree.root
       .findAllByType(TextInput)
-      .find((i) => i.props.accessibilityLabel === 'Password');
+      .find((i) => i.props.accessibilityLabel === '6-Digit Login PIN *');
     expect(pwdAfter?.props.secureTextEntry).toBe(false);
 
     // Switch to Create Account
@@ -566,26 +598,18 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
       createAccountBtn.props.onPress();
     });
 
-    let allText = collectText(tree.root);
+    const allText = collectText(tree.root);
     expect(allText).toContain('Hello, Technician!');
     expect(allText).toContain('Join the LCW service workforce.');
-    expect(allText).toContain('Request Access');
-    expect(allText).toContain('Activate Invite');
+    expect(allText).not.toContain('Activate Invite');
     expect(allText).toContain('First Name *');
     expect(allText).toContain('Last Name *');
+    expect(allText).toContain('Enter your 6-digit PIN *');
+    expect(allText).toContain('Re-enter 6-digit PIN *');
     expect(allText).toContain('Emergency Contact Mobile (Optional)');
     expect(allText).toContain('Lifts & Elevators');
     expect(allText).toContain('CCTV & Security');
     expect(allText).toContain('Electrical Services');
-
-    // Switch to Activate Invite sub-tab
-    const inviteTab = findButtonByText(tree.root, 'Activate Invite');
-    await ReactTestRenderer.act(async () => {
-      inviteTab.props.onPress();
-    });
-    allText = collectText(tree.root);
-    expect(allText).toContain('Invitation Setup Token');
-    expect(allText).toContain('Activate Technician Account');
 
     // Switch back to Sign In
     const backSignIn = findButtonByText(
@@ -635,11 +659,11 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
       )!;
     const pwdInput = tree.root
       .findAllByType(TextInput)
-      .find((i) => i.props.accessibilityLabel === 'Password')!;
+      .find((i) => i.props.accessibilityLabel === '6-Digit Login PIN *')!;
 
     await ReactTestRenderer.act(async () => {
       idInput.props.onChangeText('9876543210');
-      pwdInput.props.onChangeText('wrongpass');
+      pwdInput.props.onChangeText('999999');
     });
 
     const signInBtn = tree.root

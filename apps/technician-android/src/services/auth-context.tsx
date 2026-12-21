@@ -95,12 +95,13 @@ export function TechnicianAuthProvider({
   }, []);
 
   const login = useCallback(
-    async (identifier: string, password: string, options?: LoginOptions) => {
+    async (identifier: string, pin: string, options?: LoginOptions) => {
       const parsed = parseLoginIdentifier(identifier);
       if (!parsed.valid) {
         throw new Error(parsed.message);
       }
-      if (!password) {
+      const trimmedPin = pin.trim();
+      if (!trimmedPin) {
         throw new Error(translate('auth.enterPassword'));
       }
 
@@ -123,7 +124,7 @@ export function TechnicianAuthProvider({
         method: 'POST',
         body: JSON.stringify({
           mobile: parsed.normalized,
-          password,
+          pin: trimmedPin,
           deviceId: 'android-app',
         }),
       });

@@ -120,13 +120,15 @@ describe('LCW Worker-to-NestJS Technician Onboarding, PBKDF2 Auth & Storage Pari
       .expect(200);
     expect(Buffer.compare(enqFileRes.body, VALID_JPEG_BUFFER)).toBe(0);
 
-    // 4. Technician APK registration without password AND with blank optional emergencyContact
+    // 4. Technician APK registration with 6-digit PIN AND blank optional emergencyContact
     const regRes = await http
       .post('/api/v1/auth/technician/register')
       .send({
         fullName: 'Suresh Naik',
         mobile: '9502326793',
         email: 'suresh.naik@liftcraftworks.in',
+        pin: '246810',
+        confirmPin: '246810',
         address: 'Gachibowli Road 12, Hyderabad',
         emergencyContact: '',
         experienceYears: 5,
@@ -155,7 +157,7 @@ describe('LCW Worker-to-NestJS Technician Onboarding, PBKDF2 Auth & Storage Pari
       .attach('file', VALID_JPEG_BUFFER, 'aadhaar.jpg')
       .expect(201);
 
-    // 6. CRM lists PENDING_APPROVAL registration requests & downloads document
+    // 6. CRM lists PENDING_APPROVAL registration requests (with PIN visible) & downloads document
     const listPendingRes = await http
       .get('/api/v1/technician-registration-requests')
       .query({ status: TechnicianRegistrationStatus.PENDING_APPROVAL })
@@ -163,6 +165,7 @@ describe('LCW Worker-to-NestJS Technician Onboarding, PBKDF2 Auth & Storage Pari
       .expect(200);
     expect(listPendingRes.body.data.items).toHaveLength(1);
     expect(listPendingRes.body.data.items[0].requestCode).toBe('LCW-REG-0001');
+    expect(listPendingRes.body.data.items[0].loginPin).toBe('246810');
 
     const regDocRes = await http
       .get(`/api/v1/technician-registration-requests/${reqObj._id}/document`)
@@ -170,24 +173,38 @@ describe('LCW Worker-to-NestJS Technician Onboarding, PBKDF2 Auth & Storage Pari
       .expect(200);
     expect(Buffer.compare(regDocRes.body, VALID_JPEG_BUFFER)).toBe(0);
 
-    // 7. Approve request -> get setupUrl -> complete setup-password -> technician logs in
+    // 7. Approve request -> technician logs in immediately with 6-digit PIN -> CRM resets PIN & downloads PDF
     const approveRes = await http
       .post(`/api/v1/technician-registration-requests/${reqObj._id}/approve`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(201);
-    const setupUrl = approveRes.body.data.setupUrl as string;
-    const rawToken = decodeURIComponent(setupUrl.split('token=')[1] || '');
-
-    await http
-      .post('/api/v1/auth/technician/setup-password')
-      .send({ token: rawToken, password: 'TechParityStrong#2026' })
-      .expect(201);
+    expect(approveRes.body.data.loginPin).toBe('246810');
+    const techId = approveRes.body.data.technicianId as string;
 
     const techLoginRes = await http
       .post('/api/v1/auth/technician/login')
-      .send({ mobile: '9502326793', password: 'TechParityStrong#2026' })
+      .send({ mobile: '9502326793', pin: '246810' })
       .expect(201);
     expect(techLoginRes.body.data.accessToken).toBeDefined();
+
+    const resetPinRes = await http
+      .post(`/api/v1/technicians/${techId}/reset-pin`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ pin: '654321' })
+      .expect(201);
+    expect(resetPinRes.body.data.loginPin).toBe('654321');
+
+    const pdfRes = await http
+      .get(`/api/v1/technicians/${techId}/pdf`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(pdfRes.body.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+
+    const resetLoginRes = await http
+      .post('/api/v1/auth/technician/login')
+      .send({ mobile: '9502326793', pin: '654321' })
+      .expect(201);
+    expect(resetLoginRes.body.data.accessToken).toBeDefined();
 
     // 8. Worker PBKDF2 hash stored in DB also authenticates cleanly on NestJS login
     const pbkdf2Salt = crypto.randomBytes(16);

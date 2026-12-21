@@ -9,12 +9,23 @@ import {
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { Types } from 'mongoose';
+import { EncryptionService } from '../common/crypto/encryption.service';
 import { verifyCompatPasswordHash } from '../common/crypto/password-hash.util';
 import { GpsService } from '../gps/gps.service';
 import {
   parseOptionalIndianMobile,
   TechniciansService,
 } from './technicians.service';
+
+function makeEncryptionMock() {
+  const real = new EncryptionService();
+  return {
+    encryptText: (v: string) => real.encryptText(v),
+    decryptText: (v: string) => real.decryptText(v),
+    encryptBuffer: (b: Buffer) => real.encryptBuffer(b),
+    decryptBuffer: (b: Buffer) => real.decryptBuffer(b),
+  } as any;
+}
 
 function makeWorkerPbkdf2Hash(plain: string, iterations = 100000): string {
   const salt = crypto.randomBytes(16);
@@ -75,21 +86,26 @@ describe('TechniciansService onboarding, password setup & parity', () => {
       create: createMock,
     } as any;
 
+    const encryption = makeEncryptionMock();
     const service = new TechniciansService(
       { exists: jest.fn().mockResolvedValue(null) } as any,
       regModel,
       { exists: jest.fn().mockResolvedValue(null) } as any,
       {} as any,
+      { find: jest.fn().mockReturnValue({ sort: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }) }) } as any,
       { nextCode: jest.fn().mockResolvedValue('LCW-REG-0001') } as any,
       { log: jest.fn().mockResolvedValue(undefined) } as any,
       { notifyCrmAdmins: jest.fn().mockResolvedValue(undefined) } as any,
       {} as any,
+      encryption,
     );
 
     const res = await service.submitRegistrationRequest({
       fullName: 'Ravi Kumar',
       mobile: '9502326793',
       email: 'ravi@liftcraftworks.in',
+      pin: '123456',
+      confirmPin: '123456',
       address: 'Hyderabad Madhapur Site 14',
       emergencyContact: '',
       experienceYears: 4,
@@ -101,19 +117,69 @@ describe('TechniciansService onboarding, password setup & parity', () => {
     expect(createMock).toHaveBeenCalledTimes(1);
     const savedPayload = createMock.mock.calls[0][0];
     expect(savedPayload.requestCode).toBe('LCW-REG-0001');
+    expect(savedPayload.pinEncrypted).toBeDefined();
+    expect(encryption.decryptText(savedPayload.pinEncrypted)).toBe('123456');
     expect(savedPayload.status).toBe(
       TechnicianRegistrationStatus.PENDING_APPROVAL,
     );
     expect('emergencyContact' in savedPayload).toBe(false);
     expect(res.request.requestCode).toBe('LCW-REG-0001');
+    expect(res.request.pinEncrypted).toBeUndefined();
   });
 
-  it('approves registration request, stores hashed setup token, and completes setupPassword flow', async () => {
+  it('rejects registration when PIN is invalid or confirmPin does not match', async () => {
+    const encryption = makeEncryptionMock();
+    const service = new TechniciansService(
+      { exists: jest.fn().mockResolvedValue(null) } as any,
+      { findOne: jest.fn(), exists: jest.fn().mockResolvedValue(null), create: jest.fn() } as any,
+      { exists: jest.fn().mockResolvedValue(null) } as any,
+      {} as any,
+      {} as any,
+      { nextCode: jest.fn() } as any,
+      { log: jest.fn() } as any,
+      { notifyCrmAdmins: jest.fn() } as any,
+      {} as any,
+      encryption,
+    );
+
+    await expect(
+      service.submitRegistrationRequest({
+        fullName: 'Ravi Kumar',
+        mobile: '9502326793',
+        email: 'ravi@liftcraftworks.in',
+        pin: '12345',
+        confirmPin: '12345',
+        address: 'Hyderabad Madhapur Site 14',
+        experienceYears: 4,
+        skills: ['Passenger Elevators'],
+        preferredDepartment: 'Field Operations',
+        consentAccepted: true,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.submitRegistrationRequest({
+        fullName: 'Ravi Kumar',
+        mobile: '9502326793',
+        email: 'ravi@liftcraftworks.in',
+        pin: '123456',
+        confirmPin: '654321',
+        address: 'Hyderabad Madhapur Site 14',
+        experienceYears: 4,
+        skills: ['Passenger Elevators'],
+        preferredDepartment: 'Field Operations',
+        consentAccepted: true,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('approves registration request using registration 6-digit PIN, supports CRM PIN reset, and generates PDF dossier', async () => {
     const reqId = new Types.ObjectId();
     const userId = new Types.ObjectId();
     const techId = new Types.ObjectId();
     const roleId = new Types.ObjectId();
     const actorUserId = new Types.ObjectId().toString();
+    const encryption = makeEncryptionMock();
 
     const pendingReq: Record<string, any> = {
       _id: reqId,
@@ -123,20 +189,48 @@ describe('TechniciansService onboarding, password setup & parity', () => {
       fullName: 'Ravi Kumar',
       mobile: '9502326793',
       email: 'ravi@liftcraftworks.in',
+      pinEncrypted: encryption.encryptText('246810'),
       address: 'Hyderabad Madhapur',
       experienceYears: 4,
       skills: ['Elevators'],
       preferredDepartment: 'Field Operations',
       status: TechnicianRegistrationStatus.PENDING_APPROVAL,
+      documents: [],
       toObject() {
         return { ...this };
       },
     };
 
     const userStore: Record<string, any> = {};
+    const techStore: Record<string, any> = {};
+
+    const findByIdSelectMock = {
+      select: jest.fn().mockResolvedValue(pendingReq),
+    };
+    const findByIdAndUpdateSelectMock = {
+      select: jest.fn().mockResolvedValue({
+        ...pendingReq,
+        technicianId: techId,
+        userId,
+        status: TechnicianRegistrationStatus.APPROVED,
+        toObject() {
+          return {
+            ...pendingReq,
+            technicianId: techId,
+            userId,
+            status: TechnicianRegistrationStatus.APPROVED,
+          };
+        },
+      }),
+    };
 
     const registrationRequestModel = {
-      findById: jest.fn().mockResolvedValue(pendingReq),
+      find: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([pendingReq]),
+        }),
+      }),
+      findById: jest.fn().mockReturnValue(findByIdSelectMock),
       findOneAndUpdate: jest.fn().mockImplementation(async (_q, update) => ({
         ...pendingReq,
         ...(update.$set || {}),
@@ -144,22 +238,8 @@ describe('TechniciansService onboarding, password setup & parity', () => {
           return { ...pendingReq, ...(update.$set || {}) };
         },
       })),
-      findByIdAndUpdate: jest.fn().mockImplementation(async (_id, update) => ({
-        ...pendingReq,
-        ...(update.$set || {}),
-        technicianId: techId,
-        userId,
-        status: TechnicianRegistrationStatus.APPROVED,
-        toObject() {
-          return {
-            ...pendingReq,
-            ...(update.$set || {}),
-            technicianId: techId,
-            userId,
-            status: TechnicianRegistrationStatus.APPROVED,
-          };
-        },
-      })),
+      findByIdAndUpdate: jest.fn().mockReturnValue(findByIdAndUpdateSelectMock),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     } as any;
 
     const userModel = {
@@ -168,43 +248,42 @@ describe('TechniciansService onboarding, password setup & parity', () => {
         Object.assign(userStore, { _id: userId, ...doc });
         return userStore;
       }),
-      updateOne: jest.fn().mockImplementation(async (filter, update) => {
-        if (
-          filter.passwordSetupTokenHash &&
-          filter.passwordSetupTokenHash !== userStore.passwordSetupTokenHash
-        ) {
-          return { matchedCount: 0 };
-        }
+      updateOne: jest.fn().mockImplementation(async (_filter, update) => {
         if (update.$set) Object.assign(userStore, update.$set);
-        if (update.$unset) {
-          for (const key of Object.keys(update.$unset)) {
-            delete userStore[key];
-          }
-        }
         return { matchedCount: 1 };
-      }),
-      findOne: jest.fn().mockImplementation(async (filter) => {
-        if (
-          filter.passwordSetupTokenHash &&
-          filter.passwordSetupTokenHash === userStore.passwordSetupTokenHash
-        ) {
-          return userStore;
-        }
-        return null;
       }),
     } as any;
 
     const techModel = {
       exists: jest.fn().mockResolvedValue(null),
-      findOne: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockImplementation(async (doc) => ({
-        _id: techId,
-        ...doc,
-      })),
+      findOne: jest.fn().mockReturnValue({
+        select: jest.fn().mockResolvedValue(null),
+      }),
+      findById: jest.fn().mockImplementation(() => {
+        const doc = { _id: techId, userId, technicianCode: 'LCW-TECH-0002', ...techStore };
+        return {
+          ...doc,
+          select: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue(doc),
+          }),
+        };
+      }),
+      create: jest.fn().mockImplementation(async (doc) => {
+        Object.assign(techStore, { _id: techId, ...doc });
+        return techStore;
+      }),
+      updateOne: jest.fn().mockImplementation(async (_filter, update) => {
+        if (update.$set) Object.assign(techStore, update.$set);
+        return { matchedCount: 1 };
+      }),
     } as any;
 
-    const counterMock = {
-      nextCode: jest.fn().mockResolvedValue('LCW-TECH-0002'),
+    const verificationDocModel = {
+      find: jest.fn().mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      }),
     } as any;
 
     const service = new TechniciansService(
@@ -212,62 +291,50 @@ describe('TechniciansService onboarding, password setup & parity', () => {
       registrationRequestModel,
       userModel,
       { findOne: jest.fn().mockResolvedValue({ _id: roleId, name: UserRole.TECHNICIAN }) } as any,
-      counterMock,
+      verificationDocModel,
+      { nextCode: jest.fn().mockResolvedValue('LCW-TECH-0002') } as any,
       { log: jest.fn().mockResolvedValue(undefined) } as any,
       { notifyCrmAdmins: jest.fn().mockResolvedValue(undefined) } as any,
       {} as any,
+      encryption,
     );
+
+    const actor = {
+      userId: actorUserId,
+      role: UserRole.SUPER_ADMIN,
+      userType: UserType.CRM_STAFF,
+      permissions: ['technicians.verify'],
+      fullName: 'Super Admin',
+      mobile: '9000000000',
+    };
 
     const approved = await service.approveRegistrationRequest(
       reqId.toString(),
-      {
-        userId: actorUserId,
-        role: UserRole.SUPER_ADMIN,
-        userType: UserType.CRM_STAFF,
-        permissions: ['technicians.verify'],
-        fullName: 'Super Admin',
-        mobile: '9000000000',
-      },
+      actor,
     );
 
     expect(approved.technicianCode).toBe('LCW-TECH-0002');
-    expect(approved.setupUrl).toBeDefined();
-    expect(approved.setupUrl).toContain(
-      'https://staging.lcw-website.pages.dev/technician/setup-password?token=',
-    );
-
-    const rawToken = decodeURIComponent(
-      (approved.setupUrl || '').split('token=')[1] || '',
-    );
-    expect(rawToken.length).toBeGreaterThanOrEqual(32);
-    const expectedHash = crypto
-      .createHash('sha256')
-      .update(rawToken)
-      .digest('hex');
-    expect(userStore.passwordSetupTokenHash).toBe(expectedHash);
-
-    await expect(
-      service.setupTechnicianPassword({
-        token: rawToken,
-        password: 'short',
-      }),
-    ).rejects.toThrow(BadRequestException);
-
-    const done = await service.setupTechnicianPassword({
-      token: rawToken,
-      password: 'ValidTechnicianPassword#2026',
-    });
-    expect(done.setupComplete).toBe(true);
-    expect(userStore.passwordSetupTokenHash).toBeUndefined();
+    expect(approved.loginPin).toBe('246810');
+    expect((approved as Record<string, unknown>).setupUrl).toBeUndefined();
     expect(userStore.status).toBe(UserStatus.ACTIVE);
-    expect(
-      await bcrypt.compare('ValidTechnicianPassword#2026', userStore.passwordHash),
-    ).toBe(true);
+    expect(await bcrypt.compare('246810', userStore.passwordHash)).toBe(true);
+
+    const reset = await service.resetTechnicianPin(
+      techId.toString(),
+      { pin: '654321' },
+      actor,
+    );
+    expect(reset.loginPin).toBe('654321');
+    expect(await bcrypt.compare('654321', userStore.passwordHash)).toBe(true);
+
+    const pdf = await service.generateTechnicianPdf(techId.toString(), actor);
+    expect(pdf.filename).toBe('LCW-TECH-0002-dossier.pdf');
+    expect(pdf.buffer.subarray(0, 5).toString('utf8')).toBe('%PDF-');
 
     await expect(
       service.setupTechnicianPassword({
-        token: rawToken,
-        password: 'AnotherValidPassword#2026',
+        token: 'a'.repeat(40),
+        password: 'ValidTechnicianPassword#2026',
       }),
     ).rejects.toThrow(BadRequestException);
   });
@@ -350,6 +417,8 @@ describe('TechniciansService onboarding, password setup & parity', () => {
       {} as any,
       {} as any,
       {} as any,
+      {} as any,
+      makeEncryptionMock(),
     );
 
     await expect(
@@ -357,6 +426,8 @@ describe('TechniciansService onboarding, password setup & parity', () => {
         fullName: 'Duplicate Tech',
         mobile: '9876543210',
         email: 'dup@liftcraftworks.in',
+        pin: '123456',
+        confirmPin: '123456',
         address: 'Hyderabad Site 1',
         experienceYears: 2,
         skills: ['CCTV'],

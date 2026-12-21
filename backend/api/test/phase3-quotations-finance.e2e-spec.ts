@@ -16,6 +16,7 @@ import * as os from 'os';
 import * as path from 'path';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { extractPdfReadableText } from '../src/common/pdf/pdf-test.util';
 
 describe('Phase 3 Quotations, Finance & Dashboard Analytics (e2e)', () => {
   let app: INestApplication;
@@ -299,5 +300,51 @@ describe('Phase 3 Quotations, Finance & Dashboard Analytics (e2e)', () => {
       .set('Authorization', `Bearer ${mgrToken}`)
       .expect(200);
     expect(gstRes.body.data.monthlySummary[0].gstAmount).toBe(162000);
+
+    // Draft quotation PDF preview endpoint (NestJS DTO whitelist + notes exclusion)
+    await http.post('/api/v1/quotations/preview-pdf').send({}).expect(401);
+    await http
+      .post('/api/v1/quotations/preview-pdf')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ title: 'Bad Empty Draft', items: [] })
+      .expect(400);
+
+    const previewRes = await http
+      .post('/api/v1/quotations/preview-pdf')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        newCustomer: {
+          name: 'Phase3 Preview Client',
+          primaryMobile: '9876500999',
+        },
+        title: 'G+3 6-Person Elevator Preview',
+        division: BusinessDivision.LIFTS_ELEVATORS,
+        discountPercent: 10,
+        gstRatePercent: 18,
+        otherCharges: 10000,
+        notes: 'SECRET_API_INTERNAL_MARGIN_NOTE',
+        items: [
+          {
+            itemType: QuotationItemType.MATERIAL,
+            description: 'SS 304 Elevator Unit',
+            hsnSac: '84281011',
+            quantity: 1,
+            unit: 'Unit',
+            unitPrice: 600000,
+          },
+        ],
+        elevatorSpecs: {
+          buildingConfiguration: 'G + 3',
+          persons: 6,
+          cabinMaterial: 'SS 304',
+        },
+        paymentMilestones: [{ label: 'Booking Token', percentage: 25 }],
+      })
+      .expect(200);
+    expect(previewRes.headers['content-type']).toContain('application/pdf');
+    const previewText = extractPdfReadableText(previewRes.body);
+    expect(previewText).toContain('Phase3 Preview Client');
+    expect(previewText).toContain('Booking Token');
+    expect(previewText).not.toContain('SECRET_API_INTERNAL_MARGIN_NOTE');
   }, 60000);
 });

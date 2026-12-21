@@ -223,6 +223,8 @@ function registrationPayload(overrides: Record<string, unknown> = {}) {
     fullName: 'Ravi Kumar',
     mobile: '9876543210',
     email: 'ravi@example.com',
+    pin: '246810',
+    confirmPin: '246810',
     address: '12 Main Road, Bengaluru',
     emergencyContact: '9876501234',
     experienceYears: 5,
@@ -388,6 +390,78 @@ describe('technician onboarding routes', () => {
       env,
     );
     expect(approved.status).toBe(201);
+    const approvedJson = (await approved.json()) as {
+      data: {
+        technicianId: string;
+        technicianCode: string;
+        mobile: string;
+        loginPin: string;
+      };
+    };
+    expect(approvedJson.data.loginPin).toBe('246810');
+    expect(approvedJson.data.mobile).toBe('9876543210');
+
+    // Technician signs in directly with 6-digit PIN created at registration
+    const pinLogin = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile: '9876543210', pin: '246810' }),
+      }),
+      env,
+    );
+    expect(pinLogin.status).toBe(201);
+
+    // CRM views technicians list with loginPin + downloads full technician PDF dossier
+    const techListRes = await app.fetch(
+      new Request('https://api.example.com/api/v1/technicians', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(techListRes.status).toBe(200);
+    const techListJson = (await techListRes.json()) as {
+      data: { items: Array<{ _id: string; loginPin: string; mobile: string }> };
+    };
+    expect(techListJson.data.items[0].loginPin).toBe('246810');
+
+    const pdfRes = await app.fetch(
+      new Request(`https://api.example.com/api/v1/technicians/${approvedJson.data.technicianId}/pdf`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers.get('Content-Type')).toBe('application/pdf');
+    const pdfBytes = new Uint8Array(await pdfRes.arrayBuffer());
+    expect(new TextDecoder().decode(pdfBytes.subarray(0, 5))).toBe('%PDF-');
+
+    // CRM resets forgotten PIN -> old PIN rejected, new PIN accepted
+    const resetPinRes = await app.fetch(
+      new Request(`https://api.example.com/api/v1/technicians/${approvedJson.data.technicianId}/reset-pin`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ pin: '654321' }),
+      }),
+      env,
+    );
+    expect(resetPinRes.status).toBe(201);
+    const resetPinJson = (await resetPinRes.json()) as { data: { loginPin: string } };
+    expect(resetPinJson.data.loginPin).toBe('654321');
+
+    const newPinLogin = await app.fetch(
+      new Request('https://api.example.com/api/v1/auth/technician/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile: '9876543210', pin: '654321' }),
+      }),
+      env,
+    );
+    expect(newPinLogin.status).toBe(201);
+
     expect(pool.collections.get('users')?.filter((user) => user.userType === UserType.TECHNICIAN)).toHaveLength(1);
     expect(pool.collections.get('technicians')).toHaveLength(1);
 
@@ -473,24 +547,11 @@ describe('technician onboarding routes', () => {
     );
     expect(createResponse.status).toBe(201);
     const createJson = (await createResponse.json()) as {
-      data: { technicianCode: string; setupUrl: string };
+      data: { technicianCode: string; mobile: string; loginPin: string };
     };
     expect(createJson.data.technicianCode).toMatch(/^LCW-TECH-\d{4}$/);
-    expect(createJson.data.setupUrl).toContain('/technician/setup-password?token=');
+    expect(createJson.data.loginPin).toMatch(/^\d{6}$/);
     expect(JSON.stringify(createJson)).not.toContain('passwordHash');
-
-    const setupToken = new URL(createJson.data.setupUrl).searchParams.get('token');
-    expect(setupToken).toBeTruthy();
-    const setupPassword = 'Manual-Technician-Password!';
-    const setupResponse = await app.fetch(
-      new Request('https://api.example.com/api/v1/auth/technician/setup-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: setupToken, password: setupPassword }),
-      }),
-      env,
-    );
-    expect(setupResponse.status).toBe(201);
 
     const loginResponse = await app.fetch(
       new Request('https://api.example.com/api/v1/auth/technician/login', {
@@ -498,7 +559,7 @@ describe('technician onboarding routes', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mobile: '9876543212',
-          password: setupPassword,
+          pin: createJson.data.loginPin,
         }),
       }),
       env,
@@ -711,7 +772,7 @@ describe('technician onboarding routes', () => {
     );
     expect(duplicateEmail.status).toBe(409);
 
-    // Expired invitation token rejected cleanly with 400
+    // Deprecated setup-password endpoint rejected cleanly with 400
     const expiredRes = await app.fetch(
       new Request('https://api.example.com/api/v1/auth/technician/setup-password', {
         method: 'POST',

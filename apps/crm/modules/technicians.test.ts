@@ -8,6 +8,8 @@ import {
   REGISTRATION_QUEUE_DEFAULT_FILTER,
   rejectTechnicianRegistrationRequest,
   requestTechnicianRegistrationInfo,
+  resetTechnicianPin,
+  updateTechnicianProfile,
   validateRegistrationDecisionNote,
 } from './technicians';
 
@@ -137,7 +139,7 @@ describe('CRM Technician Registration & Approval helpers', () => {
     expect(requests[1].url).toContain('limit=1');
   });
 
-  test('executes manual approval, info request, and rejection against Worker endpoints', async () => {
+  test('executes manual approval, info request, rejection, PIN reset, and profile update against Worker endpoints', async () => {
     const calls: Array<{ url: string; method: string; body?: string }> = [];
     globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({
@@ -149,11 +151,14 @@ describe('CRM Technician Registration & Approval helpers', () => {
         JSON.stringify({
           success: true,
           data: {
+            technicianId: 'tech-oid-1',
             technicianCode: 'LCW-TECH-0002',
-            setupUrl: 'https://staging.lcw-website.pages.dev/technician/setup-password?token=abc',
+            mobile: '9502326793',
+            loginPin: '654321',
             request: {
               _id: 'reg-oid-1',
               requestCode: 'LCW-REG-0001',
+              loginPin: '654321',
               status: TechnicianRegistrationStatus.APPROVED,
             },
           },
@@ -164,7 +169,7 @@ describe('CRM Technician Registration & Approval helpers', () => {
 
     const approved = await approveTechnicianRegistrationRequest('reg-oid-1');
     expect(approved.technicianCode).toBe('LCW-TECH-0002');
-    expect(approved.setupUrl).toContain('token=');
+    expect(approved.loginPin).toBe('654321');
     expect(calls[0]).toEqual({
       url: 'http://localhost:4000/api/v1/technician-registration-requests/reg-oid-1/approve',
       method: 'POST',
@@ -186,6 +191,27 @@ describe('CRM Technician Registration & Approval helpers', () => {
     expect(calls[2].url).toContain(
       '/technician-registration-requests/reg-oid-1/reject',
     );
+
+    const resetRes = await resetTechnicianPin('tech-oid-1', '654321');
+    expect(resetRes.loginPin).toBe('654321');
+    expect(calls[3]).toEqual({
+      url: 'http://localhost:4000/api/v1/technicians/tech-oid-1/reset-pin',
+      method: 'POST',
+      body: JSON.stringify({ pin: '654321' }),
+    });
+
+    await updateTechnicianProfile('tech-oid-1', {
+      fullName: 'Sravan Kumar',
+      department: 'Field Operations',
+    });
+    expect(calls[4]).toEqual({
+      url: 'http://localhost:4000/api/v1/technicians/tech-oid-1',
+      method: 'PATCH',
+      body: JSON.stringify({
+        fullName: 'Sravan Kumar',
+        department: 'Field Operations',
+      }),
+    });
   });
 
   test('enforces review status eligibility and mandatory remarks length', () => {

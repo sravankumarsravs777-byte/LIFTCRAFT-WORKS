@@ -21,6 +21,7 @@ export interface TechnicianRegistrationRequestRecord {
   fullName: string;
   mobile: string;
   email?: string;
+  loginPin?: string | null;
   address: string;
   emergencyContact?: string;
   experienceYears: number;
@@ -41,9 +42,30 @@ export interface RegistrationApprovalResult {
   request: TechnicianRegistrationRequestRecord;
   technicianId?: string;
   technicianCode?: string;
+  mobile?: string;
+  loginPin?: string | null;
   setupUrl?: string;
   setupExpiresAt?: string;
   alreadyApproved?: boolean;
+}
+
+export interface ResetTechnicianPinResult {
+  technicianId: string;
+  technicianCode: string;
+  mobile: string;
+  loginPin: string;
+}
+
+export interface UpdateTechnicianProfileInput {
+  fullName?: string;
+  mobile?: string;
+  email?: string;
+  address?: string;
+  emergencyContact?: string | null;
+  joiningDate?: string;
+  department?: string;
+  designation?: string;
+  serviceAreas?: string[];
 }
 
 export const PENDING_REGISTRATION_STATUSES = [
@@ -134,7 +156,7 @@ export async function fetchPendingRegistrationCount(): Promise<number> {
   return res.totalRecords;
 }
 
-/** Approves a pending registration request and issues a one-time technician password setup invite. */
+/** Approves a pending registration request and activates PIN-based sign-in immediately. */
 export async function approveTechnicianRegistrationRequest(
   requestId: string,
 ): Promise<RegistrationApprovalResult> {
@@ -143,6 +165,34 @@ export async function approveTechnicianRegistrationRequest(
     {
       method: 'POST',
       body: '{}',
+    },
+  );
+}
+
+/** Resets a technician's 6-digit login PIN (custom or auto-generated). */
+export async function resetTechnicianPin(
+  technicianId: string,
+  pin?: string,
+): Promise<ResetTechnicianPinResult> {
+  return apiFetch<ResetTechnicianPinResult>(
+    `/technicians/${encodeURIComponent(technicianId)}/reset-pin`,
+    {
+      method: 'POST',
+      body: JSON.stringify(pin?.trim() ? { pin: pin.trim() } : {}),
+    },
+  );
+}
+
+/** Updates a technician profile from CRM. */
+export async function updateTechnicianProfile(
+  technicianId: string,
+  payload: UpdateTechnicianProfileInput,
+): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>(
+    `/technicians/${encodeURIComponent(technicianId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
     },
   );
 }

@@ -70,6 +70,9 @@ export class Technician {
   @Prop({ type: String })
   profilePhotoStorageKey?: string;
 
+  @Prop({ type: String, select: false })
+  pinEncrypted?: string;
+
   @Prop({
     type: String,
     enum: Object.values(VerificationStatus),

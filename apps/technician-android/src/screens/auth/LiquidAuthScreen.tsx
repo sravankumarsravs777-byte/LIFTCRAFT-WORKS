@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isValidOptionalEmail } from '@lcw/shared';
+import { isValidOptionalEmail, isValidTechnicianPin } from '@lcw/shared';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -37,21 +37,14 @@ import {
 } from '../../services/api-client';
 import { useTechnicianAuth } from '../../services/auth-context';
 import {
-  activateTechnicianPasswordInvite,
-  calculatePasswordStrength,
   checkTechnicianRegistrationStatus,
-  confirmTechnicianPasswordReset,
   formatTechnicianAccountStatusMessage,
   normalizeTypedMobileInput,
   parseLoginIdentifier,
-  requestTechnicianPasswordReset,
   submitTechnicianRegistrationRequest,
   TechnicianRegistrationRequestRecord,
   validateAccessRequestInput,
-  validateInviteActivationInput,
 } from '../../services/auth-flow';
-
-type RegisterTab = 'request' | 'invite';
 
 const PRIVACY_POLICY_URL = 'https://liftcraftworks.in/privacy-policy';
 
@@ -124,6 +117,10 @@ function PasswordField({
   visible,
   onToggleVisible,
   textContentType = 'password',
+  keyboardType,
+  maxLength,
+  error,
+  helperText,
   accessibilityHint,
 }: {
   label: string;
@@ -133,12 +130,21 @@ function PasswordField({
   visible: boolean;
   onToggleVisible: () => void;
   textContentType?: 'password' | 'newPassword';
+  keyboardType?: 'default' | 'number-pad';
+  maxLength?: number;
+  error?: string | null;
+  helperText?: string;
   accessibilityHint?: string;
 }) {
   return (
     <View style={styles.fieldGroup}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <View style={styles.passwordInputRow}>
+      <View
+        style={[
+          styles.passwordInputRow,
+          error ? styles.inputErrorBorder : null,
+        ]}
+      >
         <TextInput
           value={value}
           onChangeText={onChangeText}
@@ -148,6 +154,8 @@ function PasswordField({
           autoCapitalize="none"
           autoCorrect={false}
           textContentType={textContentType}
+          keyboardType={keyboardType}
+          maxLength={maxLength}
           accessibilityLabel={label}
           accessibilityHint={accessibilityHint}
           style={styles.passwordInput}
@@ -161,6 +169,11 @@ function PasswordField({
           <Text style={styles.eyeButtonText}>{visible ? 'Hide' : 'Show'}</Text>
         </TouchableOpacity>
       </View>
+      {error ? (
+        <Text style={styles.inlineFieldError}>{error}</Text>
+      ) : helperText ? (
+        <Text style={styles.helperCaption}>{helperText}</Text>
+      ) : null}
     </View>
   );
 }
@@ -205,8 +218,7 @@ export function LiquidAuthScreen({
   const [apiUrl, setApiUrl] = useState(defaultApiUrl);
   const [serverSaved, setServerSaved] = useState(false);
 
-  // Create Account — Access Request vs Invitation Activation
-  const [registerTab, setRegisterTab] = useState<RegisterTab>('request');
+  // Create Account — PIN-based registration request
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [firstNameError, setFirstNameError] = useState<string | null>(null);
@@ -216,6 +228,12 @@ export function LiquidAuthScreen({
   const [emailError, setEmailError] = useState<string | null>(null);
   const [regMobile, setRegMobile] = useState('');
   const [regMobileError, setRegMobileError] = useState<string | null>(null);
+  const [regPin, setRegPin] = useState('');
+  const [regConfirmPin, setRegConfirmPin] = useState('');
+  const [showRegPin, setShowRegPin] = useState(false);
+  const [showRegConfirmPin, setShowRegConfirmPin] = useState(false);
+  const [regPinError, setRegPinError] = useState<string | null>(null);
+  const [regConfirmPinError, setRegConfirmPinError] = useState<string | null>(null);
   const [emergencyContact, setEmergencyContact] = useState('');
   const [emergencyError, setEmergencyError] = useState<string | null>(null);
   const [address, setAddress] = useState('');
@@ -236,23 +254,8 @@ export function LiquidAuthScreen({
   const [duplicateNotice, setDuplicateNotice] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
 
-  // Invite Activation fields
-  const [inviteToken, setInviteToken] = useState('');
-  const [invitePassword, setInvitePassword] = useState('');
-  const [inviteConfirmPassword, setInviteConfirmPassword] = useState('');
-  const [showInvitePassword, setShowInvitePassword] = useState(false);
-  const [showInviteConfirm, setShowInviteConfirm] = useState(false);
-  const [inviteTermsAccepted, setInviteTermsAccepted] = useState(false);
-
-  // Forgot Password fields
+  // Forgot PIN field
   const [resetMobile, setResetMobile] = useState('');
-  const [resetOtp, setResetOtp] = useState('');
-  const [resetNewPassword, setResetNewPassword] = useState('');
-  const [showResetPassword, setShowResetPassword] = useState(false);
-  const [resetStep, setResetStep] = useState<'request' | 'confirm' | 'unsupported'>('request');
-  const [resetMessage, setResetMessage] = useState<string | null>(null);
-  const [resetError, setResetError] = useState<string | null>(null);
-  const [resetLoading, setResetLoading] = useState(false);
 
   const runConnectivityCheck = useCallback(async (overrideUrl?: string) => {
     setCheckingConnectivity(true);
@@ -300,7 +303,6 @@ export function LiquidAuthScreen({
       clearSessionNotice();
       setLoginError(null);
       setRegError(null);
-      setResetError(null);
       setMode(nextMode);
       scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion });
 
@@ -406,14 +408,14 @@ export function LiquidAuthScreen({
     }
     setLoginMobileError(null);
 
-    if (!loginPassword) {
-      setLoginError('Enter your password to sign in.');
+    if (!loginPassword.trim()) {
+      setLoginError(t('auth.enterPassword'));
       return;
     }
 
     setLoginLoading(true);
     try {
-      await login(idCheck.normalized, loginPassword, { rememberMe });
+      await login(idCheck.normalized, loginPassword.trim(), { rememberMe });
     } catch (err) {
       setLoginError(
         err instanceof Error ? err.message : 'Unable to sign in right now.',
@@ -437,6 +439,8 @@ export function LiquidAuthScreen({
       lastName,
       email: regEmail,
       mobile: regMobile,
+      pin: regPin,
+      confirmPin: regConfirmPin,
       emergencyContact,
       address,
       experienceYears,
@@ -450,6 +454,12 @@ export function LiquidAuthScreen({
       if (!lastName.trim()) setLastNameError('Last Name is required.');
       if (!regEmail.trim() || !isValidOptionalEmail(regEmail.trim())) {
         setEmailError(t('auth.validation.invalidEmail'));
+      }
+      if (!isValidTechnicianPin(regPin)) {
+        setRegPinError(t('auth.validation.invalidPin'));
+      }
+      if (regConfirmPin.trim() !== regPin.trim()) {
+        setRegConfirmPinError(t('auth.validation.pinMismatch'));
       }
       setRegError(validated.message);
       return;
@@ -497,92 +507,6 @@ export function LiquidAuthScreen({
     }
   }
 
-  async function handleActivateInviteSubmit() {
-    if (regLoading) return;
-    setRegError(null);
-
-    const validated = validateInviteActivationInput({
-      rawToken: inviteToken,
-      password: invitePassword,
-      confirmPassword: inviteConfirmPassword,
-      termsAccepted: inviteTermsAccepted,
-    });
-    if (!validated.valid) {
-      setRegError(validated.message);
-      return;
-    }
-
-    setRegLoading(true);
-    try {
-      await activateTechnicianPasswordInvite(
-        validated.token,
-        validated.password,
-      );
-      setInvitePassword('');
-      setInviteConfirmPassword('');
-      setInviteToken('');
-      switchMode('login');
-      setLoginSuccess(
-        'Account activated successfully. Sign in with your registered mobile number and new password.',
-      );
-    } catch (err) {
-      setRegError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to activate invitation token.',
-      );
-    } finally {
-      setRegLoading(false);
-    }
-  }
-
-  async function handleRequestResetSubmit() {
-    if (resetLoading) return;
-    setResetError(null);
-    setResetMessage(null);
-    setResetLoading(true);
-    try {
-      const result = await requestTechnicianPasswordReset(resetMobile);
-      setResetMessage(result.message);
-      setResetStep(result.supported ? 'confirm' : 'unsupported');
-    } catch (err) {
-      setResetError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to request password reset.',
-      );
-    } finally {
-      setResetLoading(false);
-    }
-  }
-
-  async function handleConfirmResetSubmit() {
-    if (resetLoading) return;
-    setResetError(null);
-    setResetLoading(true);
-    try {
-      await confirmTechnicianPasswordReset(
-        resetMobile,
-        resetOtp,
-        resetNewPassword,
-      );
-      setResetOtp('');
-      setResetNewPassword('');
-      setResetStep('request');
-      switchMode('login');
-      setLoginSuccess(
-        'Password updated successfully. Sign in with your registered mobile number.',
-      );
-    } catch (err) {
-      setResetError(
-        err instanceof Error ? err.message : 'Could not confirm password reset.',
-      );
-    } finally {
-      setResetLoading(false);
-    }
-  }
-
-  const inviteStrength = calculatePasswordStrength(invitePassword, 12);
   const activeBanner = sessionNotice || loginError;
 
   return (
@@ -712,12 +636,14 @@ export function LiquidAuthScreen({
                       label={t('auth.login.passwordLabel')}
                       value={loginPassword}
                       onChangeText={(text) => {
-                        setLoginPassword(text);
+                        setLoginPassword(text.replace(/[^0-9]/g, '').slice(0, 6));
                         if (loginError) setLoginError(null);
                       }}
                       placeholder={t('auth.login.passwordPlaceholder')}
                       visible={showLoginPassword}
                       onToggleVisible={() => setShowLoginPassword((v) => !v)}
+                      keyboardType="number-pad"
+                      maxLength={6}
                       accessibilityHint={t('auth.login.passwordPlaceholder')}
                     />
 
@@ -861,65 +787,13 @@ export function LiquidAuthScreen({
                       {t('auth.register.subtitleRequest')}
                     </Text>
 
-                    {/* Sub-mode Toggle: Request Account vs Activate Invite */}
-                    <View
-                      style={styles.subTabTrack}
-                      accessibilityRole="tablist"
-                    >
-                      <TouchableOpacity
-                        onPress={() => {
-                          setRegisterTab('request');
-                          setRegError(null);
-                        }}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected: registerTab === 'request' }}
-                        style={[
-                          styles.subTabBtn,
-                          registerTab === 'request' && styles.subTabBtnActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.subTabText,
-                            registerTab === 'request' && styles.subTabTextActive,
-                          ]}
-                        >
-                          {t('auth.register.requestTab')}
-                        </Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        onPress={() => {
-                          setRegisterTab('invite');
-                          setRegError(null);
-                        }}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected: registerTab === 'invite' }}
-                        style={[
-                          styles.subTabBtn,
-                          registerTab === 'invite' && styles.subTabBtnActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.subTabText,
-                            registerTab === 'invite' && styles.subTabTextActive,
-                          ]}
-                        >
-                          {t('auth.register.inviteTab')}
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-
                     {regError && (
                       <View style={styles.errorBox} accessibilityLiveRegion="polite">
                         <Text style={styles.errorText}>{regError}</Text>
                       </View>
                     )}
 
-                    {/* ---- TAB A: Authorized Access Request ---- */}
-                    {registerTab === 'request' && (
-                      <>
+                    <>
                         {submittedRequest ? (
                           <View style={styles.pendingCard}>
                             <View style={styles.pendingHeaderRow}>
@@ -941,6 +815,9 @@ export function LiquidAuthScreen({
                             <Text style={styles.pendingBody}>
                               {formatTechnicianAccountStatusMessage(submittedRequest.status)}{' '}
                               ({submittedRequest.fullName} • +91 {submittedRequest.mobile})
+                            </Text>
+                            <Text style={styles.pendingBody}>
+                              Once approved in CRM, sign in directly with your registered mobile number and the 6-digit PIN you created.
                             </Text>
 
                             {submittedRequest.reviewNotes && (
@@ -966,14 +843,14 @@ export function LiquidAuthScreen({
 
                             <TouchableOpacity
                               onPress={() => {
-                                setRegisterTab('invite');
-                                setRegError(null);
+                                setIdentifier(submittedRequest.mobile);
+                                switchMode('login');
                               }}
                               accessibilityRole="button"
                               style={[styles.primaryButton, styles.mt10]}
                             >
                               <Text style={styles.primaryButtonText}>
-                                Have an Approval Token? Activate Invite
+                                Go to Sign In (Mobile + 6-Digit PIN)
                               </Text>
                             </TouchableOpacity>
                           </View>
@@ -1209,6 +1086,58 @@ export function LiquidAuthScreen({
                               )}
                             </View>
 
+                            <PasswordField
+                              label={t('auth.register.pinLabel')}
+                              value={regPin}
+                              onChangeText={(text) => {
+                                const digits = text.replace(/[^0-9]/g, '').slice(0, 6);
+                                setRegPin(digits);
+                                if (digits.length === 6) {
+                                  setRegPinError(null);
+                                } else if (digits.length > 0) {
+                                  setRegPinError(t('auth.validation.invalidPin'));
+                                } else {
+                                  setRegPinError(null);
+                                }
+                                if (regConfirmPin && regConfirmPin !== digits) {
+                                  setRegConfirmPinError(t('auth.validation.pinMismatch'));
+                                } else {
+                                  setRegConfirmPinError(null);
+                                }
+                                if (regError) setRegError(null);
+                              }}
+                              placeholder={t('auth.register.pinPlaceholder')}
+                              visible={showRegPin}
+                              onToggleVisible={() => setShowRegPin((v) => !v)}
+                              keyboardType="number-pad"
+                              maxLength={6}
+                              textContentType="newPassword"
+                              error={regPinError}
+                              helperText="Enter a 6-digit numeric PIN for logging into the Technician App"
+                            />
+
+                            <PasswordField
+                              label={t('auth.register.confirmPinLabel')}
+                              value={regConfirmPin}
+                              onChangeText={(text) => {
+                                const digits = text.replace(/[^0-9]/g, '').slice(0, 6);
+                                setRegConfirmPin(digits);
+                                if (digits && digits !== regPin) {
+                                  setRegConfirmPinError(t('auth.validation.pinMismatch'));
+                                } else {
+                                  setRegConfirmPinError(null);
+                                }
+                                if (regError) setRegError(null);
+                              }}
+                              placeholder={t('auth.register.confirmPinPlaceholder')}
+                              visible={showRegConfirmPin}
+                              onToggleVisible={() => setShowRegConfirmPin((v) => !v)}
+                              keyboardType="number-pad"
+                              maxLength={6}
+                              textContentType="newPassword"
+                              error={regConfirmPinError}
+                            />
+
                             <View style={styles.consentRow}>
                               <TouchableOpacity
                                 onPress={() => setTermsAccepted((v) => !v)}
@@ -1290,125 +1219,6 @@ export function LiquidAuthScreen({
                           </>
                         )}
                       </>
-                    )}
-
-                    {/* ---- TAB B: Activate Approved Invitation Token ---- */}
-                    {registerTab === 'invite' && (
-                      <>
-                        <Text style={styles.inviteNote}>
-                          {t('auth.register.subtitleInvite')}
-                        </Text>
-
-                        <View style={styles.fieldGroup}>
-                          <Text style={styles.fieldLabel}>
-                            {t('auth.register.inviteTokenLabel')}
-                          </Text>
-                          <TextInput
-                            value={inviteToken}
-                            onChangeText={setInviteToken}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            placeholder={t('auth.register.inviteTokenPlaceholder')}
-                            placeholderTextColor="#64748B"
-                            accessibilityLabel="Invitation Setup Token"
-                            style={styles.input}
-                          />
-                        </View>
-
-                        <PasswordField
-                          label={t('auth.register.newPasswordLabel')}
-                          value={invitePassword}
-                          onChangeText={setInvitePassword}
-                          placeholder={t('auth.register.newPasswordPlaceholder')}
-                          visible={showInvitePassword}
-                          onToggleVisible={() => setShowInvitePassword((v) => !v)}
-                          textContentType="newPassword"
-                        />
-
-                        {/* Live Password Strength Indicator */}
-                        {invitePassword.length > 0 && (
-                          <View style={styles.strengthBox}>
-                            <View style={styles.strengthBarRow}>
-                              {[1, 2, 3, 4].map((segment) => (
-                                <View
-                                  key={segment}
-                                  style={[
-                                    styles.strengthSegment,
-                                    inviteStrength.score >= segment
-                                      ? { backgroundColor: inviteStrength.color }
-                                      : styles.strengthInactive,
-                                  ]}
-                                />
-                              ))}
-                              <Text
-                                style={[
-                                  styles.strengthLabel,
-                                  { color: inviteStrength.color },
-                                ]}
-                              >
-                                {t(
-                                  `auth.validation.strength${inviteStrength.label.replace(/\s+/g, '')}`,
-                                  { defaultValue: inviteStrength.label },
-                                )}
-                              </Text>
-                            </View>
-                          </View>
-                        )}
-
-                        <PasswordField
-                          label={t('auth.register.confirmPasswordLabel')}
-                          value={inviteConfirmPassword}
-                          onChangeText={setInviteConfirmPassword}
-                          placeholder={t('auth.register.confirmPasswordPlaceholder')}
-                          visible={showInviteConfirm}
-                          onToggleVisible={() => setShowInviteConfirm((v) => !v)}
-                          textContentType="newPassword"
-                        />
-
-                        <View style={styles.consentRow}>
-                          <TouchableOpacity
-                            onPress={() => setInviteTermsAccepted((v) => !v)}
-                            accessibilityRole="checkbox"
-                            accessibilityState={{ checked: inviteTermsAccepted }}
-                            accessibilityLabel="Accept Terms and Privacy Policy"
-                            style={styles.consentTouchTarget}
-                          >
-                            <View
-                              style={[
-                                styles.checkboxBox,
-                                inviteTermsAccepted && styles.checkboxBoxChecked,
-                              ]}
-                            >
-                              {inviteTermsAccepted && (
-                                <Text style={styles.checkboxTick}>✓</Text>
-                              )}
-                            </View>
-                          </TouchableOpacity>
-                          <Text style={styles.consentText}>
-                            {t('auth.register.consentText')}
-                          </Text>
-                        </View>
-
-                        <TouchableOpacity
-                          onPress={handleActivateInviteSubmit}
-                          disabled={regLoading}
-                          accessibilityRole="button"
-                          accessibilityLabel="Create Account with Invitation"
-                          style={[
-                            styles.primaryButton,
-                            regLoading && styles.buttonDisabled,
-                          ]}
-                        >
-                          {regLoading ? (
-                            <ActivityIndicator color={colors.WHITE} />
-                          ) : (
-                            <Text style={styles.primaryButtonText}>
-                              {t('auth.register.activateAccount')}
-                            </Text>
-                          )}
-                        </TouchableOpacity>
-                      </>
-                    )}
 
                     <TouchableOpacity
                       onPress={() => switchMode('login')}
@@ -1431,126 +1241,26 @@ export function LiquidAuthScreen({
                       {t('auth.forgot.subtitle')}
                     </Text>
 
-                    {resetError && (
-                      <View style={styles.errorBox} accessibilityLiveRegion="polite">
-                        <Text style={styles.errorText}>{resetError}</Text>
-                      </View>
-                    )}
+                    <View style={styles.fieldGroup}>
+                      <Text style={styles.fieldLabel}>
+                        {t('auth.forgot.mobileLabel')}
+                      </Text>
+                      <TextInput
+                        value={resetMobile}
+                        onChangeText={setResetMobile}
+                        keyboardType="phone-pad"
+                        placeholder="+91 98765 43210"
+                        placeholderTextColor="#64748B"
+                        accessibilityLabel="Registered Mobile Number"
+                        style={styles.input}
+                      />
+                    </View>
 
-                    {resetMessage && (
-                      <View
-                        style={
-                          resetStep === 'unsupported'
-                            ? styles.warnBox
-                            : styles.successBox
-                        }
-                      >
-                        <Text
-                          style={
-                            resetStep === 'unsupported'
-                              ? styles.warnText
-                              : styles.successText
-                          }
-                        >
-                          {resetMessage}
-                        </Text>
-                      </View>
-                    )}
-
-                    {resetStep !== 'confirm' ? (
-                      <>
-                        <View style={styles.fieldGroup}>
-                          <Text style={styles.fieldLabel}>
-                            {t('auth.forgot.mobileLabel')}
-                          </Text>
-                          <TextInput
-                            value={resetMobile}
-                            onChangeText={setResetMobile}
-                            keyboardType="phone-pad"
-                            placeholder="+91 98765 43210"
-                            placeholderTextColor="#64748B"
-                            accessibilityLabel="Registered Mobile Number"
-                            style={styles.input}
-                          />
-                        </View>
-
-                        <TouchableOpacity
-                          onPress={handleRequestResetSubmit}
-                          disabled={resetLoading}
-                          accessibilityRole="button"
-                          style={[
-                            styles.primaryButton,
-                            resetLoading && styles.buttonDisabled,
-                          ]}
-                        >
-                          {resetLoading ? (
-                            <ActivityIndicator color={colors.WHITE} />
-                          ) : (
-                            <Text style={styles.primaryButtonText}>
-                              {t('auth.forgot.requestResetButton')}
-                            </Text>
-                          )}
-                        </TouchableOpacity>
-
-                        {resetStep === 'unsupported' && (
-                          <TouchableOpacity
-                            onPress={() => {
-                              setRegisterTab('invite');
-                              switchMode('register');
-                            }}
-                            style={[styles.secondaryOutlineBtn, styles.mt10]}
-                          >
-                            <Text style={styles.secondaryOutlineText}>
-                              {t('auth.register.inviteTab')}
-                            </Text>
-                          </TouchableOpacity>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <View style={styles.fieldGroup}>
-                          <Text style={styles.fieldLabel}>
-                            {t('auth.forgot.tokenLabel')}
-                          </Text>
-                          <TextInput
-                            value={resetOtp}
-                            onChangeText={setResetOtp}
-                            placeholder={t('auth.forgot.tokenPlaceholder')}
-                            placeholderTextColor="#64748B"
-                            accessibilityLabel="Reset Code"
-                            style={styles.input}
-                          />
-                        </View>
-
-                        <PasswordField
-                          label={t('auth.forgot.newPasswordLabel')}
-                          value={resetNewPassword}
-                          onChangeText={setResetNewPassword}
-                          placeholder={t('auth.forgot.newPasswordPlaceholder')}
-                          visible={showResetPassword}
-                          onToggleVisible={() => setShowResetPassword((v) => !v)}
-                          textContentType="newPassword"
-                        />
-
-                        <TouchableOpacity
-                          onPress={handleConfirmResetSubmit}
-                          disabled={resetLoading}
-                          accessibilityRole="button"
-                          style={[
-                            styles.primaryButton,
-                            resetLoading && styles.buttonDisabled,
-                          ]}
-                        >
-                          {resetLoading ? (
-                            <ActivityIndicator color={colors.WHITE} />
-                          ) : (
-                            <Text style={styles.primaryButtonText}>
-                              {t('auth.forgot.confirmResetButton')}
-                            </Text>
-                          )}
-                        </TouchableOpacity>
-                      </>
-                    )}
+                    <View style={styles.warnBox}>
+                      <Text style={styles.warnText}>
+                        Forgot your 6-digit PIN? Contact your LCW CRM Administrator (+91 94404 09484) to reset your 6-digit PIN directly from CRM.
+                      </Text>
+                    </View>
 
                     <TouchableOpacity
                       onPress={() => switchMode('login')}

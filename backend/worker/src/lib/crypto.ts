@@ -1,4 +1,4 @@
-﻿import * as bcrypt from 'bcryptjs';
+import * as bcrypt from 'bcryptjs';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -191,6 +191,52 @@ async function importAesKeyFromKycSecret(kycSecret: string): Promise<CryptoKey> 
 /**
  * Byte-compatible with NestJS EncryptionService ([12-byte IV][16-byte AuthTag][Ciphertext]).
  */
+export async function encryptTextCompat(plaintext: string, kycSecret: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await importAesKeyFromKycSecret(kycSecret);
+  const encryptedBuf = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: iv as BufferSource, tagLength: 128 },
+      key,
+      encoder.encode(plaintext) as BufferSource,
+    ),
+  );
+  const tagStart = encryptedBuf.length - 16;
+  const ciphertext = encryptedBuf.subarray(0, tagStart);
+  const authTag = encryptedBuf.subarray(tagStart);
+
+  const combined = new Uint8Array(12 + 16 + ciphertext.length);
+  combined.set(iv, 0);
+  combined.set(authTag, 12);
+  combined.set(ciphertext, 28);
+
+  let binary = '';
+  for (let i = 0; i < combined.length; i += 1) {
+    binary += String.fromCharCode(combined[i]);
+  }
+  return btoa(binary);
+}
+
+export async function decryptBufferCompat(payload: Uint8Array, kycSecret: string): Promise<Uint8Array> {
+  if (payload.length < 28) {
+    throw new Error('Invalid encrypted payload');
+  }
+  const iv = payload.subarray(0, 12);
+  const authTag = payload.subarray(12, 28);
+  const ciphertext = payload.subarray(28);
+  const combined = new Uint8Array(ciphertext.length + authTag.length);
+  combined.set(ciphertext, 0);
+  combined.set(authTag, ciphertext.length);
+
+  const key = await importAesKeyFromKycSecret(kycSecret);
+  const plainBuf = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: iv as BufferSource, tagLength: 128 },
+    key,
+    combined as BufferSource,
+  );
+  return new Uint8Array(plainBuf);
+}
+
 export async function decryptTextCompat(encodedBase64: string, kycSecret: string): Promise<string> {
   const binary = atob(encodedBase64);
   const payload = new Uint8Array(binary.length);

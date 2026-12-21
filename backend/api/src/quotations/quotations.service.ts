@@ -6,6 +6,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import {
   BusinessDivision,
+  computeDocumentPricing,
   DocumentTypeCode,
   GstSupplyType,
   LCW_ID_PREFIXES,
@@ -13,13 +14,19 @@ import {
   normalizeIndianMobile,
   PdfTemplateType,
   ProjectStatus,
+  type QuotationAmcDetails,
+  type QuotationCabinDesign,
+  type QuotationDeliverySchedule,
+  type QuotationElevatorSpecs,
   QuotationItemType,
+  type QuotationPaymentMilestone,
+  type QuotationSignatoryDetails,
   QuotationStatus,
+  type QuotationWarrantyDetails,
   ServiceCategory,
 } from '@lcw/shared';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { computeDocumentPricing } from '../common/finance/pricing.util';
 import { LcwPdfService } from '../common/pdf/lcw-pdf.service';
 import { Customer, CustomerDocument } from '../customers/customer.schema';
 import { CounterService } from '../database/counter.service';
@@ -30,6 +37,10 @@ import {
   SettingsService,
 } from '../settings/settings.service';
 import { UploadsService } from '../uploads/uploads.service';
+import {
+  generatePremiumQuotationPdf,
+  type QuotationPdfCustomerInput,
+} from './quotation-pdf';
 import { Quotation, QuotationDocument } from './quotation.schema';
 
 export interface QuotationItemInput {
@@ -45,10 +56,26 @@ export interface QuotationItemInput {
 export interface NewCustomerInlineInput {
   name: string;
   companyName?: string;
-  primaryMobile: string;
+  primaryMobile?: string;
   email?: string;
   billingAddress?: string;
+  siteAddress?: string;
   gstNumber?: string;
+}
+
+export interface QuotationRichFieldsInput {
+  projectLocation?: string;
+  siteAddress?: string;
+  elevatorSpecs?: Record<string, unknown>;
+  elevatorUnits?: Array<Record<string, unknown>>;
+  cabinDesign?: Record<string, unknown>;
+  safetyFeatures?: string[];
+  scopeOfSupply?: Array<Record<string, unknown> | string>;
+  paymentMilestones?: Array<Record<string, unknown>>;
+  warranty?: Record<string, unknown>;
+  amc?: Record<string, unknown>;
+  deliverySchedule?: Record<string, unknown>;
+  signatory?: Record<string, unknown>;
 }
 
 @Injectable()
@@ -79,7 +106,9 @@ export class QuotationsService {
       quotation.paymentSettingsSnapshot =
         snapshot as unknown as Record<string, unknown>;
     }
-    const { buffer } = await this.renderLiveQuotationPdf(quotation);
+    const { buffer } = await this.renderLiveQuotationPdf(
+      quotation.toObject() as Record<string, any>,
+    );
     const stored = await this.uploadsService.storeBuffer({
       buffer,
       bucket: 'lcw-operations-media',
@@ -130,7 +159,7 @@ export class QuotationsService {
       notes?: string;
       issueImmediately?: boolean;
       issueDate?: string;
-    },
+    } & QuotationRichFieldsInput,
     actorId: string,
     actorRole: string,
   ) {
@@ -152,7 +181,7 @@ export class QuotationsService {
     } else if (linkedProject) {
       customer = await this.customerModel.findById(linkedProject.customerId);
     } else if (dto.newCustomer) {
-      const mobile = normalizeIndianMobile(dto.newCustomer.primaryMobile);
+      const mobile = normalizeIndianMobile(dto.newCustomer.primaryMobile || '');
       if (!mobile) {
         throw new BadRequestException('Valid customer mobile number required');
       }
@@ -224,6 +253,18 @@ export class QuotationsService {
       projectId: linkedProject?._id,
       title,
       projectDescription: dto.projectDescription?.trim(),
+      projectLocation: dto.projectLocation?.trim(),
+      siteAddress: dto.siteAddress?.trim(),
+      ...(dto.elevatorSpecs ? { elevatorSpecs: dto.elevatorSpecs } : {}),
+      ...(dto.elevatorUnits ? { elevatorUnits: dto.elevatorUnits } : {}),
+      ...(dto.cabinDesign ? { cabinDesign: dto.cabinDesign } : {}),
+      ...(dto.safetyFeatures ? { safetyFeatures: dto.safetyFeatures } : {}),
+      ...(dto.scopeOfSupply ? { scopeOfSupply: dto.scopeOfSupply } : {}),
+      ...(dto.paymentMilestones ? { paymentMilestones: dto.paymentMilestones } : {}),
+      ...(dto.warranty ? { warranty: dto.warranty } : {}),
+      ...(dto.amc ? { amc: dto.amc } : {}),
+      ...(dto.deliverySchedule ? { deliverySchedule: dto.deliverySchedule } : {}),
+      ...(dto.signatory ? { signatory: dto.signatory } : {}),
       division,
       serviceCategory: dto.serviceCategory,
       ...pricing,
@@ -354,11 +395,15 @@ export class QuotationsService {
       items?: QuotationItemInput[];
       discountPercent?: number;
       gstRatePercent?: number;
+      supplyType?: GstSupplyType;
+      placeOfSupply?: string;
+      otherCharges?: number;
+      applyRoundOff?: boolean;
       validUntil?: string;
       termsAndConditions?: string;
       notes?: string;
       revisionNote?: string;
-    },
+    } & QuotationRichFieldsInput,
     actorId: string,
     actorRole: string,
   ) {
@@ -384,15 +429,30 @@ export class QuotationsService {
       items: dto.items || quotation.items,
       discountPercent: dto.discountPercent ?? quotation.discountPercent,
       gstRatePercent: dto.gstRatePercent ?? quotation.gstRatePercent,
+      supplyType: dto.supplyType ?? quotation.supplyType,
+      otherCharges: dto.otherCharges ?? quotation.otherCharges,
+      applyRoundOff:
+        dto.applyRoundOff !== undefined
+          ? dto.applyRoundOff
+          : Boolean(quotation.roundOff !== 0),
     });
 
     if (dto.title !== undefined) quotation.title = dto.title.trim();
     if (dto.projectDescription !== undefined) {
       quotation.projectDescription = dto.projectDescription.trim();
     }
+    if (dto.projectLocation !== undefined) {
+      quotation.projectLocation = dto.projectLocation.trim() || undefined;
+    }
+    if (dto.siteAddress !== undefined) {
+      quotation.siteAddress = dto.siteAddress.trim() || undefined;
+    }
     if (dto.division !== undefined) quotation.division = dto.division;
     if (dto.serviceCategory !== undefined) {
       quotation.serviceCategory = dto.serviceCategory;
+    }
+    if (dto.placeOfSupply !== undefined) {
+      quotation.placeOfSupply = dto.placeOfSupply.trim() || undefined;
     }
     if (dto.validUntil !== undefined) {
       quotation.validUntil = dto.validUntil ? new Date(dto.validUntil) : undefined;
@@ -402,6 +462,21 @@ export class QuotationsService {
     }
     if (dto.notes !== undefined) quotation.notes = dto.notes.trim();
 
+    if (dto.elevatorSpecs !== undefined) quotation.elevatorSpecs = dto.elevatorSpecs;
+    if (dto.elevatorUnits !== undefined) quotation.elevatorUnits = dto.elevatorUnits;
+    if (dto.cabinDesign !== undefined) quotation.cabinDesign = dto.cabinDesign;
+    if (dto.safetyFeatures !== undefined) quotation.safetyFeatures = dto.safetyFeatures;
+    if (dto.scopeOfSupply !== undefined) quotation.scopeOfSupply = dto.scopeOfSupply;
+    if (dto.paymentMilestones !== undefined) {
+      quotation.paymentMilestones = dto.paymentMilestones;
+    }
+    if (dto.warranty !== undefined) quotation.warranty = dto.warranty;
+    if (dto.amc !== undefined) quotation.amc = dto.amc;
+    if (dto.deliverySchedule !== undefined) {
+      quotation.deliverySchedule = dto.deliverySchedule;
+    }
+    if (dto.signatory !== undefined) quotation.signatory = dto.signatory;
+
     quotation.items = pricing.items;
     quotation.serviceSubtotal = pricing.serviceSubtotal;
     quotation.materialSubtotal = pricing.materialSubtotal;
@@ -410,11 +485,18 @@ export class QuotationsService {
     quotation.subtotal = pricing.subtotal;
     quotation.discountPercent = pricing.discountPercent;
     quotation.discountAmount = pricing.discountAmount;
+    quotation.otherCharges = pricing.otherCharges;
     quotation.taxableAmount = pricing.taxableAmount;
+    quotation.supplyType = pricing.supplyType;
     quotation.gstRatePercent = pricing.gstRatePercent;
+    quotation.cgstAmount = pricing.cgstAmount;
+    quotation.sgstAmount = pricing.sgstAmount;
+    quotation.igstAmount = pricing.igstAmount;
+    quotation.roundOff = pricing.roundOff;
     quotation.gstAmount = pricing.gstAmount;
     quotation.grandTotal = pricing.grandTotal;
     quotation.version += 1;
+    quotation.pdfSnapshotStorageKey = undefined;
     quotation.history.push({
       action: 'REVISED',
       version: quotation.version,
@@ -423,6 +505,10 @@ export class QuotationsService {
       note: dto.revisionNote?.trim() || `Revision v${quotation.version}`,
       recordedAt: new Date(),
     });
+
+    if (!quotation.isDraft) {
+      await this.captureAndStoreIssuedQuotationSnapshot(quotation);
+    }
 
     await quotation.save();
 
@@ -436,6 +522,87 @@ export class QuotationsService {
     });
 
     return this.findById(id);
+  }
+
+  async duplicate(id: string, actorId: string, actorRole: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException('Quotation not found');
+    }
+    const source = await this.quotationModel.findById(id).lean();
+    if (!source) throw new NotFoundException('Quotation not found');
+
+    const quotationCode = this.counterService.createDraftReference(
+      DocumentTypeCode.QUO,
+    );
+    const cloned = await this.quotationModel.create({
+      quotationCode,
+      isDraft: true,
+      version: 1,
+      customerId: source.customerId,
+      enquiryId: source.enquiryId,
+      projectId: source.projectId,
+      title: `${source.title} (Copy)`,
+      projectDescription: source.projectDescription,
+      projectLocation: source.projectLocation,
+      siteAddress: source.siteAddress,
+      elevatorSpecs: source.elevatorSpecs,
+      elevatorUnits: source.elevatorUnits,
+      cabinDesign: source.cabinDesign,
+      safetyFeatures: source.safetyFeatures,
+      scopeOfSupply: source.scopeOfSupply,
+      paymentMilestones: source.paymentMilestones,
+      warranty: source.warranty,
+      amc: source.amc,
+      deliverySchedule: source.deliverySchedule,
+      signatory: source.signatory,
+      division: source.division,
+      serviceCategory: source.serviceCategory,
+      items: source.items,
+      serviceSubtotal: source.serviceSubtotal,
+      materialSubtotal: source.materialSubtotal,
+      labourSubtotal: source.labourSubtotal,
+      additionalSubtotal: source.additionalSubtotal,
+      subtotal: source.subtotal,
+      discountPercent: source.discountPercent,
+      discountAmount: source.discountAmount,
+      taxableAmount: source.taxableAmount,
+      gstRatePercent: source.gstRatePercent,
+      supplyType: source.supplyType,
+      placeOfSupply: source.placeOfSupply,
+      cgstAmount: source.cgstAmount,
+      sgstAmount: source.sgstAmount,
+      igstAmount: source.igstAmount,
+      otherCharges: source.otherCharges,
+      roundOff: source.roundOff,
+      gstAmount: source.gstAmount,
+      grandTotal: source.grandTotal,
+      status: QuotationStatus.DRAFT,
+      validUntil: source.validUntil,
+      termsAndConditions: source.termsAndConditions,
+      notes: source.notes,
+      history: [
+        {
+          action: 'DUPLICATED_DRAFT',
+          version: 1,
+          grandTotal: source.grandTotal,
+          actorUserId: new Types.ObjectId(actorId),
+          note: `Duplicated from ${source.quotationCode}`,
+          recordedAt: new Date(),
+        },
+      ],
+      createdBy: new Types.ObjectId(actorId),
+    });
+
+    await this.auditLogsService.log({
+      actorUserId: actorId,
+      actorRole,
+      action: 'QUOTATION_DUPLICATED',
+      entityType: 'Quotation',
+      entityId: cloned._id.toString(),
+      afterState: { sourceId: id, quotationCode },
+    });
+
+    return this.findById(cloned._id.toString());
   }
 
   async send(
@@ -739,90 +906,210 @@ export class QuotationsService {
     };
   }
 
+  private async resolvePaymentSignatureBuffers(
+    snapshot?: ResolvedPdfPaymentSnapshot,
+  ): Promise<{ signatureBuffer?: Buffer; sealBuffer?: Buffer }> {
+    const readImg = async (key?: string): Promise<Buffer | undefined> => {
+      if (!key) return undefined;
+      try {
+        return await this.uploadsService.readFileBuffer(
+          'lcw-operations-media',
+          key,
+          false,
+        );
+      } catch {
+        return undefined;
+      }
+    };
+    const [signatureBuffer, sealBuffer] = await Promise.all([
+      readImg(snapshot?.signatureStorageKey),
+      readImg(snapshot?.sealStorageKey),
+    ]);
+    return { signatureBuffer, sealBuffer };
+  }
+
   private async renderLiveQuotationPdf(
-    q: QuotationDocument | Record<string, any>,
+    q: Record<string, any>,
   ): Promise<{ filename: string; buffer: Buffer }> {
-    const customer = await this.customerModel
-      .findById(q.customerId?._id || q.customerId)
-      .lean();
+    const customer = q.customerId
+      ? await this.customerModel
+          .findById(q.customerId?._id || q.customerId)
+          .lean()
+      : null;
     const proj = q.projectId
       ? await this.projectModel.findById(q.projectId?._id || q.projectId).lean()
       : null;
     const termsDefaults = await this.settingsService.getTermsTemplates();
+    const paymentSnapshot =
+      (q.paymentSettingsSnapshot as ResolvedPdfPaymentSnapshot | undefined) ||
+      (await this.settingsService.capturePaymentSnapshot(PdfTemplateType.QUOTATION));
+    const { signatureBuffer, sealBuffer } =
+      await this.resolvePaymentSignatureBuffers(paymentSnapshot);
+
     const customTerms = q.termsAndConditions
-      ? q.termsAndConditions
+      ? String(q.termsAndConditions)
           .split(/\r?\n/)
           .map((s: string) => s.trim())
           .filter(Boolean)
       : termsDefaults.quotationTerms;
 
-    const buffer = await this.lcwPdfService.generateDocumentPdf({
-      templateType: PdfTemplateType.QUOTATION,
-      documentTitle: 'COMMERCIAL QUOTATION',
-      documentBadge: q.isDraft ? `Draft v${q.version}` : `Revision v${q.version}`,
-      documentNumber: q.quotationCode,
-      issueDate: q.issuedAt || (q as any).createdAt || new Date(),
+    const primaryLoc = (customer?.locations || []).find((l) => l.isPrimary) || customer?.locations?.[0];
+    const resolvedCustomer: QuotationPdfCustomerInput = {
+      name: customer?.name || q.inlineCustomer?.name || 'Customer',
+      companyName: customer?.companyName || q.inlineCustomer?.companyName,
+      customerCode: customer?.customerCode,
+      billingAddress: customer?.billingAddress || q.inlineCustomer?.billingAddress,
+      siteAddress: q.siteAddress || q.inlineCustomer?.siteAddress || primaryLoc?.address,
+      phone: customer?.primaryMobile || q.inlineCustomer?.primaryMobile,
+      email: customer?.email || q.inlineCustomer?.email,
+      gstin: customer?.gstNumber || q.inlineCustomer?.gstNumber,
+    };
+
+    const pricing = computeDocumentPricing({
+      items: q.items || [],
+      discountPercent: q.discountPercent,
+      gstRatePercent: q.gstRatePercent,
+      supplyType: q.supplyType,
+      otherCharges: q.otherCharges,
+      applyRoundOff: q.applyRoundOff ?? Boolean(q.roundOff && q.roundOff !== 0),
+    });
+
+    // Security: Never include internal `notes` in customer-facing Quotation PDFs.
+    const buffer = await generatePremiumQuotationPdf({
+      quotationNumber: q.quotationCode || 'DRAFT-PREVIEW',
+      isDraft: Boolean(q.isDraft ?? true),
+      status: q.status || QuotationStatus.DRAFT,
+      version: Number(q.version || 1),
+      issueDate: q.issuedAt || q.createdAt || new Date(),
       validUntil: q.validUntil,
-      customer: {
-        name: customer?.name || 'Customer',
-        companyName: customer?.companyName,
-        customerCode: customer?.customerCode,
-        billingAddress: customer?.billingAddress,
-        phone: customer?.primaryMobile,
-        email: customer?.email,
-        gstin: customer?.gstNumber,
-      },
-      project: {
-        projectCode: proj?.projectCode,
-        projectName: proj?.title || q.title,
-        division: q.division,
-        placeOfSupply: q.placeOfSupply,
-      },
-      items: (q.items || []).map((item: any) => ({
-        itemType: item.itemType,
-        description: item.description,
-        hsnSac: item.hsnSac,
-        quantity: item.quantity,
-        unit: item.unit,
-        unitPrice: item.unitPrice,
-        discountPercent: item.discountPercent,
-        lineTotal: item.lineTotal,
-      })),
-      sections: q.projectDescription
-        ? [
-            {
-              title: 'Proposal Scope & Technical Description',
-              rows: [{ label: 'Project Scope', value: q.projectDescription }],
-            },
-          ]
+      title: q.title || proj?.title || 'Commercial Elevator Proposal',
+      projectDescription: q.projectDescription,
+      projectCode: proj?.projectCode,
+      projectLocation: q.projectLocation || primaryLoc?.address || q.placeOfSupply,
+      division: q.division || BusinessDivision.LIFTS_ELEVATORS,
+      placeOfSupply: q.placeOfSupply,
+      customer: resolvedCustomer,
+      pricing,
+      elevatorSpecs: q.elevatorSpecs as QuotationElevatorSpecs | undefined,
+      elevatorUnits: q.elevatorUnits as QuotationElevatorSpecs[] | undefined,
+      cabinDesign: q.cabinDesign as QuotationCabinDesign | undefined,
+      safetyFeatures: Array.isArray(q.safetyFeatures) ? q.safetyFeatures : undefined,
+      scopeOfSupply: Array.isArray(q.scopeOfSupply) ? q.scopeOfSupply : undefined,
+      paymentMilestones: Array.isArray(q.paymentMilestones)
+        ? (q.paymentMilestones as QuotationPaymentMilestone[])
         : undefined,
-      financialSummary: {
-        subtotal: q.subtotal,
-        discountPercent: q.discountPercent,
-        discountAmount: q.discountAmount,
-        taxableValue: q.taxableAmount,
-        supplyType: q.supplyType,
-        gstRatePercent: q.gstRatePercent,
-        cgstAmount: q.cgstAmount,
-        sgstAmount: q.sgstAmount,
-        igstAmount: q.igstAmount,
-        otherCharges: q.otherCharges,
-        roundOff: q.roundOff,
-        grandTotal: q.grandTotal,
-        grandTotalLabel: 'Quotation Grand Total',
-      },
-      terms: customTerms,
-      notes: q.notes,
-      showCustomerSignature: true,
-      paymentSnapshot: q.paymentSettingsSnapshot as
-        | ResolvedPdfPaymentSnapshot
-        | undefined,
+      warranty: q.warranty as QuotationWarrantyDetails | undefined,
+      amc: q.amc as QuotationAmcDetails | undefined,
+      deliverySchedule: q.deliverySchedule as QuotationDeliverySchedule | undefined,
+      termsAndConditions: customTerms,
+      signatory: q.signatory as QuotationSignatoryDetails | undefined,
+      paymentSnapshot,
+      signatureBuffer,
+      sealBuffer,
     });
 
     return {
-      filename: `${q.quotationCode}-v${q.version}.pdf`,
+      filename: `${q.quotationCode || 'DRAFT-PREVIEW'}-v${q.version || 1}.pdf`,
       buffer,
     };
+  }
+
+  async previewDraftPdfBuffer(
+    dto: {
+      customerId?: string;
+      newCustomer?: NewCustomerInlineInput;
+      projectId?: string;
+      quotationCode?: string;
+      version?: number;
+      title?: string;
+      projectDescription?: string;
+      division?: BusinessDivision;
+      serviceCategory?: ServiceCategory;
+      items: QuotationItemInput[];
+      discountPercent?: number;
+      gstRatePercent?: number;
+      supplyType?: GstSupplyType;
+      placeOfSupply?: string;
+      otherCharges?: number;
+      applyRoundOff?: boolean;
+      issueDate?: string;
+      validUntil?: string;
+      termsAndConditions?: string;
+      notes?: string;
+    } & QuotationRichFieldsInput,
+  ): Promise<{ filename: string; buffer: Buffer }> {
+    let linkedProject: ProjectDocument | null = null;
+    if (dto.projectId?.trim()) {
+      if (!Types.ObjectId.isValid(dto.projectId.trim())) {
+        throw new BadRequestException('Invalid projectId for preview');
+      }
+      linkedProject = await this.projectModel.findById(dto.projectId.trim());
+      if (!linkedProject) throw new NotFoundException('Project not found');
+    }
+
+    let customer: CustomerDocument | null = null;
+    let inlineCustomer: NewCustomerInlineInput | undefined;
+    if (dto.customerId?.trim()) {
+      if (!Types.ObjectId.isValid(dto.customerId.trim())) {
+        throw new BadRequestException('Invalid customerId for preview');
+      }
+      customer = await this.customerModel.findById(dto.customerId.trim());
+      if (!customer) throw new NotFoundException('Customer not found');
+    } else if (linkedProject) {
+      customer = await this.customerModel.findById(linkedProject.customerId);
+    } else if (dto.newCustomer?.name?.trim()) {
+      inlineCustomer = {
+        ...dto.newCustomer,
+        primaryMobile:
+          normalizeIndianMobile(dto.newCustomer.primaryMobile || '') ||
+          dto.newCustomer.primaryMobile,
+      };
+    } else {
+      throw new BadRequestException(
+        'Provide customerId, projectId, or newCustomer details to preview quotation PDF',
+      );
+    }
+
+    return this.renderLiveQuotationPdf({
+      quotationCode: dto.quotationCode?.trim() || 'DRAFT-PREVIEW',
+      isDraft: true,
+      status: QuotationStatus.DRAFT,
+      version: dto.version || 1,
+      customerId: customer?._id,
+      inlineCustomer,
+      projectId: linkedProject?._id,
+      title:
+        dto.title?.trim() ||
+        linkedProject?.title ||
+        'Commercial Elevator Proposal',
+      projectDescription: dto.projectDescription?.trim(),
+      projectLocation: dto.projectLocation?.trim(),
+      siteAddress: dto.siteAddress?.trim(),
+      division:
+        dto.division ||
+        linkedProject?.division ||
+        BusinessDivision.LIFTS_ELEVATORS,
+      items: dto.items,
+      discountPercent: dto.discountPercent,
+      gstRatePercent: dto.gstRatePercent,
+      supplyType: dto.supplyType,
+      placeOfSupply: dto.placeOfSupply?.trim(),
+      otherCharges: dto.otherCharges,
+      applyRoundOff: dto.applyRoundOff,
+      issuedAt: dto.issueDate ? new Date(dto.issueDate) : new Date(),
+      validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
+      termsAndConditions: dto.termsAndConditions?.trim(),
+      elevatorSpecs: dto.elevatorSpecs,
+      elevatorUnits: dto.elevatorUnits,
+      cabinDesign: dto.cabinDesign,
+      safetyFeatures: dto.safetyFeatures,
+      scopeOfSupply: dto.scopeOfSupply,
+      paymentMilestones: dto.paymentMilestones,
+      warranty: dto.warranty,
+      amc: dto.amc,
+      deliverySchedule: dto.deliverySchedule,
+      signatory: dto.signatory,
+    });
   }
 
   async generatePdfBuffer(id: string): Promise<{ filename: string; buffer: Buffer }> {
@@ -833,15 +1120,19 @@ export class QuotationsService {
     if (!q) throw new NotFoundException('Quotation not found');
 
     if (!q.isDraft && q.pdfSnapshotStorageKey) {
-      const buffer = await this.uploadsService.readFileBuffer(
-        'lcw-operations-media',
-        q.pdfSnapshotStorageKey,
-        false,
-      );
-      return {
-        filename: `${q.quotationCode}-v${q.version}.pdf`,
-        buffer,
-      };
+      try {
+        const buffer = await this.uploadsService.readFileBuffer(
+          'lcw-operations-media',
+          q.pdfSnapshotStorageKey,
+          false,
+        );
+        return {
+          filename: `${q.quotationCode}-v${q.version}.pdf`,
+          buffer,
+        };
+      } catch {
+        // Fallback to re-rendering live from stored snapshot metadata if object missing
+      }
     }
 
     return this.renderLiveQuotationPdf(q);

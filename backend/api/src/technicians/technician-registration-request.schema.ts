@@ -101,6 +101,9 @@ export class TechnicianRegistrationRequest {
   @Prop({ type: Boolean, required: true })
   consentAccepted: boolean;
 
+  @Prop({ type: String, select: false })
+  pinEncrypted?: string;
+
   @Prop({ type: Date, required: true })
   consentAcceptedAt: Date;
 

@@ -52,11 +52,15 @@ import { WebsiteCmsModule } from './website-cms/website-cms.module';
       },
     ]),
     MongooseModule.forRootAsync({
-      useFactory: () => ({
-        uri: getAppConfig().mongodbUri,
-        serverSelectionTimeoutMS: 10000,
-        connectTimeoutMS: 10000,
-      }),
+      useFactory: () => {
+        const cfg = getAppConfig();
+        return {
+          uri: cfg.mongodbUri,
+          ...(cfg.mongodbDbName ? { dbName: cfg.mongodbDbName } : {}),
+          serverSelectionTimeoutMS: 10000,
+          connectTimeoutMS: 10000,
+        };
+      },
     }),
     CommonModule,
     DatabaseModule,

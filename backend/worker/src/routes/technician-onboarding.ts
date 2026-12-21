@@ -2,6 +2,7 @@ import {
   BusinessDivision,
   IdentityDocumentType,
   isValidOptionalEmail,
+  isValidTechnicianPin,
   LCW_ID_PREFIXES,
   normalizeIndianMobile,
   TechnicianRegistrationStatus,
@@ -13,7 +14,12 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
-import { hashPasswordPbkdf2, sha256Hex } from '../lib/crypto';
+import {
+  decryptBufferCompat,
+  decryptTextCompat,
+  encryptTextCompat,
+  hashPasswordPbkdf2,
+} from '../lib/crypto';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
 import { fail, ok } from '../lib/http';
 import {
@@ -22,7 +28,13 @@ import {
   parseWorkerPagination,
 } from '../lib/pagination';
 import {
+  buildTechnicianDossierPdfBytes,
+  pdfBinaryResponse,
+  type WorkerPdfDocumentItem,
+} from '../lib/pdf';
+import {
   deleteFromSupabase,
+  detectMimeFromMagicBytes,
   downloadFromSupabase,
   uploadFileToSupabase,
 } from '../lib/supabase-storage';
@@ -71,6 +83,10 @@ interface TechnicianRecord {
   specializations?: BusinessDivision[];
   experienceYears?: number;
   skills?: string[];
+  source?: string;
+  registrationRequestId?: string;
+  profilePhotoStorageKey?: string;
+  pinEncrypted?: string;
   verificationStatus: string;
   isActive: boolean;
   createdAt?: Date | string;
@@ -91,6 +107,7 @@ interface RegistrationRequestRecord {
   experienceYears: number;
   skills: string[];
   preferredDepartment: string;
+  pinEncrypted?: string;
   status: RegistrationStatus;
   rejectionReason?: string;
   informationRequest?: string;
@@ -118,6 +135,7 @@ interface CreatedTechnicianAccount {
   userId: unknown;
   technicianId: unknown;
   technicianCode: string;
+  loginPin: string;
 }
 
 const optionalEmergencyContactSchema = z.union([z.string().trim().max(15), z.null()]).optional();
@@ -143,6 +161,8 @@ const registrationSchema = z
     fullName: z.string().trim().min(2).max(120).optional(),
     mobile: z.string().trim().min(10).max(15),
     email: z.string().trim().email(),
+    pin: z.string().trim().regex(/^\d{6}$/, 'A valid 6-digit login PIN is required'),
+    confirmPin: z.string().trim().optional(),
     address: z.string().trim().min(5).max(500),
     emergencyContact: optionalEmergencyContactSchema,
     experienceYears: z.number().finite().min(0).max(60),
@@ -155,6 +175,10 @@ const registrationSchema = z
       (Boolean(data.firstName?.trim()) && Boolean(data.lastName?.trim())) ||
       Boolean(data.fullName?.trim()),
     { message: 'First name and last name are required' },
+  )
+  .refine(
+    (data) => data.confirmPin === undefined || data.confirmPin === data.pin,
+    { message: 'Entered 6-digit PINs do not match' },
   );
 
 const registrationStatusSchema = z.object({
@@ -172,6 +196,7 @@ const manualTechnicianSchema = z.object({
   fullName: z.string().trim().min(3).max(120),
   mobile: z.string().trim().min(10).max(15),
   email: z.string().trim().email(),
+  pin: z.string().trim().optional(),
   address: z.string().trim().min(5).max(500),
   emergencyContact: optionalEmergencyContactSchema,
   joiningDate: z.string().trim().min(10).max(10),
@@ -184,6 +209,10 @@ const manualTechnicianSchema = z.object({
     .min(1)
     .max(10)
     .optional(),
+});
+
+const resetPinSchema = z.object({
+  pin: z.string().trim().optional(),
 });
 
 const updateTechnicianSchema = z.object({
@@ -212,10 +241,50 @@ const informationSchema = z.object({
   message: z.string().trim().min(10).max(500),
 });
 
-const setupPasswordSchema = z.object({
-  token: z.string().trim().min(32),
-  password: z.string().min(12).max(128),
-});
+function generateSixDigitPin(): string {
+  const random = crypto.getRandomValues(new Uint32Array(1))[0];
+  return String(100000 + (random % 900000));
+}
+
+async function decryptPinSafe(
+  pinEncrypted: unknown,
+  kycSecret?: string,
+): Promise<string | null> {
+  if (typeof pinEncrypted !== 'string' || !pinEncrypted || !kycSecret) {
+    return null;
+  }
+  try {
+    const plain = await decryptTextCompat(pinEncrypted, kycSecret);
+    return isValidTechnicianPin(plain) ? plain : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readSupabaseObjectBytes(
+  env: WorkerEnv,
+  bucket: string,
+  storageKey: string,
+  tryDecrypt = false,
+): Promise<Uint8Array | undefined> {
+  if (!storageKey) return undefined;
+  const obj = await downloadFromSupabase(env, bucket || 'private', storageKey).catch(
+    () => null,
+  );
+  if (!obj?.body) return undefined;
+  const bytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
+  if (!tryDecrypt || !env.KYC_ENCRYPTION_KEY) {
+    return bytes;
+  }
+  if (detectMimeFromMagicBytes(bytes)) {
+    return bytes;
+  }
+  try {
+    return await decryptBufferCompat(bytes, env.KYC_ENCRYPTION_KEY);
+  } catch {
+    return bytes;
+  }
+}
 
 function splitFullName(fullName: string): { firstName: string; lastName: string } {
   const parts = fullName.trim().split(/\s+/);
@@ -223,16 +292,6 @@ function splitFullName(fullName: string): { firstName: string; lastName: string 
     firstName: parts.shift() || fullName,
     lastName: parts.join(' ') || fullName,
   };
-}
-
-function randomSecret(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary)
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
 }
 
 function isDuplicateKeyError(err: unknown): boolean {
@@ -245,11 +304,15 @@ function isDuplicateKeyError(err: unknown): boolean {
   );
 }
 
-function publicRegistrationRequest(request: RegistrationRequestRecord) {
+function publicRegistrationRequest(
+  request: RegistrationRequestRecord,
+  options?: { loginPin?: string | null },
+) {
   const {
     documents: storedDocuments,
     activeRegistrationKey: _activeRegistrationKey,
     approvalAttemptStartedAt: _approvalAttemptStartedAt,
+    pinEncrypted: _pinEncrypted,
     ...publicFields
   } = request;
   const documents = (storedDocuments || []).map((document) => ({
@@ -261,6 +324,9 @@ function publicRegistrationRequest(request: RegistrationRequestRecord) {
   }));
   return {
     ...serializeDoc(publicFields as unknown as Record<string, unknown>),
+    ...(options && options.loginPin !== undefined
+      ? { loginPin: options.loginPin }
+      : {}),
     documents,
   };
 }
@@ -294,12 +360,15 @@ async function ensureNoDuplicateIdentity(
 
 async function createTechnicianAccount(
   db: WorkerDb,
+  env: WorkerEnv,
   input: {
     firstName?: string;
     lastName?: string;
     fullName: string;
     mobile: string;
     email: string;
+    pin?: string;
+    pinEncrypted?: string;
     address: string;
     emergencyContact?: string;
     joiningDate?: string;
@@ -332,8 +401,16 @@ async function createTechnicianAccount(
   if (!role) throw new Error('TECHNICIAN_ROLE_MISSING');
 
   const now = new Date();
-  const randomPassword = randomSecret();
-  const passwordHash = await hashPasswordPbkdf2(randomPassword);
+  const loginPin =
+    input.pin && isValidTechnicianPin(input.pin)
+      ? input.pin.trim()
+      : generateSixDigitPin();
+  const pinEncrypted =
+    input.pinEncrypted ||
+    (env.KYC_ENCRYPTION_KEY
+      ? await encryptTextCompat(loginPin, env.KYC_ENCRYPTION_KEY)
+      : undefined);
+  const passwordHash = await hashPasswordPbkdf2(loginPin);
   const userInsert = await db.insertOne(COLLECTIONS.USERS, {
     fullName: input.fullName,
     mobile: input.mobile,
@@ -374,6 +451,7 @@ async function createTechnicianAccount(
       input.specializations || [BusinessDivision.LIFTS_ELEVATORS],
     experienceYears: input.experienceYears,
     skills: input.skills || [],
+    ...(pinEncrypted ? { pinEncrypted } : {}),
     verificationStatus: VerificationStatus.VERIFIED,
     verifiedAt: now,
     consentAccepted: true,
@@ -390,42 +468,8 @@ async function createTechnicianAccount(
     userId: userInsert.insertedId,
     technicianId: technicianInsert.insertedId,
     technicianCode,
+    loginPin,
   };
-}
-
-async function issuePasswordSetupInvitation(
-  db: WorkerDb,
-  env: WorkerEnv,
-  userId: unknown,
-  technicianId: unknown,
-): Promise<{ setupToken: string; setupUrl: string; expiresAt: Date }> {
-  const setupToken = randomSecret();
-  const setupTokenHash = await sha256Hex(setupToken);
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  await db.updateOne(
-    COLLECTIONS.USERS,
-    { _id: userId },
-    {
-      $set: {
-        passwordSetupTokenHash: setupTokenHash,
-        passwordSetupExpiresAt: expiresAt,
-        updatedAt: new Date(),
-      },
-    },
-  );
-
-  const baseUrl =
-    env.NODE_ENV === 'production'
-      ? 'https://liftcraftworks.in'
-      : env.WEBSITE_URL || 'http://localhost:3000';
-  const setupUrl = `${baseUrl}/technician/setup-password?token=${encodeURIComponent(setupToken)}`;
-  await recordAuditLog(db, {
-    action: 'TECHNICIAN_PASSWORD_SETUP_INVITED',
-    entityType: 'Technician',
-    entityId: String(technicianId),
-    afterState: { expiresAt: expiresAt.toISOString() },
-  });
-  return { setupToken, setupUrl, expiresAt };
 }
 
 export const technicianOnboardingRoutes = new Hono<{
@@ -494,6 +538,9 @@ technicianOnboardingRoutes.post(
     }
 
     const now = new Date();
+    const pinEncrypted = c.env.KYC_ENCRYPTION_KEY
+      ? await encryptTextCompat(dto.pin, c.env.KYC_ENCRYPTION_KEY)
+      : undefined;
     const requestCode = await db.nextCode(
       'TECHREG',
       LCW_ID_PREFIXES.TECHNICIAN_REGISTRATION,
@@ -512,6 +559,7 @@ technicianOnboardingRoutes.post(
         experienceYears,
         skills: dto.skills,
         preferredDepartment: dto.preferredDepartment,
+        ...(pinEncrypted ? { pinEncrypted } : {}),
         status: TechnicianRegistrationStatus.PENDING_APPROVAL,
         activeRegistrationKey: `${mobile}:${email}`,
         consentAccepted: true,
@@ -664,49 +712,150 @@ technicianOnboardingRoutes.post(
   '/auth/technician/setup-password',
   rateLimit('auth-tech-password-setup', 10, 60_000),
   async (c) => {
-    const parsed = setupPasswordSchema.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) {
-      return fail(c, 400, 'A valid setup token and 12+ character password are required', 'BadRequestException');
-    }
-    const tokenHash = await sha256Hex(parsed.data.token);
-    const db = new WorkerDb(c.env);
-    const user = await db.findOne<UserRecord>(COLLECTIONS.USERS, {
-      passwordSetupTokenHash: tokenHash,
-      passwordSetupExpiresAt: { $gt: new Date() },
-    });
-    if (!user) {
-      return fail(c, 400, 'Setup invitation is invalid or expired', 'BadRequestException');
-    }
-    const passwordHash = await hashPasswordPbkdf2(parsed.data.password);
-    const updated = await db.updateOne(
-      COLLECTIONS.USERS,
-      {
-        _id: user._id,
-        passwordSetupTokenHash: tokenHash,
-        passwordSetupExpiresAt: { $gt: new Date() },
-      },
-      {
-        $set: {
-          passwordHash,
-          status: UserStatus.ACTIVE,
-          updatedAt: new Date(),
-        },
-        $unset: {
-          passwordSetupTokenHash: '',
-          passwordSetupExpiresAt: '',
-        },
-      },
+    return fail(
+      c,
+      400,
+      'Password setup has been replaced by 6-digit PIN authentication. Sign in using your mobile number and 6-digit PIN in the Technician App.',
+      'BadRequestException',
     );
-    if (updated.matchedCount !== 1) {
-      return fail(c, 409, 'Setup invitation was already used', 'ConflictException');
-    }
-    await recordAuditLog(db, {
-      actorUserId: String(user._id),
-      action: 'TECHNICIAN_PASSWORD_SETUP_COMPLETED',
-      entityType: 'User',
-      entityId: String(user._id),
+  },
+);
+
+async function enrichTechniciansForCrm(
+  db: WorkerDb,
+  env: WorkerEnv,
+  items: TechnicianRecord[],
+) {
+  const techIds = items.map((t) => t._id);
+  const reqIds = items
+    .map((t) => (t.registrationRequestId ? toObjectId(String(t.registrationRequestId)) : null))
+    .filter((id): id is NonNullable<ReturnType<typeof toObjectId>> => Boolean(id));
+
+  const [kycDocs, regReqs] = await Promise.all([
+    techIds.length > 0
+      ? db.find<Record<string, unknown>>(
+          COLLECTIONS.VERIFICATION_DOCUMENTS,
+          { technicianId: { $in: techIds } },
+          { sort: { createdAt: -1 } },
+        )
+      : Promise.resolve([]),
+    reqIds.length > 0
+      ? db.find<RegistrationRequestRecord>(
+          COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
+          { _id: { $in: reqIds } },
+        )
+      : Promise.resolve([]),
+  ]);
+
+  const kycByTech = new Map<string, Array<Record<string, unknown>>>();
+  for (const doc of kycDocs) {
+    const key = String(doc.technicianId);
+    const arr = kycByTech.get(key) || [];
+    arr.push(doc);
+    kycByTech.set(key, arr);
+  }
+  const regById = new Map<string, RegistrationRequestRecord>();
+  for (const r of regReqs) {
+    regById.set(String(r._id), r);
+  }
+
+  return Promise.all(
+    items.map(async (tech) => {
+      const loginPin = await decryptPinSafe(tech.pinEncrypted, env.KYC_ENCRYPTION_KEY);
+      const { pinEncrypted: _pinEncrypted, ...rest } = tech;
+      const kyc = kycByTech.get(String(tech._id)) || [];
+      const reg = tech.registrationRequestId
+        ? regById.get(String(tech.registrationRequestId))
+        : undefined;
+      const documents = [
+        ...kyc.map((d) => ({
+          id: String(d._id || ''),
+          source: 'KYC' as const,
+          category: String(d.documentCategory || 'IDENTITY_PROOF'),
+          documentType: String(d.documentType || ''),
+          maskedDocumentNumber: d.maskedDocumentNumber
+            ? String(d.maskedDocumentNumber)
+            : undefined,
+          mimeType: String(d.mimeType || ''),
+          sizeBytes: typeof d.sizeBytes === 'number' ? d.sizeBytes : undefined,
+          reviewStatus: d.reviewStatus ? String(d.reviewStatus) : undefined,
+          uploadedAt: d.createdAt || d.uploadedAt,
+        })),
+        ...(reg?.documents || []).map((d, idx) => ({
+          id: `reg-${idx}`,
+          source: 'REGISTRATION' as const,
+          category: String(d.category || 'IDENTITY_PROOF'),
+          documentType: String(d.documentType || ''),
+          mimeType: String(d.mimeType || ''),
+          sizeBytes: typeof d.sizeBytes === 'number' ? d.sizeBytes : undefined,
+          reviewStatus: 'SUBMITTED_WITH_REGISTRATION',
+          uploadedAt: d.uploadedAt,
+        })),
+      ];
+
+      return {
+        ...serializeDoc(rest as unknown as Record<string, unknown>),
+        loginPin,
+        hasProfilePhoto: Boolean(tech.profilePhotoStorageKey),
+        documents,
+      };
+    }),
+  );
+}
+
+technicianOnboardingRoutes.get(
+  '/technicians',
+  requireAuth,
+  requirePermissions('technicians.read'),
+  async (c) => {
+    const { page, limit, skip, searchRegex } = parseWorkerPagination(c, {
+      defaultLimit: 20,
+      defaultSortBy: 'createdAt',
+      defaultSortOrder: 'desc',
     });
-    return ok(c, { setupComplete: true }, 201);
+    const verificationStatus = c.req.query('verificationStatus')?.trim();
+    const isActiveRaw = c.req.query('isActive')?.trim();
+    const filter: Record<string, unknown> = {};
+    if (verificationStatus) filter.verificationStatus = verificationStatus;
+    if (isActiveRaw === 'true') filter.isActive = true;
+    if (isActiveRaw === 'false') filter.isActive = false;
+    applySearchFilter(filter, searchRegex, [
+      'technicianCode',
+      'fullName',
+      'firstName',
+      'lastName',
+      'mobile',
+    ]);
+
+    const db = new WorkerDb(c.env);
+    const [items, total] = await Promise.all([
+      db.find<TechnicianRecord>(COLLECTIONS.TECHNICIANS, filter, {
+        sort: { createdAt: -1 },
+        skip,
+        limit,
+      }),
+      db.count(COLLECTIONS.TECHNICIANS, filter),
+    ]);
+
+    const enriched = await enrichTechniciansForCrm(db, c.env, items);
+    return paginatedOk(c, enriched, total, page, limit);
+  },
+);
+
+technicianOnboardingRoutes.get(
+  '/technicians/:id',
+  requireAuth,
+  requirePermissions('technicians.read'),
+  async (c) => {
+    const id = toObjectId(c.req.param('id'));
+    if (!id) return fail(c, 404, 'Technician not found', 'NotFoundException');
+    const db = new WorkerDb(c.env);
+    const tech = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, {
+      _id: id,
+    });
+    if (!tech) return fail(c, 404, 'Technician not found', 'NotFoundException');
+    const [enriched] = await enrichTechniciansForCrm(db, c.env, [tech]);
+    return ok(c, enriched);
   },
 );
 
@@ -720,6 +869,10 @@ technicianOnboardingRoutes.post(
       return fail(c, 400, 'Complete and valid technician details are required', 'BadRequestException');
     }
     const dto = parsed.data;
+    const requestedPin = typeof dto.pin === 'string' ? dto.pin.trim() : undefined;
+    if (requestedPin !== undefined && requestedPin !== '' && !isValidTechnicianPin(requestedPin)) {
+      return fail(c, 400, 'Login PIN must be exactly 6 digits', 'BadRequestException');
+    }
     const mobile = normalizeIndianMobile(dto.mobile);
     if (!mobile) {
       return fail(c, 400, 'Valid Indian mobile number is required', 'BadRequestException');
@@ -751,10 +904,11 @@ technicianOnboardingRoutes.post(
       }
     }
     try {
-      const created = await createTechnicianAccount(db, {
+      const created = await createTechnicianAccount(db, c.env, {
         fullName: dto.fullName,
         mobile,
         email,
+        ...(requestedPin ? { pin: requestedPin } : {}),
         address: dto.address,
         ...(emergencyContact ? { emergencyContact } : {}),
         joiningDate: dto.joiningDate,
@@ -779,17 +933,11 @@ technicianOnboardingRoutes.post(
           isActive: true,
         },
       });
-      const invitation = await issuePasswordSetupInvitation(
-        db,
-        c.env,
-        created.userId,
-        created.technicianId,
-      );
       return ok(c, {
         technicianId: String(created.technicianId),
         technicianCode: created.technicianCode,
-        setupUrl: invitation.setupUrl,
-        setupExpiresAt: invitation.expiresAt,
+        mobile,
+        loginPin: created.loginPin,
       }, 201);
     } catch (err) {
       if (err instanceof Error && err.message === 'DUPLICATE_TECHNICIAN') {
@@ -979,21 +1127,211 @@ technicianOnboardingRoutes.post(
   requireAuth,
   requirePermissions('technicians.verify'),
   async (c) => {
+    return fail(
+      c,
+      400,
+      'Password setup invitations are disabled. Technicians sign in with their registered mobile number and 6-digit PIN.',
+      'BadRequestException',
+    );
+  },
+);
+
+technicianOnboardingRoutes.post(
+  '/technicians/:id/reset-pin',
+  requireAuth,
+  requirePermissions('technicians.verify'),
+  async (c) => {
     const id = toObjectId(c.req.param('id'));
     if (!id) return fail(c, 400, 'Invalid technician ID', 'BadRequestException');
+    const parsed = resetPinSchema.safeParse(await c.req.json().catch(() => ({})));
+    const customPin = parsed.success && parsed.data.pin ? parsed.data.pin.trim() : '';
+    if (customPin && !isValidTechnicianPin(customPin)) {
+      return fail(c, 400, 'PIN must be exactly 6 digits', 'BadRequestException');
+    }
+
     const db = new WorkerDb(c.env);
     const technician = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { _id: id });
     if (!technician) return fail(c, 404, 'Technician not found', 'NotFoundException');
-    const invitation = await issuePasswordSetupInvitation(
-      db,
-      c.env,
-      technician.userId,
-      technician._id,
-    );
+
+    const newPin = customPin || generateSixDigitPin();
+    const pinEncrypted = c.env.KYC_ENCRYPTION_KEY
+      ? await encryptTextCompat(newPin, c.env.KYC_ENCRYPTION_KEY)
+      : undefined;
+    const passwordHash = await hashPasswordPbkdf2(newPin);
+    const now = new Date();
+
+    await Promise.all([
+      db.updateOne(
+        COLLECTIONS.TECHNICIANS,
+        { _id: id },
+        { $set: { ...(pinEncrypted ? { pinEncrypted } : {}), updatedAt: now } },
+      ),
+      db.updateOne(
+        COLLECTIONS.USERS,
+        { _id: technician.userId },
+        {
+          $set: { passwordHash, updatedAt: now },
+          $unset: { passwordSetupTokenHash: '', passwordSetupExpiresAt: '' },
+        },
+      ),
+      ...(technician.registrationRequestId && toObjectId(String(technician.registrationRequestId))
+        ? [
+            db.updateOne(
+              COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
+              { _id: toObjectId(String(technician.registrationRequestId)) },
+              { $set: { ...(pinEncrypted ? { pinEncrypted } : {}), updatedAt: now } },
+            ),
+          ]
+        : []),
+    ]);
+
+    const actor = c.get('user')!;
+    await recordAuditLog(db, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'TECHNICIAN_PIN_RESET',
+      entityType: 'Technician',
+      entityId: String(id),
+      afterState: {
+        technicianCode: technician.technicianCode,
+        mode: customPin ? 'CUSTOM' : 'GENERATED',
+      },
+    });
+
     return ok(c, {
-      setupUrl: invitation.setupUrl,
-      setupExpiresAt: invitation.expiresAt,
+      technicianId: String(technician._id),
+      technicianCode: technician.technicianCode,
+      mobile: technician.mobile,
+      loginPin: newPin,
     }, 201);
+  },
+);
+
+technicianOnboardingRoutes.get(
+  '/technicians/:id/pdf',
+  requireAuth,
+  requirePermissions('technicians.read'),
+  async (c) => {
+    const id = toObjectId(c.req.param('id'));
+    if (!id) return fail(c, 404, 'Technician not found', 'NotFoundException');
+    const db = new WorkerDb(c.env);
+    const tech = await db.findOne<TechnicianRecord>(COLLECTIONS.TECHNICIANS, { _id: id });
+    if (!tech) return fail(c, 404, 'Technician not found', 'NotFoundException');
+
+    const regObjId = tech.registrationRequestId
+      ? toObjectId(String(tech.registrationRequestId))
+      : null;
+
+    const [kycDocs, regReq] = await Promise.all([
+      db.find<Record<string, unknown>>(
+        COLLECTIONS.VERIFICATION_DOCUMENTS,
+        { technicianId: tech._id },
+        { sort: { createdAt: -1 } },
+      ),
+      regObjId
+        ? db.findOne<RegistrationRequestRecord>(
+            COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
+            { _id: regObjId },
+          )
+        : Promise.resolve(null),
+    ]);
+
+    let profilePhoto: { bytes: Uint8Array; mimeType: string } | undefined;
+    if (tech.profilePhotoStorageKey) {
+      const photoBytes = await readSupabaseObjectBytes(
+        c.env,
+        'private',
+        tech.profilePhotoStorageKey,
+        false,
+      );
+      if (photoBytes) {
+        profilePhoto = {
+          bytes: photoBytes,
+          mimeType: tech.profilePhotoStorageKey.toLowerCase().endsWith('.png')
+            ? 'image/png'
+            : 'image/jpeg',
+        };
+      }
+    }
+
+    const pdfDocs: WorkerPdfDocumentItem[] = [];
+    for (const d of kycDocs) {
+      const bytes = await readSupabaseObjectBytes(
+        c.env,
+        String(d.storageBucket || 'private'),
+        String(d.storageKey || ''),
+        true,
+      );
+      pdfDocs.push({
+        source: 'KYC',
+        category: String(d.documentCategory || 'IDENTITY_PROOF'),
+        documentType: String(d.documentType || ''),
+        maskedDocumentNumber: d.maskedDocumentNumber
+          ? String(d.maskedDocumentNumber)
+          : undefined,
+        mimeType: String(d.mimeType || 'application/octet-stream'),
+        reviewStatus: d.reviewStatus ? String(d.reviewStatus) : undefined,
+        uploadedAt: d.createdAt ? new Date(String(d.createdAt)).toISOString().slice(0, 10) : undefined,
+        bytes,
+      });
+    }
+
+    for (const d of regReq?.documents || []) {
+      const bytes = await readSupabaseObjectBytes(
+        c.env,
+        d.bucket || 'private',
+        d.storageKey,
+        false,
+      );
+      pdfDocs.push({
+        source: 'REGISTRATION',
+        category: d.category || 'IDENTITY_PROOF',
+        documentType: d.documentType || '',
+        mimeType: d.mimeType || 'application/octet-stream',
+        reviewStatus: 'SUBMITTED_WITH_REGISTRATION',
+        uploadedAt: d.uploadedAt ? new Date(String(d.uploadedAt)).toISOString().slice(0, 10) : undefined,
+        bytes,
+      });
+    }
+
+    const loginPin = await decryptPinSafe(tech.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
+    const displayName = tech.fullName || `${tech.firstName} ${tech.lastName}`.trim();
+    const pdfBytes = await buildTechnicianDossierPdfBytes({
+      title: 'Technician Profile & KYC Dossier',
+      subtitle: `${tech.designation || 'Technician'} | ${tech.department || 'Field Operations'}`,
+      referenceCode: tech.technicianCode,
+      generatedDate: new Date().toISOString().slice(0, 10),
+      fullName: displayName,
+      mobile: tech.mobile,
+      loginPin,
+      email: tech.email,
+      address: tech.address,
+      emergencyContact: tech.emergencyContact,
+      department: tech.department,
+      designation: tech.designation,
+      joiningDate: tech.joiningDate,
+      experienceYears: tech.experienceYears,
+      skills: tech.skills,
+      specializations: tech.specializations,
+      serviceAreas: tech.serviceAreas,
+      statusLabel: tech.isActive ? 'ACTIVE' : 'INACTIVE',
+      verificationLabel: tech.verificationStatus || 'VERIFIED',
+      sourceLabel: tech.source,
+      profilePhoto,
+      documents: pdfDocs,
+    });
+
+    const actor = c.get('user')!;
+    await recordAuditLog(db, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'TECHNICIAN_PDF_DOWNLOADED',
+      entityType: 'Technician',
+      entityId: String(tech._id),
+      afterState: { technicianCode: tech.technicianCode, documentCount: pdfDocs.length },
+    });
+
+    return pdfBinaryResponse(c, pdfBytes, `${tech.technicianCode}-dossier.pdf`, true);
   },
 );
 
@@ -1066,7 +1404,13 @@ technicianOnboardingRoutes.get(
       ),
       db.count(COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS, filter),
     ]);
-    return paginatedOk(c, items, total, page, limit, publicRegistrationRequest);
+    const serialized = await Promise.all(
+      items.map(async (item) => {
+        const loginPin = await decryptPinSafe(item.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
+        return publicRegistrationRequest(item, { loginPin });
+      }),
+    );
+    return paginatedOk(c, serialized, total, page, limit);
   },
 );
 
@@ -1083,7 +1427,78 @@ technicianOnboardingRoutes.get(
       { _id: id },
     );
     if (!request) return fail(c, 404, 'Registration request not found', 'NotFoundException');
-    return ok(c, { request: publicRegistrationRequest(request) });
+    const loginPin = await decryptPinSafe(request.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
+    return ok(c, { request: publicRegistrationRequest(request, { loginPin }) });
+  },
+);
+
+technicianOnboardingRoutes.get(
+  '/technician-registration-requests/:id/pdf',
+  requireAuth,
+  requirePermissions('technicians.verify'),
+  async (c) => {
+    const id = toObjectId(c.req.param('id'));
+    if (!id) return fail(c, 400, 'Invalid registration request ID', 'BadRequestException');
+    const db = new WorkerDb(c.env);
+    const request = await db.findOne<RegistrationRequestRecord>(
+      COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
+      { _id: id },
+    );
+    if (!request) return fail(c, 404, 'Registration request not found', 'NotFoundException');
+
+    const pdfDocs: WorkerPdfDocumentItem[] = [];
+    for (const d of request.documents || []) {
+      const bytes = await readSupabaseObjectBytes(
+        c.env,
+        d.bucket || 'private',
+        d.storageKey,
+        false,
+      );
+      pdfDocs.push({
+        source: 'REGISTRATION',
+        category: d.category || 'IDENTITY_PROOF',
+        documentType: d.documentType || '',
+        mimeType: d.mimeType || 'application/octet-stream',
+        reviewStatus: request.status,
+        uploadedAt: d.uploadedAt ? new Date(String(d.uploadedAt)).toISOString().slice(0, 10) : undefined,
+        bytes,
+      });
+    }
+
+    const loginPin = await decryptPinSafe(request.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
+    const pdfBytes = await buildTechnicianDossierPdfBytes({
+      title: 'Technician Registration Request Dossier',
+      subtitle: `Department: ${request.preferredDepartment} | Request Status: ${request.status}`,
+      referenceCode: request.requestCode,
+      generatedDate: new Date().toISOString().slice(0, 10),
+      fullName: request.fullName,
+      mobile: request.mobile,
+      loginPin,
+      email: request.email,
+      address: request.address,
+      emergencyContact: request.emergencyContact,
+      department: request.preferredDepartment,
+      experienceYears: request.experienceYears,
+      skills: request.skills,
+      statusLabel: request.status,
+      verificationLabel: request.status,
+      sourceLabel: 'SELF_REGISTRATION',
+      rejectionReason: request.rejectionReason,
+      requestedInfoMessage: request.informationRequest,
+      documents: pdfDocs,
+    });
+
+    const actor = c.get('user')!;
+    await recordAuditLog(db, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'TECHNICIAN_REGISTRATION_PDF_DOWNLOADED',
+      entityType: 'TechnicianRegistrationRequest',
+      entityId: String(request._id),
+      afterState: { requestCode: request.requestCode, documentCount: pdfDocs.length },
+    });
+
+    return pdfBinaryResponse(c, pdfBytes, `${request.requestCode}-registration.pdf`, true);
   },
 );
 
@@ -1141,9 +1556,20 @@ technicianOnboardingRoutes.post(
     );
     if (!request) return fail(c, 404, 'Registration request not found', 'NotFoundException');
     if (request.status === TechnicianRegistrationStatus.APPROVED && request.technicianId) {
+      const existingTech = await db.findOne<TechnicianRecord>(
+        COLLECTIONS.TECHNICIANS,
+        { _id: request.technicianId },
+      );
+      const loginPin =
+        (await decryptPinSafe(existingTech?.pinEncrypted, c.env.KYC_ENCRYPTION_KEY)) ||
+        (await decryptPinSafe(request.pinEncrypted, c.env.KYC_ENCRYPTION_KEY));
       return ok(c, {
-        request: publicRegistrationRequest(request),
+        request: publicRegistrationRequest(request, { loginPin }),
         alreadyApproved: true,
+        technicianId: String(request.technicianId),
+        technicianCode: existingTech?.technicianCode,
+        mobile: request.mobile,
+        loginPin,
       });
     }
     if (
@@ -1227,14 +1653,25 @@ technicianOnboardingRoutes.post(
       }
     }
 
+    const requestedPin = await decryptPinSafe(request.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
+    const resolvedPin = requestedPin || generateSixDigitPin();
+    const resolvedPinEncrypted =
+      requestedPin && request.pinEncrypted
+        ? request.pinEncrypted
+        : c.env.KYC_ENCRYPTION_KEY
+          ? await encryptTextCompat(resolvedPin, c.env.KYC_ENCRYPTION_KEY)
+          : undefined;
+
     let created: CreatedTechnicianAccount;
     try {
-      created = await createTechnicianAccount(db, {
+      created = await createTechnicianAccount(db, c.env, {
         firstName: request.firstName,
         lastName: request.lastName,
         fullName: request.fullName,
         mobile: request.mobile,
         email: request.email || '',
+        pin: resolvedPin,
+        pinEncrypted: resolvedPinEncrypted,
         address: request.address,
         emergencyContact: request.emergencyContact,
         department: request.preferredDepartment,
@@ -1246,39 +1683,45 @@ technicianOnboardingRoutes.post(
         registrationRequestId: String(id),
       });
     } catch (err) {
-      if (err instanceof Error && err.message === 'DUPLICATE_TECHNICIAN') {
+      if ((err instanceof Error && err.message === 'DUPLICATE_TECHNICIAN') || isDuplicateKeyError(err)) {
         const existing = await db.findOne<TechnicianRecord>(
           COLLECTIONS.TECHNICIANS,
           { $or: [{ mobile: request.mobile }, { email: request.email }] },
         );
         if (!existing) throw err;
+        let existingPin = await decryptPinSafe(existing.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
+        if (!existingPin) {
+          existingPin = resolvedPin;
+          const passwordHash = await hashPasswordPbkdf2(existingPin);
+          await Promise.all([
+            db.updateOne(
+              COLLECTIONS.USERS,
+              { _id: existing.userId },
+              { $set: { passwordHash, status: UserStatus.ACTIVE, updatedAt: new Date() } },
+            ),
+            db.updateOne(
+              COLLECTIONS.TECHNICIANS,
+              { _id: existing._id },
+              {
+                $set: {
+                  ...(resolvedPinEncrypted ? { pinEncrypted: resolvedPinEncrypted } : {}),
+                  updatedAt: new Date(),
+                },
+              },
+            ),
+          ]);
+        }
         created = {
           userId: existing.userId,
           technicianId: existing._id,
           technicianCode: existing.technicianCode,
-        };
-      } else if (isDuplicateKeyError(err)) {
-        const existing = await db.findOne<TechnicianRecord>(
-          COLLECTIONS.TECHNICIANS,
-          { $or: [{ mobile: request.mobile }, { email: request.email }] },
-        );
-        if (!existing) throw err;
-        created = {
-          userId: existing.userId,
-          technicianId: existing._id,
-          technicianCode: existing.technicianCode,
+          loginPin: existingPin,
         };
       } else {
         throw err;
       }
     }
 
-    const invitation = await issuePasswordSetupInvitation(
-      db,
-      c.env,
-      created.userId,
-      created.technicianId,
-    );
     const updatedRequest = await db.findOneAndUpdate<RegistrationRequestRecord>(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       { _id: id },
@@ -1287,6 +1730,7 @@ technicianOnboardingRoutes.post(
           technicianId: created.technicianId,
           userId: created.userId,
           status: TechnicianRegistrationStatus.APPROVED,
+          ...(resolvedPinEncrypted ? { pinEncrypted: resolvedPinEncrypted } : {}),
           updatedAt: new Date(),
         },
       },
@@ -1304,11 +1748,13 @@ technicianOnboardingRoutes.post(
       },
     });
     return ok(c, {
-      request: publicRegistrationRequest(updatedRequest || request),
+      request: publicRegistrationRequest(updatedRequest || request, {
+        loginPin: created.loginPin,
+      }),
       technicianId: String(created.technicianId),
       technicianCode: created.technicianCode,
-      setupUrl: invitation.setupUrl,
-      setupExpiresAt: invitation.expiresAt,
+      mobile: request.mobile,
+      loginPin: created.loginPin,
     }, 201);
   },
 );

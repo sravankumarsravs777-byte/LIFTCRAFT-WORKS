@@ -8,15 +8,26 @@ export function extractPdfReadableText(pdfBuffer: Buffer): string {
   const latin1 = pdfBuffer.toString('latin1');
   const out: string[] = [latin1];
 
-  const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  const streamRegex = /stream\r?\n([\s\S]*?)(\r?\n)endstream/g;
   let match: RegExpExecArray | null;
   while ((match = streamRegex.exec(latin1)) !== null) {
-    const rawStream = Buffer.from(match[1], 'latin1');
+    let rawStream = Buffer.from(match[1], 'latin1');
     let content = '';
     try {
       content = zlib.inflateSync(rawStream).toString('latin1');
     } catch {
-      continue;
+      // If compressed zlib payload legitimately ended with 0x0D before `\nendstream`,
+      // greedy `\r?\n` consumed that final byte; restore `\r` and retry inflation.
+      if (match[2] === '\r\n') {
+        try {
+          rawStream = Buffer.from(`${match[1]}\r`, 'latin1');
+          content = zlib.inflateSync(rawStream).toString('latin1');
+        } catch {
+          continue;
+        }
+      } else {
+        continue;
+      }
     }
     out.push(content);
 

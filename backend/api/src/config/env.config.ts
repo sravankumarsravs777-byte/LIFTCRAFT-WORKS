@@ -38,6 +38,7 @@ export interface AppConfig {
   port: number;
   apiPrefix: string;
   mongodbUri: string;
+  mongodbDbName?: string;
   jwtAccessSecret: string;
   jwtAccessExpiresIn: string;
   jwtRefreshSecret: string;
@@ -85,6 +86,75 @@ function readString(
   if (typeof val !== 'string') return undefined;
   const trimmed = val.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function extractMongoUriDatabaseName(uri: string): string | undefined {
+  const schemeSep = uri.indexOf('://');
+  if (schemeSep === -1) return undefined;
+  const afterScheme = uri.slice(schemeSep + 3);
+  const slashIdx = afterScheme.indexOf('/');
+  const queryIdx = afterScheme.indexOf('?');
+  if (slashIdx === -1 || (queryIdx !== -1 && slashIdx > queryIdx)) {
+    return undefined;
+  }
+  const afterSlash = afterScheme.slice(slashIdx + 1);
+  const pathEnd = afterSlash.search(/[?#]/);
+  const rawDb = (pathEnd === -1 ? afterSlash : afterSlash.slice(0, pathEnd)).trim();
+  if (!rawDb) return undefined;
+  try {
+    return decodeURIComponent(rawDb) || undefined;
+  } catch {
+    return rawDb;
+  }
+}
+
+export function resolveMongoDatabaseName(
+  rawMongoUri: string,
+  source: Record<string, unknown>,
+  nodeEnv: string,
+): string | undefined {
+  const uriDbName = extractMongoUriDatabaseName(rawMongoUri);
+  const explicitDbName = readString(source, 'MONGODB_DB_NAME');
+
+  if (uriDbName && explicitDbName && uriDbName !== explicitDbName) {
+    throw new Error(
+      `Conflicting MongoDB database configuration: MONGODB_URI specifies "${uriDbName}" while MONGODB_DB_NAME specifies "${explicitDbName}"`,
+    );
+  }
+
+  const resolvedDbName = explicitDbName || uriDbName;
+
+  if (!resolvedDbName) {
+    if (nodeEnv === 'test') {
+      return undefined;
+    }
+    throw new Error(
+      'Missing MongoDB database name: include the target database in MONGODB_URI (e.g. /lcw_staging) or set MONGODB_DB_NAME',
+    );
+  }
+
+  if (nodeEnv === 'staging') {
+    if (resolvedDbName === 'test' || resolvedDbName === 'lcw_production') {
+      throw new Error(
+        `Unsafe MongoDB database "${resolvedDbName}" rejected in staging environment: staging must use "lcw_staging"`,
+      );
+    }
+    if (resolvedDbName !== 'lcw_staging') {
+      throw new Error(
+        `Invalid MongoDB database "${resolvedDbName}" for staging environment: expected "lcw_staging"`,
+      );
+    }
+  }
+
+  if (nodeEnv === 'production') {
+    if (resolvedDbName === 'test' || resolvedDbName === 'lcw_staging') {
+      throw new Error(
+        `Unsafe MongoDB database "${resolvedDbName}" rejected in production environment`,
+      );
+    }
+  }
+
+  return resolvedDbName;
 }
 
 export function getInitialSuperAdminBootstrap(
@@ -202,6 +272,7 @@ export function validateEnv(
   if (!rawMongoUri) {
     throw new Error('Missing required environment variable: MONGODB_URI');
   }
+  resolveMongoDatabaseName(rawMongoUri, source, nodeEnv);
 
   if (nodeEnv === 'production' || nodeEnv === 'staging') {
     const required = [
@@ -251,6 +322,7 @@ export function getAppConfig(
   if (!mongodbUri) {
     throw new Error('Missing required environment variable: MONGODB_URI');
   }
+  const mongodbDbName = resolveMongoDatabaseName(mongodbUri, source, nodeEnv);
   const defaultCorsOrigins =
     nodeEnv === 'production'
       ? PRODUCTION_DEFAULT_ORIGINS
@@ -291,6 +363,7 @@ export function getAppConfig(
     port: rawPort ? Number(rawPort) : 4000,
     apiPrefix: readString(source, 'API_PREFIX') || 'api/v1',
     mongodbUri,
+    ...(mongodbDbName ? { mongodbDbName } : {}),
     jwtAccessSecret:
       readString(source, 'JWT_ACCESS_SECRET') || EPHEMERAL_JWT_ACCESS,
     jwtAccessExpiresIn: readString(source, 'JWT_ACCESS_EXPIRES_IN') || '15m',

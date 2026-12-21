@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -26,6 +28,7 @@ import {
   IsEnum,
   IsMongoId,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -82,8 +85,9 @@ class InlineCustomerDto {
   @IsString()
   companyName?: string;
 
+  @IsOptional()
   @IsString()
-  primaryMobile: string;
+  primaryMobile?: string;
 
   @IsOptional()
   @IsEmail()
@@ -95,7 +99,151 @@ class InlineCustomerDto {
 
   @IsOptional()
   @IsString()
+  siteAddress?: string;
+
+  @IsOptional()
+  @IsString()
   gstNumber?: string;
+}
+
+class PreviewQuotationPdfDto {
+  @IsOptional()
+  @IsString()
+  customerId?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => InlineCustomerDto)
+  newCustomer?: InlineCustomerDto;
+
+  @IsOptional()
+  @IsString()
+  projectId?: string;
+
+  @IsOptional()
+  @IsString()
+  quotationCode?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  version?: number;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  projectDescription?: string;
+
+  @IsOptional()
+  @IsString()
+  projectLocation?: string;
+
+  @IsOptional()
+  @IsString()
+  siteAddress?: string;
+
+  @IsOptional()
+  @IsEnum(BusinessDivision)
+  division?: BusinessDivision;
+
+  @IsOptional()
+  @IsEnum(ServiceCategory)
+  serviceCategory?: ServiceCategory;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => QuotationItemDto)
+  items: QuotationItemDto[];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  discountPercent?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(50)
+  gstRatePercent?: number;
+
+  @IsOptional()
+  @IsEnum(GstSupplyType)
+  supplyType?: GstSupplyType;
+
+  @IsOptional()
+  @IsString()
+  placeOfSupply?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  otherCharges?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  applyRoundOff?: boolean;
+
+  @IsOptional()
+  @IsDateString()
+  issueDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  validUntil?: string;
+
+  @IsOptional()
+  @IsString()
+  termsAndConditions?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @IsOptional()
+  @IsObject()
+  elevatorSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsArray()
+  elevatorUnits?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsObject()
+  cabinDesign?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  safetyFeatures?: string[];
+
+  @IsOptional()
+  @IsArray()
+  scopeOfSupply?: Array<Record<string, unknown> | string>;
+
+  @IsOptional()
+  @IsArray()
+  paymentMilestones?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsObject()
+  warranty?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  amc?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  deliverySchedule?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  signatory?: Record<string, unknown>;
 }
 
 class CreateQuotationDto {
@@ -124,6 +272,14 @@ class CreateQuotationDto {
   @IsOptional()
   @IsString()
   projectDescription?: string;
+
+  @IsOptional()
+  @IsString()
+  projectLocation?: string;
+
+  @IsOptional()
+  @IsString()
+  siteAddress?: string;
 
   @IsOptional()
   @IsEnum(BusinessDivision)
@@ -181,6 +337,47 @@ class CreateQuotationDto {
   notes?: string;
 
   @IsOptional()
+  @IsObject()
+  elevatorSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsArray()
+  elevatorUnits?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsObject()
+  cabinDesign?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  safetyFeatures?: string[];
+
+  @IsOptional()
+  @IsArray()
+  scopeOfSupply?: Array<Record<string, unknown> | string>;
+
+  @IsOptional()
+  @IsArray()
+  paymentMilestones?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsObject()
+  warranty?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  amc?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  deliverySchedule?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  signatory?: Record<string, unknown>;
+
+  @IsOptional()
   @IsBoolean()
   issueImmediately?: boolean;
 
@@ -198,6 +395,14 @@ class UpdateQuotationDto {
   @IsOptional()
   @IsString()
   projectDescription?: string;
+
+  @IsOptional()
+  @IsString()
+  projectLocation?: string;
+
+  @IsOptional()
+  @IsString()
+  siteAddress?: string;
 
   @IsOptional()
   @IsEnum(BusinessDivision)
@@ -256,6 +461,47 @@ class UpdateQuotationDto {
   notes?: string;
 
   @IsOptional()
+  @IsObject()
+  elevatorSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsArray()
+  elevatorUnits?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsObject()
+  cabinDesign?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  safetyFeatures?: string[];
+
+  @IsOptional()
+  @IsArray()
+  scopeOfSupply?: Array<Record<string, unknown> | string>;
+
+  @IsOptional()
+  @IsArray()
+  paymentMilestones?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsObject()
+  warranty?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  amc?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  deliverySchedule?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  signatory?: Record<string, unknown>;
+
+  @IsOptional()
   @IsString()
   revisionNote?: string;
 }
@@ -306,6 +552,22 @@ export class QuotationsController {
     });
   }
 
+  @Post('preview-pdf')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('quotations.read')
+  async previewDraftPdf(
+    @Body() dto: PreviewQuotationPdfDto,
+    @Res() res: Response,
+  ) {
+    const { filename, buffer } =
+      await this.quotationsService.previewDraftPdfBuffer(dto);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buffer);
+  }
+
   @Get(':id')
   @RequirePermissions('quotations.read')
   findOne(@Param('id') id: string) {
@@ -314,12 +576,21 @@ export class QuotationsController {
 
   @Get(':id/pdf')
   @RequirePermissions('quotations.read')
-  async downloadPdf(@Param('id') id: string, @Res() res: Response) {
+  async downloadPdf(
+    @Param('id') id: string,
+    @Query('inline') inline: string | undefined,
+    @Res() res: Response,
+  ) {
     const { filename, buffer } =
       await this.quotationsService.generatePdfBuffer(id);
+    const disposition = inline === 'true' ? 'inline' : 'attachment';
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="${filename}"`,
+    );
     res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(buffer);
   }
 
@@ -330,6 +601,15 @@ export class QuotationsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.quotationsService.create(dto, user.userId, user.role);
+  }
+
+  @Post(':id/duplicate')
+  @RequirePermissions('quotations.write')
+  duplicate(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.quotationsService.duplicate(id, user.userId, user.role);
   }
 
   @Patch(':id')

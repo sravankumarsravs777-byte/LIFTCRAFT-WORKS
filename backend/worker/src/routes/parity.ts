@@ -32,8 +32,6 @@ const routes: RouteSpec[] = [
   { method:'GET', path:'/customers/:id', collection:COLLECTIONS.CUSTOMERS, permission:'customers.read', action:'get' },
   { method:'PATCH', path:'/customers/:id', collection:COLLECTIONS.CUSTOMERS, permission:'customers.write', action:'update' },
 
-  { method:'PATCH', path:'/quotations/:id', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.write', action:'update' },
-
   { method:'GET', path:'/projects/:id', collection:COLLECTIONS.PROJECTS, permission:'projects.read', action:'get' },
   { method:'GET', path:'/projects/:id/completion-report', collection:COLLECTIONS.PROJECTS, permission:'projects.read', action:'get' },
   { method:'PATCH', path:'/projects/:id', collection:COLLECTIONS.PROJECTS, permission:'projects.write', action:'update' },
@@ -42,8 +40,6 @@ const routes: RouteSpec[] = [
   { method:'GET', path:'/sites/:siteId/gps', collection:COLLECTIONS.GPS_EVENTS, permission:'sites.read', action:'list' },
 
   { method:'GET', path:'/materials', collection:COLLECTIONS.MATERIALS, permission:'materials.read', action:'list' },
-  { method:'GET', path:'/technicians', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.read', action:'list' },
-  { method:'GET', path:'/technicians/:id', collection:COLLECTIONS.TECHNICIANS, permission:'technicians.read', action:'get' },
 
   { method:'GET', path:'/finance/advances/:id', collection:COLLECTIONS.ADVANCES, permission:'finance.read', action:'get' },
   { method:'PATCH', path:'/finance/advances/:id', collection:COLLECTIONS.ADVANCES, permission:'finance.write', action:'update' },

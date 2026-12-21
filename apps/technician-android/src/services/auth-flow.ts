@@ -1,5 +1,6 @@
 import {
   isValidOptionalEmail,
+  isValidTechnicianPin,
   normalizeIndianMobile,
 } from '@lcw/shared';
 import { translate } from '../i18n';
@@ -33,6 +34,8 @@ export interface TechnicianRegistrationRequestPayload {
   employeeReference?: string;
   mobile: string;
   email: string;
+  pin: string;
+  confirmPin: string;
   address: string;
   emergencyContact?: string;
   experienceYears: number;
@@ -255,6 +258,8 @@ export function validateAccessRequestInput(input: {
   fullName?: string;
   email: string;
   mobile: string;
+  pin: string;
+  confirmPin: string;
   emergencyContact?: string | null;
   address: string;
   experienceYears: string;
@@ -354,6 +359,21 @@ export function validateAccessRequestInput(input: {
     new Set([preferredDepartment, ...input.skills.map((s) => s.trim()).filter(Boolean)]),
   );
 
+  const pin = input.pin.trim();
+  const confirmPin = input.confirmPin.trim();
+  if (!isValidTechnicianPin(pin)) {
+    return {
+      valid: false,
+      message: translate('auth.validation.invalidPin'),
+    };
+  }
+  if (confirmPin !== pin) {
+    return {
+      valid: false,
+      message: translate('auth.validation.pinMismatch'),
+    };
+  }
+
   if (!input.consentAccepted) {
     return {
       valid: false,
@@ -369,6 +389,8 @@ export function validateAccessRequestInput(input: {
       fullName,
       mobile: mobileCheck.normalized,
       email,
+      pin,
+      confirmPin,
       address,
       ...(emergencyCheck.normalized
         ? { emergencyContact: emergencyCheck.normalized }
@@ -487,7 +509,7 @@ export async function requestTechnicianPasswordReset(
       return {
         supported: false,
         message:
-          'Self-service password reset is not yet enabled on the Cloudflare Worker API (POST /api/v1/auth/password-reset/request returns 404). Contact LCW CRM Admin (+91 94404 09484) to issue an invitation token, then use Create Account → Activate Invite.',
+          'Contact LCW CRM Admin (+91 94404 09484) to reset your 6-digit login PIN directly from CRM.',
       };
     }
     throw err;
