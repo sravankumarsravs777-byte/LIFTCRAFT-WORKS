@@ -41,6 +41,10 @@ describe('Dynamic quotation content',()=>{
     expect(renderedText(pdf)).not.toContain('Manual custom rail');
     expect(pdf).toContain('/GSWatermark gs');
     expect(pdf).toContain('/ca 0.055 /CA 0.055');
+    expect(pdf).toContain('AMC SERVICE | 24/7 RESPONSE');
+    expect(pdf).toContain('liftcraftworks.in');
+    expect(pdf).toContain('Specification');
+    expect(pdf).toContain('Page 1 of');
     expect(pdf).toContain('Client acceptance / seal & date');
     expect(pdf).toContain('LCW authorized signatory / date');
   });

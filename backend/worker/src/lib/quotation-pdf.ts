@@ -1,9 +1,9 @@
-import { LCW_QUOTATION_LOGO } from './quotation-logo';
+import { brandHeader, brandFooter, PDF_LOGO_OBJECT, PDF_WATERMARK_OBJECT } from './pdf-brand';
 import { ILLUSTRATION_WIDTH, ILLUSTRATION_HEIGHT, ILLUSTRATION_JPEG_HEX } from './quotation-illustration';
 import { visibleQuoteSections, type QuoteLayout, type QuotePriceLine } from '@lcw/shared';
 
 export interface QuotationPdfData {
-  quotationCode:string; version:number; title:string;
+  quotationCode:string; version:number; title:string; division?:string;
   customer:{name:string;companyName?:string;billingAddress?:string;primaryMobile?:string;email?:string};
   createdAt:string;validUntil?:string;projectDescription?:string;termsAndConditions?:string;
   layout:QuoteLayout;items:(QuotePriceLine & {lineTotal:number})[];
@@ -75,7 +75,7 @@ export function renderQuotationPdf(q:QuotationPdfData):string{
   const issue=quotationPdfTextIssue(q);if(issue)throw new Error(issue);
   const pages:string[]=[];let stream='',y=0;
   const navy='0.035 0.19 0.35',ink='0.055 0.105 0.19',blue='0.045 0.34 0.57',pale='0.86 0.93 0.97',muted='0.27 0.34 0.42',rule='0.80 0.85 0.90',stripe='0.955 0.972 0.985',white='1 1 1';
-  const left=32,right=563,W=right-left,half=(W-12)/2,bottom=65;
+  const left=32,right=563,W=right-left,half=(W-12)/2,bottom=76;
   const txt=(s:string,x:number,at:number,size=10,bold=false,color=ink)=>{stream+=`BT ${color} rg /${bold?'F2':'F1'} ${size} Tf 1 0 0 1 ${x} ${at} Tm (${esc(s)}) Tj ET\n`;};
   const rect=(x:number,at:number,w:number,h:number,color:string)=>{stream+=`${color} rg ${x} ${at} ${w} ${h} re f\n`;};
   const line=(at:number,x1=left,x2=right,color=rule,w=.45)=>{stream+=`${color} RG ${w} w ${x1} ${at} m ${x2} ${at} l S\n`;};
@@ -85,25 +85,10 @@ export function renderQuotationPdf(q:QuotationPdfData):string{
     txt(s,x-width(s,fit,bold),at,fit,bold,color);
   }
   function start(){
-    stream='q /GSWatermark gs 305 0 0 102 145 370 cm /Logo Do Q\n';
-    rect(0,768,595,74,white);
-    rect(314,768,281,74,navy);
-    stream+=`${blue} rg 277 768 m 342 842 l 382 842 l 317 768 l h f\n`;
-    stream+='q 168 0 0 56.38 32 778 cm /Logo Do Q\n';
-    txt(q.draft?'DRAFT QUOTATION':'QUOTATION',354,812,17,true,white);
-    txt('Technical & commercial proposal',354,797,9,false,white);
-    wrap(q.quotationCode+' / v'+q.version,195,8).slice(0,2).forEach((v,i)=>txt(v,354,785-i*10,8,false,white));
-    line(768,left,right,blue,1);
+    stream=brandHeader(q.draft?'DRAFT QUOTATION':'QUOTATION','Technical & commercial proposal',q.quotationCode+' / v'+q.version,q.division,esc).join('\n')+'\n';
     y=754;
   }
-  function finish(){
-    rect(0,0,595,49,navy);
-    const details=[q.layout.company.phone,q.layout.company.email,q.layout.company.website].filter(Boolean).join('  |  ');
-    const name=q.layout.company.name||'LIFTCRAFT WORKS';
-    wrap(name,514,10,true).slice(0,2).forEach((v,i)=>txt(v,left,36-i*10,10,true,white));
-    wrap(details,495,8).slice(0,3).forEach((v,i)=>txt(v,left,18-i*8,8,false,white));
-    pages.push(stream);
-  }
+  function finish(){pages.push(stream);}
   function ensure(h:number){if(y-h<bottom){finish();start();}}
   function multiline(s:string,x:number,at:number,w:number,size=9.5,bold=false,color=ink,leading=12){
     const a=wrap(s,w,size,bold);a.forEach((v,i)=>txt(v,x,at-i*leading,size,bold,color));return a.length*leading;
@@ -119,7 +104,14 @@ export function renderQuotationPdf(q:QuotationPdfData):string{
     const a=wrap(row[0],labelW-13,8.7,true),b=wrap(row[1],w-labelW-13,9);
     return {a,b,labelW,h:Math.max(a.length,b.length,1)*10.5+4};
   }
-  const panelHeight=(p:Panel,w:number)=>barHeight(p.title,w)+p.rows.reduce((n,r)=>n+rowMetrics(r,w).h,0);
+  const tableHeaderHeight=19;
+  function tableHeader(x:number,top:number,w:number){
+    rect(x,top-tableHeaderHeight,w,tableHeaderHeight,navy);
+    txt('Specification',x+6,top-12,8.7,true,white);
+    txt('Details',x+w*.43+5,top-12,8.7,true,white);
+    return tableHeaderHeight;
+  }
+  const panelHeight=(p:Panel,w:number)=>barHeight(p.title,w)+tableHeaderHeight+p.rows.reduce((n,r)=>n+rowMetrics(r,w).h,0);
   function drawRow(row:Row,x:number,top:number,w:number,alternate:boolean){
     const {a,b,labelW,h}=rowMetrics(row,w);
     if(alternate)rect(x,top-h,w,h,stripe);
@@ -128,16 +120,16 @@ export function renderQuotationPdf(q:QuotationPdfData):string{
     strokeV(x+labelW,top,top-h);line(top-h,x,x+w);return h;
   }
   function drawPanel(p:Panel,x:number,top:number,w:number){
-    let t=top-bar(p.title,x,top,w);
+    let t=top-bar(p.title,x,top,w); t-=tableHeader(x,t,w);
     p.rows.forEach((r,i)=>{t-=drawRow(r,x,t,w,i%2===0);});return top-t;
   }
   function fullPanel(p:Panel){
     const first=p.rows[0];
-    ensure(barHeight(p.title,W)+(first?rowMetrics(first,W).h:0));
-    y-=bar(p.title,left,y,W);
+    ensure(barHeight(p.title,W)+tableHeaderHeight+(first?rowMetrics(first,W).h:0));
+    y-=bar(p.title,left,y,W); y-=tableHeader(left,y,W);
     p.rows.forEach((r,i)=>{
       const h=rowMetrics(r,W).h;
-      if(y-h<bottom){finish();start();y-=bar(p.title+' (continued)',left,y,W);}
+      if(y-h<bottom){finish();start();y-=bar(p.title+' (continued)',left,y,W);y-=tableHeader(left,y,W);}
       y-=drawRow(r,left,y,W,i%2===0);
     });
     y-=8;
@@ -189,10 +181,7 @@ export function renderQuotationPdf(q:QuotationPdfData):string{
     y-=blockH+8;
   }
   for(let i=0;i<selected.length;i++){
-    const panel=selected[i],next=selected[i+1];
-    const pH=panelHeight(panel,half),nH=next?panelHeight(next,half):Infinity;
-    if(next&&pH<=265&&nH<=265){const h=Math.max(pH,nH);ensure(h);drawPanel(panel,left,y,half);drawPanel(next,left+half+12,y,half);y-=h+8;i++;}
-    else fullPanel(panel);
+    fullPanel(selected[i]);
   }
   if(q.layout.pricingMode!=='technical'){
     const summary:Row[]=[['Subtotal',money(q.subtotal)],...(q.discountAmount?[['Discount','- '+money(q.discountAmount)] as Row]:[]),['GST ('+q.gstRatePercent+'%)',money(q.gstAmount)]];
@@ -206,7 +195,7 @@ export function renderQuotationPdf(q:QuotationPdfData):string{
     if(offerHeight<640)ensure(offerHeight);
     const headers=()=>{
       y-=bar('Commercial offer (INR)',left,y,W);
-      if(itemized){rect(left,y-19,W,19,stripe);txt('Description',left+6,y-12,9,true);txt('Qty / unit',left+descW+5,y-12,9,true);rightText('Rate',left+descW+qtyW+rateW-5,y-12,9,true);rightText('Amount',right-6,y-12,9,true);y-=19;line(y);}
+      if(itemized){rect(left,y-19,W,19,navy);txt('Description',left+6,y-12,9,true,white);txt('Qty / unit',left+descW+5,y-12,9,true,white);rightText('Rate',left+descW+qtyW+rateW-5,y-12,9,true,white);rightText('Amount',right-6,y-12,9,true,white);y-=19;line(y);}
     };
     ensure(45);headers();
     if(itemized)q.items.forEach((i,n)=>{
@@ -231,12 +220,12 @@ export function renderQuotationPdf(q:QuotationPdfData):string{
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
   const image=(w:number,h:number,hex:string)=>`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${hex.length} >>\nstream\n${hex}\nendstream`;
-  objects.push(image(298,100,LCW_QUOTATION_LOGO),'<< /Type /ExtGState /ca 0.055 /CA 0.055 >>');
+  objects.push(PDF_LOGO_OBJECT,PDF_WATERMARK_OBJECT);
   const illustrationId=q.layout.illustration?.include?objects.push(image(ILLUSTRATION_WIDTH,ILLUSTRATION_HEIGHT,ILLUSTRATION_JPEG_HEX)):0;
   const kids:number[]=[];
   pages.forEach((content,i)=>{
     const id=objects.length+1;kids.push(id);
-    const data=content+`BT ${white} rg /F1 8 Tf 1 0 0 1 542 12 Tm (${i+1}/${pages.length}) Tj ET\n`;
+    const data=content+brandFooter(i+1,pages.length,{name:q.layout.company.name,phone:q.layout.company.phone,email:q.layout.company.email,website:q.layout.company.website},esc).join('\n')+'\n';
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${id+1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /Logo 5 0 R ${illustrationId?'/Illustration '+illustrationId+' 0 R':''} >> /ExtGState << /GSWatermark 6 0 R >> >> >>`,`<< /Length ${data.length} >>\nstream\n${data}endstream`);
   });
   objects[1]=`<< /Type /Pages /Kids [${kids.map(k=>k+' 0 R').join(' ')}] /Count ${kids.length} >>`;
