@@ -1,13 +1,11 @@
 import NetInfo from '@react-native-community/netinfo';
 import { SyncOperationResult, SyncStatus } from '@lcw/shared';
-import { DeviceEventEmitter, NativeModules } from 'react-native';
+import { NativeModules } from 'react-native';
 import { offlineDb, SyncMediaRow } from '../database/sqlite';
 import { mobileApiFetch } from '../services/api-client';
 
 interface LcwWorkManagerNative {
-  schedulePeriodicSync(intervalMinutes: number): Promise<boolean>;
-  enqueueConnectedSync(): Promise<boolean>;
-  getLastWorkerRunMs(): Promise<number>;
+  cancelScheduledSync?(): Promise<boolean>;
 }
 
 const workManager = NativeModules.LcwWorkManager as
@@ -63,15 +61,15 @@ class SyncEngine {
   async init(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
-    // Strict Section 11 API optimization: background periodic WorkManager sync
-    // and automatic NetInfo reconnect sync are disabled; sync runs only on explicit user action.
+    // Cancel persisted background jobs from previous APKs; never schedule another.
+    await workManager?.cancelScheduledSync?.().catch(() => {});
   }
 
   async scheduleBackgroundFallback(): Promise<void> {
     // No background auto-upload fallback; pending offline items remain in SQLite until Manual Sync.
   }
 
-  async syncNow(): Promise<{
+  async syncNow(options: { pull?: boolean; push?: boolean; operationIds?: readonly string[]; scope?: 'jobs' | 'materials' | 'notifications' | 'all' } = {}): Promise<{
     synced: number;
     failed: number;
     skippedOffline: boolean;
@@ -80,26 +78,24 @@ class SyncEngine {
       return { synced: 0, failed: 0, skippedOffline: false };
     }
 
-    const net = await NetInfo.fetch();
-    if (!net.isConnected || net.isInternetReachable === false) {
-      await this.scheduleBackgroundFallback();
-      return { synced: 0, failed: 0, skippedOffline: true };
-    }
-
+    // Acquire lock before the first await, including connectivity checks.
     this.isSyncing = true;
     this.notify();
     let synced = 0;
     let failed = 0;
 
     try {
+      const net = await NetInfo.fetch();
+      if (!net.isConnected || net.isInternetReachable === false) return { synced: 0, failed: 0, skippedOffline: true };
       const session = await offlineDb.getSession();
       if (!session) {
         return { synced: 0, failed: 0, skippedOffline: false };
       }
 
-      const allOps = await offlineDb.getAllSyncOperations();
+      const allOps = options.push === false ? [] : await offlineDb.getAllSyncOperations();
       const pendingOps = allOps.filter((op) =>
-        [SyncStatus.PENDING, SyncStatus.FAILED].includes(op.sync_status),
+        [SyncStatus.PENDING, SyncStatus.FAILED].includes(op.sync_status) &&
+        (!options.operationIds || options.operationIds.includes(op.operation_id)),
       );
 
       for (const op of pendingOps) {
@@ -179,9 +175,11 @@ class SyncEngine {
         this.notify();
       }
 
-      // Pull fresh assignments/materials/notifications if technician is verified
+      if (options.pull === false) return { synced, failed, skippedOffline: false };
+      // Pull only requested data, without advancing the global cursor for scoped reads.
       if (session.verificationStatus === 'VERIFIED' && session.isActive) {
-        const qs = session.lastSyncedAt
+        const scope = options.scope || 'all';
+        const qs = scope !== 'all' ? `?scope=${scope}` : session.lastSyncedAt
           ? `?since=${encodeURIComponent(session.lastSyncedAt)}`
           : '';
         const delta = await mobileApiFetch<{
@@ -195,7 +193,7 @@ class SyncEngine {
           materialRequests?: Array<Record<string, unknown>>;
           notifications?: Array<Record<string, unknown>>;
         }>(`/sync/pull${qs}`);
-        await offlineDb.savePulledDelta(delta);
+        await offlineDb.savePulledDelta(delta, scope === 'all');
       } else {
         const verifyStatus = await mobileApiFetch<{
           verificationStatus: string;

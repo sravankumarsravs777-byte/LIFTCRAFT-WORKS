@@ -22,7 +22,7 @@ export const requireAuth: MiddlewareHandler<{
   }
 
   const secret = getJwtAccessSecret(c.env);
-  const payload = await verifyJwtHs256<{ sub?: string; userType?: string }>(
+  const payload = await verifyJwtHs256<{ sub?: string; userType?: string; sessionVersion?: string }>(
     match[1].trim(),
     secret,
   );
@@ -45,6 +45,7 @@ export const requireAuth: MiddlewareHandler<{
     allowedDepartments?: string[];
     userType: string;
     status: string;
+    sessionVersion?: string;
     roleId?: unknown;
     extraPermissions?: string[];
   }>(COLLECTIONS.USERS, { _id: userOid });
@@ -54,6 +55,10 @@ export const requireAuth: MiddlewareHandler<{
   }
   if (user.status !== UserStatus.ACTIVE) {
     return fail(c, 401, 'Account is inactive or suspended', 'UnauthorizedException');
+  }
+
+  if (user.sessionVersion && payload.sessionVersion !== user.sessionVersion) {
+    return fail(c, 401, 'Session revoked', 'UnauthorizedException');
   }
 
   let roleName = 'EMPLOYEE';

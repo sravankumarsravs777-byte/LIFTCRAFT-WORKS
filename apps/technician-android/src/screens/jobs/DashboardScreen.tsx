@@ -66,7 +66,7 @@ export function DashboardScreen({ navigation }: { navigation: any }) {
 
   async function onRefresh() {
     setRefreshing(true);
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ push: false }).catch(() => {});
     await loadCounts();
     setRefreshing(false);
   }

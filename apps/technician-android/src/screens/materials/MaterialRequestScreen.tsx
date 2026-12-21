@@ -103,11 +103,13 @@ export function MaterialRequestScreen({
       });
     }
 
+    let submitted = false;
     if (syncImmediately) {
-      await syncEngine.syncNow().catch(() => {});
+      const result = await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => null);
+      submitted = result?.synced === 1;
     }
     setNotice(
-      syncImmediately
+      submitted
         ? `${mode === 'RETURN' ? 'Material return' : 'Material request'} submitted.`
         : 'Saved as offline draft. Use Manual Sync when ready.',
     );

@@ -82,15 +82,16 @@ export function ExpenseClaimScreen() {
         notes: notes.trim() || undefined,
       },
     });
+    let submitted = false;
     if (syncNow) {
-      await syncEngine.syncNow().catch(() => {});
-      await loadClaims();
+      const result = await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => null);
+      submitted = result?.synced === 1;
     }
     setTitle('');
     setAmount('');
     setNotes('');
     setNotice(
-      syncNow
+      submitted
         ? 'Expense claim submitted for Supervisor review.'
         : 'Expense saved as offline draft. Tap Manual Sync when ready.',
     );

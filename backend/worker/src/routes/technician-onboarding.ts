@@ -1083,7 +1083,7 @@ technicianOnboardingRoutes.patch(
       {
         $set: {
           status: isActive ? UserStatus.ACTIVE : UserStatus.INACTIVE,
-          ...(!isActive ? { refreshTokenHashes: [] } : {}),
+          ...(!isActive ? { refreshTokenHashes: [], sessionVersion: crypto.randomUUID() } : {}),
           updatedAt: new Date(),
         },
       },
@@ -1150,7 +1150,7 @@ technicianOnboardingRoutes.post(
         COLLECTIONS.USERS,
         { _id: technician.userId },
         {
-          $set: { passwordHash, refreshTokenHashes: [], updatedAt: now },
+          $set: { passwordHash, refreshTokenHashes: [], sessionVersion: crypto.randomUUID(), updatedAt: now },
           $unset: { passwordSetupTokenHash: '', passwordSetupExpiresAt: '' },
         },
       ),

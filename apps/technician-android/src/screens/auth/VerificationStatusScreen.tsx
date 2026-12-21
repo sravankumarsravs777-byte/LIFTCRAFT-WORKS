@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { LanguageCompactStrip } from '../../components/LanguageSelector';
@@ -29,19 +29,15 @@ export function VerificationStatusScreen({ navigation }: { navigation: any }) {
   const loadStatus = useCallback(async () => {
     setLoading(true);
     try {
-      await refreshSessionFromServer();
-      const data = await mobileApiFetch<typeof statusData>('/verification/my-status');
+      const data = await mobileApiFetch<NonNullable<typeof statusData> & { isActive: boolean }>('/verification/my-status');
       setStatusData(data);
+      if (data) await refreshSessionFromServer(data);
     } catch {
       // keep cached status offline
     } finally {
       setLoading(false);
     }
   }, [refreshSessionFromServer]);
-
-  useEffect(() => {
-    loadStatus();
-  }, [loadStatus]);
 
   const currentStatus =
     statusData?.verificationStatus || session?.verificationStatus || 'PENDING';

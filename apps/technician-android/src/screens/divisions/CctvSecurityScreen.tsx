@@ -99,8 +99,9 @@ export function CctvSecurityScreen({ navigation }: { navigation: any }) {
 
     await offlineDb.saveLocalAsset(row);
     if (jobs[0]) {
+      const operationId = generateOperationId('cctv-asset');
       await offlineDb.enqueueOperation({
-        operationId: generateOperationId('cctv-asset'),
+        operationId,
         entityType: 'SITE_PROGRESS',
         payload: {
           jobId: jobs[0].id,
@@ -108,7 +109,7 @@ export function CctvSecurityScreen({ navigation }: { navigation: any }) {
           notes: `Security Asset ${row.asset_code} (${row.asset_type}, ${row.floors_or_channels}): ${row.notes || 'Commissioned'}`,
         },
       });
-      await syncEngine.syncNow().catch(() => {});
+      await syncEngine.syncNow({ pull: false, operationIds: [operationId] }).catch(() => {});
     }
 
     setAssetCode('');

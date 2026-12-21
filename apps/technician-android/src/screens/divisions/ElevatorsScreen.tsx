@@ -86,8 +86,9 @@ export function ElevatorsScreen({ navigation }: { navigation: any }) {
 
     await offlineDb.saveLocalAsset(row);
     if (jobs[0]) {
+      const operationId = generateOperationId('elv-asset');
       await offlineDb.enqueueOperation({
-        operationId: generateOperationId('elv-asset'),
+        operationId,
         entityType: 'SITE_PROGRESS',
         payload: {
           jobId: jobs[0].id,
@@ -95,7 +96,7 @@ export function ElevatorsScreen({ navigation }: { navigation: any }) {
           notes: `Elevator Asset ${row.asset_code} (${row.asset_type}, ${row.capacity_or_rating}, ${row.floors_or_channels}): ${row.notes || 'Recorded'}`,
         },
       });
-      await syncEngine.syncNow().catch(() => {});
+      await syncEngine.syncNow({ pull: false, operationIds: [operationId] }).catch(() => {});
     }
 
     setAssetCode('');

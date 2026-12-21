@@ -66,8 +66,9 @@ export function MaintenanceChecklistScreen({
     }
 
     setSaving(true);
+    const operationId = generateOperationId('chk');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('chk'),
+      operationId,
       entityType: 'SITE_REPORT',
       payload: {
         jobId,
@@ -82,7 +83,7 @@ export function MaintenanceChecklistScreen({
         })),
       },
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [operationId] }).catch(() => {});
     setSaving(false);
     navigation.goBack();
   }

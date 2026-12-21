@@ -413,6 +413,7 @@ describe('technician onboarding routes', () => {
       env,
     );
     expect(pinLogin.status).toBe(201);
+    const previousSession = (await pinLogin.json()) as { data: { accessToken: string; refreshToken: string } };
 
     // CRM views technicians list without exposing raw loginPin + downloads full technician PDF dossier
     const techListRes = await app.fetch(
@@ -460,6 +461,23 @@ describe('technician onboarding routes', () => {
     expect(resetPinJson.data.loginPin).toBeUndefined();
     expect(resetPinJson.data.pinConfigured).toBe(true);
     expect(resetPinJson.data.sessionsRevoked).toBe(true);
+    const staleAccess = await app.fetch(new Request('https://api.example.com/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${previousSession.data.accessToken}` },
+    }), env);
+    expect(staleAccess.status).toBe(401);
+    const staleRefresh = await app.fetch(new Request('https://api.example.com/api/v1/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: previousSession.data.refreshToken }),
+    }), env);
+    expect(staleRefresh.status).toBe(401);
+    const oldPinLogin = await app.fetch(new Request('https://api.example.com/api/v1/auth/technician/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobile: '9876543210', pin: '246810' }),
+    }), env);
+    expect(oldPinLogin.status).toBe(401);
+
 
     const newPinLogin = await app.fetch(
       new Request('https://api.example.com/api/v1/auth/technician/login', {

@@ -44,6 +44,7 @@ interface UserRecord {
   mfaEnabled?: boolean;
   mfaSecretEncrypted?: string;
   mfaRecoveryCodeHashes?: string[];
+  sessionVersion?: string;
   refreshTokenHashes?: Array<{
     tokenHash: string;
     deviceId: string;
@@ -137,7 +138,7 @@ async function issueTokens(
 
   const accessTtl = parseExpiresInSeconds(env.JWT_ACCESS_EXPIRES_IN, 900);
   const refreshTtl = parseExpiresInSeconds(env.JWT_REFRESH_EXPIRES_IN, 30 * 86400);
-  const payload = { sub: String(user._id), userType: user.userType };
+  const payload = { sub: String(user._id), userType: user.userType, ...(user.sessionVersion ? { sessionVersion: user.sessionVersion } : {}) };
 
   const accessToken = await signJwtHs256(payload, accessSecret, accessTtl);
   const refreshToken = await signJwtHs256(
@@ -398,7 +399,7 @@ authRoutes.post('/refresh', rateLimit('auth-refresh', 20, 60_000), async (c) => 
     return fail(c, 500, 'JWT_REFRESH_SECRET is not configured');
   }
 
-  const decoded = await verifyJwtHs256<{ sub?: string }>(
+  const decoded = await verifyJwtHs256<{ sub?: string; sessionVersion?: string }>(
     parsed.data.refreshToken,
     refreshSecret,
   );
@@ -420,6 +421,9 @@ authRoutes.post('/refresh', rateLimit('auth-refresh', 20, 60_000), async (c) => 
     return fail(c, 403, 'Account is inactive or suspended', 'ForbiddenException');
   }
 
+  if (user.sessionVersion && decoded.sessionVersion !== user.sessionVersion) {
+    return fail(c, 401, 'Session revoked', 'UnauthorizedException');
+  }
   const incomingHash = await sha256Hex(parsed.data.refreshToken);
   const now = new Date();
   const match = (user.refreshTokenHashes || []).find(

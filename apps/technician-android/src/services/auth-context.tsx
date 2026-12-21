@@ -42,7 +42,7 @@ interface AuthContextValue {
     specializations: BusinessDivision[];
     consentAccepted: boolean;
   }) => Promise<void>;
-  refreshSessionFromServer: () => Promise<void>;
+  refreshSessionFromServer: (loadedStatus?: { verificationStatus: string; isActive: boolean }) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -181,7 +181,6 @@ export function TechnicianAuthProvider({
       setSessionNotice(null);
       setSession(nextSession);
       await syncEngine.init();
-      await syncEngine.syncNow().catch(() => {});
     },
     [],
   );
@@ -233,10 +232,10 @@ export function TechnicianAuthProvider({
     [],
   );
 
-  const refreshSessionFromServer = useCallback(async () => {
+  const refreshSessionFromServer = useCallback(async (loadedStatus?: { verificationStatus: string; isActive: boolean }) => {
     const current = await offlineDb.getSession();
     if (!current) return;
-    const status = await mobileApiFetch<{
+    const status = loadedStatus ?? await mobileApiFetch<{
       verificationStatus: string;
       isActive: boolean;
     }>('/verification/my-status');
@@ -247,9 +246,7 @@ export function TechnicianAuthProvider({
     };
     await offlineDb.saveSession(updated);
     setSession(updated);
-    if (updated.verificationStatus === 'VERIFIED' && updated.isActive) {
-      await syncEngine.syncNow().catch(() => {});
-    }
+    // Verification refresh does not trigger an unrelated sync.
   }, []);
 
   const logout = useCallback(async () => {

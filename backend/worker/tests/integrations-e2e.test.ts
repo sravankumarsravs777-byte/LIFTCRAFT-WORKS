@@ -888,6 +888,22 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     expect(pullJson.data.jobs[0].projectId.title).toBe('Apollo Lift Modernization');
     expect(pullJson.data.notifications.some((n) => n.isRead === false)).toBe(true);
 
+    expect(JSON.stringify(pullJson.data)).not.toMatch(/"pinHash"|"pinEncrypted"|"passwordHash"|"budget"/);
+    const notificationsOnly = await app.request(
+      'https://api.test/api/v1/sync/pull?scope=notifications',
+      { headers: { Authorization: `Bearer ${techToken}` } }, env,
+    );
+    expect(notificationsOnly.status).toBe(200);
+    const scoped = (await notificationsOnly.json()) as { data: { jobs: unknown[]; materialRequests: unknown[]; notifications: unknown[] } };
+    expect(scoped.data.jobs).toEqual([]);
+    expect(scoped.data.materialRequests).toEqual([]);
+    expect(scoped.data.notifications.length).toBeGreaterThan(0);
+    const invalidScope = await app.request(
+      'https://api.test/api/v1/sync/pull?scope=invalid',
+      { headers: { Authorization: `Bearer ${techToken}` } }, env,
+    );
+    expect(invalidScope.status).toBe(400);
+
     // 9. Android Sync Push (idempotent) + auto Attendance + Site Timeline + Material Dispatch
     const nowIso = new Date().toISOString();
     const pushPayload = {

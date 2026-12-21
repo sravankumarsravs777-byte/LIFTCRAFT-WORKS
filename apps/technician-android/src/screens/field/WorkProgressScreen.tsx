@@ -33,8 +33,9 @@ export function WorkProgressScreen({
   async function handleSave() {
     setSaving(true);
     const fix = await captureSingleGpsFix().catch(() => null);
+    const operationId = generateOperationId('prog');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('prog'),
+      operationId,
       entityType: 'SITE_PROGRESS',
       payload: {
         jobId,
@@ -51,7 +52,7 @@ export function WorkProgressScreen({
             : undefined,
       },
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [operationId] }).catch(() => {});
     setSaving(false);
     navigation.goBack();
   }

@@ -311,16 +311,17 @@ class OfflineDatabase {
     jobs?: Array<Record<string, unknown>>;
     materialRequests?: Array<Record<string, unknown>>;
     notifications?: Array<Record<string, unknown>>;
-  }): Promise<void> {
+  }, advanceCursor = true): Promise<void> {
     await this.ensureReady();
 
     if (delta.technician) {
       await this.exec(
-        `UPDATE cached_session SET verification_status = ?, is_active = ?, preferred_language = COALESCE(?, preferred_language), last_synced_at = ? WHERE id = 1;`,
+        `UPDATE cached_session SET verification_status = ?, is_active = ?, preferred_language = COALESCE(?, preferred_language), last_synced_at = CASE WHEN ? THEN ? ELSE last_synced_at END WHERE id = 1;`,
         [
           delta.technician.verificationStatus,
           delta.technician.isActive ? 1 : 0,
           delta.technician.preferredLanguage || null,
+          advanceCursor ? 1 : 0,
           delta.serverTimestamp,
         ],
       );

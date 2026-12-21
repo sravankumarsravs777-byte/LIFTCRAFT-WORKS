@@ -34,7 +34,7 @@ export function NotificationsScreen() {
 
   async function onRefresh() {
     setRefreshing(true);
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ push: false, scope: 'notifications' }).catch(() => {});
     await load();
     setRefreshing(false);
   }

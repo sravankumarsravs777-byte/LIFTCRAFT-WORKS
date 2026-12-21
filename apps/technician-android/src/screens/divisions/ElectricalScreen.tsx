@@ -92,8 +92,9 @@ export function ElectricalScreen({ navigation }: { navigation: any }) {
 
     await offlineDb.saveLocalAsset(row);
     if (jobs[0]) {
+      const operationId = generateOperationId('elec-asset');
       await offlineDb.enqueueOperation({
-        operationId: generateOperationId('elec-asset'),
+        operationId,
         entityType: 'SITE_PROGRESS',
         payload: {
           jobId: jobs[0].id,
@@ -101,7 +102,7 @@ export function ElectricalScreen({ navigation }: { navigation: any }) {
           notes: `Electrical ${row.asset_code} (${row.asset_type}, ${row.capacity_or_rating}): LOTO & PPE confirmed. ${row.notes}`,
         },
       });
-      await syncEngine.syncNow().catch(() => {});
+      await syncEngine.syncNow({ pull: false, operationIds: [operationId] }).catch(() => {});
     }
 
     setAssetCode('');

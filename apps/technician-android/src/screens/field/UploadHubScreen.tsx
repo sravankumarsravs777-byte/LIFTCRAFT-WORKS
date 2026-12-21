@@ -54,7 +54,7 @@ export function UploadHubScreen({ navigation }: { navigation: any }) {
     for (const opId of new Set(failedOps)) {
       await offlineDb.retryOperation(opId);
     }
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [...new Set(failedOps)] }).catch(() => {});
     await load();
     setSyncing(false);
   }

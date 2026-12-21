@@ -164,7 +164,16 @@ async function populateJobsForMobile(
     const site = siteMap.get(String(job.siteId));
     const project = projectMap.get(String(job.projectId));
     return {
-      ...serialized,
+      _id: serialized._id,
+      jobCode: serialized.jobCode,
+      title: serialized.title,
+      description: serialized.description,
+      priority: serialized.priority,
+      status: serialized.status,
+      checklistTemplate: serialized.checklistTemplate,
+      updatedAt: serialized.updatedAt,
+      division: serialized.division,
+      jobType: serialized.jobType,
       assignedToSelf: true,
       siteId: site || serialized.siteId,
       projectId: project || serialized.projectId,
@@ -1200,7 +1209,10 @@ syncRoutes.get('/sync/pull', async (c) => {
   const actor = c.get('user')!;
   const techOid = toObjectId(actor.technicianId!)!;
   const userOid = toObjectId(actor.userId)!;
-  const sinceRaw = c.req.query('since');
+  const requestedScope = c.req.query('scope') || 'all';
+  if (!['all', 'jobs', 'materials', 'notifications'].includes(requestedScope)) return fail(c, 400, 'Invalid sync scope', 'BadRequestException');
+  const include = (scope: string) => requestedScope === 'all' || requestedScope === scope;
+  const sinceRaw = requestedScope === 'all' ? c.req.query('since') : undefined;
   const sinceDate = sinceRaw ? new Date(sinceRaw) : undefined;
   const updatedFilter =
     sinceDate && !Number.isNaN(sinceDate.getTime())
@@ -1210,36 +1222,29 @@ syncRoutes.get('/sync/pull', async (c) => {
   const db = new WorkerDb(c.env);
   const [technician, jobs, materialRequests, notifications] = await Promise.all([
     db.findOne<Record<string, unknown>>(COLLECTIONS.TECHNICIANS, { _id: techOid }),
-    db.find<JobDoc>(COLLECTIONS.JOBS, {
+    include('jobs') ? db.find<JobDoc>(COLLECTIONS.JOBS, {
       activeTechnicianIds: techOid,
       ...updatedFilter,
-    }),
-    db.find<Record<string, unknown>>(COLLECTIONS.MATERIAL_REQUESTS, {
+    }) : Promise.resolve([]),
+    include('materials') ? db.find<Record<string, unknown>>(COLLECTIONS.MATERIAL_REQUESTS, {
       requestedByTechnicianId: techOid,
       ...updatedFilter,
-    }),
-    db.find<Record<string, unknown>>(
+    }) : Promise.resolve([]),
+    include('notifications') ? db.find<Record<string, unknown>>(
       COLLECTIONS.NOTIFICATIONS,
       { recipientUserId: userOid },
       { sort: { createdAt: -1 }, limit: 30 },
-    ),
+    ) : Promise.resolve([]),
   ]);
 
   const populatedJobs = await populateJobsForMobile(db, jobs);
-  let safeTechnician: Record<string, unknown> | undefined;
-  if (technician) {
-    const {
-      pinEncrypted: _pinEncrypted,
-      passwordHash: _passwordHash,
-      resetTokenHash: _resetTokenHash,
-      mfaSecretEncrypted: _mfaSecret,
-      mfaPendingSecretEncrypted: _mfaPending,
-      mfaRecoveryCodeHashes: _mfaRecovery,
-      refreshTokenHashes: _refreshHashes,
-      ...restTech
-    } = serializeDoc(technician) as Record<string, unknown>;
-    safeTechnician = restTech;
-  }
+  // Allowlist only session fields used by the APK; never return hashes or private dossier data.
+  const safeTechnician = technician ? {
+    verificationStatus: technician.verificationStatus,
+    isActive: technician.isActive,
+    preferredLanguage: technician.preferredLanguage,
+    specializations: technician.specializations,
+  } : undefined;
 
   return ok(c, {
     serverTimestamp: new Date().toISOString(),
