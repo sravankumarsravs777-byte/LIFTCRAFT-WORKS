@@ -15,6 +15,7 @@ import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { KpiCard } from '../../components/KpiCard';
 import { Modal } from '../../components/Modal';
+import { DocumentEditorFrame } from '../../components/DocumentPaper';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TableFilters } from '../../components/ui/TableFilters';
@@ -1166,7 +1167,7 @@ export default function FinancePage() {
         title="Create Manual / Tax / Proforma Invoice"
         onClose={() => setInvModalOpen(false)}
       >
-        <form onSubmit={handleCreateInvoice} className="space-y-3">
+        <form onSubmit={handleCreateInvoice} className="space-y-3"><DocumentEditorFrame title="Invoice" subtitle={String(invType||'').replace(/_/g,' ')}>
           <div className="flex gap-4 rounded-lg bg-lcw-bg p-2.5 text-xs font-bold text-lcw-navy">
             <label className="flex items-center gap-1.5">
               <input
@@ -1340,7 +1341,7 @@ export default function FinancePage() {
           >
             {invSaveAsDraft ? 'Save Invoice Draft' : 'Issue Official Invoice'}
           </button>
-        </form>
+        </DocumentEditorFrame></form>
       </Modal>
 
       {/* Advance Request Modal */}
@@ -1349,7 +1350,7 @@ export default function FinancePage() {
         title="Create Advance Payment Request"
         onClose={() => setAdvModalOpen(false)}
       >
-        <form onSubmit={handleCreateAdvance} className="space-y-3">
+        <form onSubmit={handleCreateAdvance} className="space-y-3"><DocumentEditorFrame title="Advance Request" subtitle={String(advTitle||'').replace(/_/g,' ')}>
           <select
             required
             value={advCustomerId}
@@ -1432,7 +1433,7 @@ export default function FinancePage() {
           >
             Save Advance Request
           </button>
-        </form>
+        </DocumentEditorFrame></form>
       </Modal>
 
       {/* Record Payment Modal (Invoice or Advance) */}
@@ -1451,7 +1452,7 @@ export default function FinancePage() {
         }}
       >
         {(payTargetInvoice || payTargetAdvance) && (
-          <form onSubmit={handleRecordPayment} className="space-y-4">
+          <form onSubmit={handleRecordPayment} className="space-y-4"><DocumentEditorFrame title="Customer Payment Receipt" subtitle={String(payTargetInvoice?.invoiceCode || payTargetAdvance?.advanceCode||'').replace(/_/g,' ')}>
             <p className="text-xs font-semibold text-slate-600">
               Remaining Balance Due: Rs.{' '}
               {(
@@ -1502,7 +1503,7 @@ export default function FinancePage() {
             >
               Issue Official Receipt (`LCW-RCP-...`)
             </button>
-          </form>
+          </DocumentEditorFrame></form>
         )}
       </Modal>
 
@@ -1517,7 +1518,7 @@ export default function FinancePage() {
         onClose={() => setRefundTarget(null)}
       >
         {refundTarget && (
-          <form onSubmit={handleRecordRefund} className="space-y-3">
+          <form onSubmit={handleRecordRefund} className="space-y-3"><DocumentEditorFrame title="Refund Voucher" subtitle={String(refundTarget?.receiptCode || refundTarget?.paymentCode||'').replace(/_/g,' ')}>
             <input
               type="number"
               min="0.01"
@@ -1554,7 +1555,7 @@ export default function FinancePage() {
             >
               Authorize & Record Refund
             </button>
-          </form>
+          </DocumentEditorFrame></form>
         )}
       </Modal>
 

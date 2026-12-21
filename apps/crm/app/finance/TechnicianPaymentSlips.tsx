@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
+import { DocumentEditorFrame } from '../../components/DocumentPaper';
 import { apiFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
 
 interface Assignment {
@@ -101,7 +102,7 @@ export function TechnicianPaymentSlips({ canWrite }: { canWrite: boolean }) {
             <label className="text-sm font-semibold text-lcw-navy">Job code (optional)<input value={jobCode} onChange={e => { setJobCode(e.target.value); clearLookup(); }} placeholder="LCW-JOB-…" className={field + ' mt-1'} /></label>
             <button type="button" disabled={busy || !projectCode.trim()} onClick={loadAssignments} className={primary + ' self-end'}>Find assigned technicians</button>
           </div>
-          {lookup && <form onSubmit={issue} className="mt-5 grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+          {lookup && <form onSubmit={issue} className="mt-5"><DocumentEditorFrame title="Technician Payment Slip" subtitle={lookup.projectCode}><div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2"><p className="font-bold text-lcw-navy">{lookup.projectCode} — {lookup.projectTitle}</p><p className="text-xs text-slate-500">{lookup.assignments.length} eligible assignments</p></div>
             <label className="sm:col-span-2 text-sm font-semibold">Assigned technician and job<select required value={assignmentId} onChange={e => setAssignmentId(e.target.value)} className={field + ' mt-1'}><option value="">Select assignment</option>{lookup.assignments.map(a => <option key={a.assignmentId} value={a.assignmentId}>{a.technicianName} ({a.technicianCode}) · {a.jobCode} · {a.jobTitle} · {a.assignmentStatus}</option>)}</select></label>
             <label className="text-sm font-semibold">Amount paid (INR)<input required type="text" inputMode="decimal" pattern="[0-9]{1,8}(\.[0-9]{1,2})?" value={amount} onChange={e => setAmount(e.target.value)} className={field + ' mt-1'} placeholder="2500.00" /></label>
@@ -114,7 +115,7 @@ export function TechnicianPaymentSlips({ canWrite }: { canWrite: boolean }) {
               <button disabled={busy || !selected} className={primary}>Issue payment slip</button>
               {selected && <span className="text-sm text-slate-600">For {selected.technicianName} · {selected.jobCode}</span>}
             </div>
-          </form>}
+          </div></DocumentEditorFrame></form>}
         </div>}
         {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {notice && <p role="status" className="mt-4 rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}

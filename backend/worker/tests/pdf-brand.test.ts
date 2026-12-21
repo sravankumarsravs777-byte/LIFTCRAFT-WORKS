@@ -35,3 +35,14 @@ describe('LCW universal document identity', () => {
     expect(pdf).toContain('Page ' + total + ' of ' + total);
   });
 });
+
+describe('LCW reference document sections',()=>{
+  it('renders party, actual item data, grand total, terms, and page numbers',()=>{
+    const pdf=new TextDecoder().decode(buildLcwPdfBytes({
+      title:'TAX INVOICE',documentCode:'LCW-TEST-DRAFT',division:'ELECTRICAL',
+      party:['Demo customer','Sample address'],metadata:[['Date','21 Dec 2026']],lines:[],
+      sections:[{title:'Invoice Items',columns:['Sl. No.','Description','Amount (INR)'],rows:[['1','Cable installation','Rs. 1,000.00']],summary:[['Sub Total','Rs. 1,000.00'],['GST','Rs. 180.00']],total:'Rs. 1,180.00'},{title:'Terms & Conditions (Summary)',paragraphs:['Test payment terms']}],
+    }));
+    for(const text of ['Demo customer','Cable installation','Rs. 1,180.00','Test payment terms','ELECTRICAL SERVICES','Page 1 of 1'])expect(pdf).toContain(text);
+  });
+});

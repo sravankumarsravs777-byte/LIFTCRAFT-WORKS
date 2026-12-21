@@ -12,7 +12,8 @@ import {
   type QuoteLayout,
   type QuoteCompany,
 } from '@lcw/shared';
-import { QuotationConfiguration, QuotationLivePreview, QuotationPricingMode, QuotationPdfSettings } from '../../components/quotations/QuotationConfiguration';
+import { QuotationConfiguration, QuotationPricingMode, QuotationPdfSettings } from '../../components/quotations/QuotationConfiguration';
+import { DocumentEditorFrame, documentSectionHeading } from '../../components/DocumentPaper';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
@@ -148,6 +149,8 @@ export default function QuotationsPage() {
     '',
   );
   const [layout, setLayout] = useState<QuoteLayout>(freshQuoteLayout);
+  const divisionDrafts=useRef<Partial<Record<BusinessDivision,QuoteLayout>>>({});
+  function changeDivision(next:BusinessDivision){if(next===division)return;divisionDrafts.current[division]=layout;const target=divisionDrafts.current[next]||freshQuoteLayout(next);setLayout({...target,company:layout.company,pricingMode:layout.pricingMode,includeScope:layout.includeScope,includeTerms:layout.includeTerms,includeSignature:layout.includeSignature,includeCustomerContact:layout.includeCustomerContact,engineeringReviewed:false});setDivision(next);}
   const [editingId, setEditingId] = useState<string|null>(null);
   const [submitting,setSubmitting] = useState(false);
   const [draftPreview,setDraftPreview] = useState<Record<string,unknown>|null>(null);
@@ -186,13 +189,13 @@ export default function QuotationsPage() {
     items:layout.pricingMode==='technical'?items.filter(i=>i.description.trim()):items,
   });
   async function startNew(){
-    setStep(0);setDivision(BusinessDivision.LIFTS_ELEVATORS);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
+    divisionDrafts.current={};setStep(0);setDivision(BusinessDivision.LIFTS_ELEVATORS);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
     const next=freshQuoteLayout();setLayout(next);setCreateOpen(true);
     try{const company=await apiFetch<QuoteCompany>('/quotations/company-profile');setLayout(prev=>({...prev,company}));}catch{/* shared brand defaults remain */}
   }
   function editQuote(q:QuotationRecord, duplicate=false){
-    setStep(0);setEditingId(duplicate?null:q._id);setCustomerMode('existing');setCustomerId(q.customerId?._id||'');setProjectId(q.projectId?._id||'');setTitle(q.title);setDivision(q.division);setProjectDescription(q.projectDescription||'');setNotes(q.notes||'');setTermsAndConditions(q.termsAndConditions||'');setValidUntil(q.validUntil?.slice(0,10)||'');setDiscountPercent(String(q.discountPercent));setGstRatePercent(String(q.gstRatePercent));setItems(q.items.length?q.items.map(({itemType,description,quantity,unit,unitPrice})=>({itemType,description,quantity,unit,unitPrice})): [{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);
-    setLayout({... (q.layout||freshQuoteLayout()),engineeringReviewed:false});setSelected(null);setFormError('');setCreateOpen(true);
+    divisionDrafts.current={};setStep(0);setEditingId(duplicate?null:q._id);setCustomerMode('existing');setCustomerId(q.customerId?._id||'');setProjectId(q.projectId?._id||'');setTitle(q.title);setDivision(q.division);setProjectDescription(q.projectDescription||'');setNotes(q.notes||'');setTermsAndConditions(q.termsAndConditions||'');setValidUntil(q.validUntil?.slice(0,10)||'');setDiscountPercent(String(q.discountPercent));setGstRatePercent(String(q.gstRatePercent));setItems(q.items.length?q.items.map(({itemType,description,quantity,unit,unitPrice})=>({itemType,description,quantity,unit,unitPrice})): [{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);
+    setLayout({... (q.layout||freshQuoteLayout(q.division)),engineeringReviewed:false});setSelected(null);setFormError('');setCreateOpen(true);
   }
   async function saveCompany(){try{await apiFetch('/quotations/company-profile',{method:'PUT',body:JSON.stringify(layout.company)});setFormError('Company default saved.');}catch(err){setFormError(err instanceof Error?err.message:'Unable to save company details');}}
   function stepError(index:number):string {
@@ -441,10 +444,9 @@ export default function QuotationsPage() {
             {stages.map((name,i)=><button key={name} type="button" onClick={()=>goStep(i)} aria-current={step===i?'step':undefined} className={'flex items-center gap-2 rounded-lg px-3 py-3 text-left text-xs font-bold sm:text-sm '+(step===i?'bg-lcw-navy text-white':'bg-white text-lcw-navy hover:bg-sky-50')}><span className={'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs '+(step===i?'bg-lcw-blue text-white':i<step?'bg-sky-100 text-lcw-blue':'bg-slate-100 text-slate-500')}>{i<step?'✓':i+1}</span>{name}</button>)}
           </nav>
           {formError && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{formError}</div>}
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          <div className="min-w-0 space-y-4">
+          <DocumentEditorFrame title="Quotation" division={division} subtitle="Technical & commercial proposal"><div className="min-w-0 space-y-4">
           {step===0&&<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
-          <h3 className="text-base font-bold text-lcw-navy">Customer & project</h3>
+          <h3 className={documentSectionHeading}>Customer & Project Details</h3>
           <div className="flex flex-wrap items-center gap-3 rounded-lg bg-lcw-bg p-2.5 text-xs">
             <label className="flex items-center gap-1.5 font-bold text-lcw-navy">
               <input
@@ -540,7 +542,7 @@ export default function QuotationsPage() {
             <label className="text-xs font-bold text-lcw-navy">Division *</label>
             <select
               value={division}
-              onChange={(e) => setDivision(e.target.value as BusinessDivision)}
+              onChange={(e) => changeDivision(e.target.value as BusinessDivision)}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
               {Object.values(BusinessDivision).map((d) => (
@@ -572,9 +574,9 @@ export default function QuotationsPage() {
           />
 
           </section>}
-          {step===1&&<QuotationConfiguration layout={layout} onChange={setLayout}/>}
+          {step===1&&<QuotationConfiguration layout={layout} onChange={setLayout} division={division}/>}
           {step===2&&<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
-          <h3 className="text-base font-bold text-lcw-navy">Pricing & commercial terms</h3>
+          <h3 className={documentSectionHeading}>Commercial Offer</h3>
           <QuotationPricingMode layout={layout} onChange={setLayout}/>
           {layout.pricingMode !== 'technical' && <div className="space-y-3"><div className="space-y-2 rounded-lg border border-slate-200 p-3">
             <div className="flex items-center justify-between">
@@ -679,7 +681,7 @@ export default function QuotationsPage() {
 
           </section>}
           {step===3&&<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
-          <h3 className="text-base font-bold text-lcw-navy">Review and generate PDF</h3>
+          <h3 className={documentSectionHeading}>Terms, Signatures & PDF</h3>
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Customer</p><p className="font-semibold text-lcw-navy">{customerMode==='new'?newCustName:customers.find(c=>c._id===customerId)?.name||'Linked project'}</p></div>
             <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Selected specifications</p><p className="font-semibold text-lcw-navy">{visibleQuoteSections(layout).reduce((n,s)=>n+s.fields.length,0)} fields · {visibleQuoteSections(layout).length} sections</p></div>
@@ -696,13 +698,12 @@ export default function QuotationsPage() {
 
           </section>}
           </div>
-          <QuotationLivePreview layout={layout} title={title} customer={customerMode==='new'?newCustName:customers.find(c=>c._id===customerId)?.name||''} scope={projectDescription} terms={termsAndConditions} items={items} discount={Number(discountPercent)||0} gst={Number(gstRatePercent)||0} validUntil={validUntil}/>
-          </div>
+          </DocumentEditorFrame>
           <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 p-3 shadow-sm">
             <button type="button" onClick={()=>goStep(step-1)} disabled={step===0} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-lcw-navy disabled:opacity-40">← Back</button>
             <div className="flex flex-wrap gap-2">
               <button type="submit" disabled={submitting} className="rounded-lg border border-lcw-navy px-4 py-2.5 text-sm font-bold text-lcw-navy hover:bg-slate-50 disabled:opacity-50">{submitting?'Saving…':'Save draft'}</button>
-              {step<3?<button type="button" onClick={()=>goStep(step+1)} className="rounded-lg bg-lcw-blue px-4 py-2.5 text-sm font-bold text-white hover:bg-lcw-navy">Continue to {stages[step+1]} →</button>:<button type="button" onClick={previewDraft} className="rounded-lg bg-lcw-blue px-4 py-2.5 text-sm font-bold text-white hover:bg-lcw-navy">Preview PDF</button>}
+              {step<3?<button type="button" onClick={()=>goStep(step+1)} className="rounded-lg bg-lcw-blue px-4 py-2.5 text-sm font-bold text-white hover:bg-lcw-navy">Continue to {stages[step+1]} →</button>:<button type="button" onClick={previewDraft} className="rounded-lg bg-lcw-blue px-4 py-2.5 text-sm font-bold text-white hover:bg-lcw-navy">Generate PDF</button>}
             </div>
           </div>
         </form>

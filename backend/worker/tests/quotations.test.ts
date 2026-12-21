@@ -99,3 +99,14 @@ describe('Dynamic quotation content',()=>{
     expect(pdf).toContain('Term 89');
   });
 });
+
+describe('Division specific quotation creation',()=>{
+  it('uses only the selected division catalog and preserves an empty template',()=>{
+    const cctv=freshQuoteLayout('CCTV_SECURITY'), electrical=freshQuoteLayout('ELECTRICAL');
+    expect(cctv.sections.map(s=>s.id)).toContain('cctv');
+    expect(electrical.sections.map(s=>s.id)).toContain('electrical');
+    expect(cctv.sections.map(s=>s.id)).not.toContain('elevator');
+    expect(electrical.sections.map(s=>s.id)).not.toContain('cctv');
+    expect(cctv.sections.every(s=>s.fields.every(f=>f.value===''))).toBe(true);
+  });
+});

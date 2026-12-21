@@ -38,7 +38,7 @@ type Doc=Record<string,unknown>;
 function bad(message:string):never {throw new HttpApiError(400,message);}
 const oid=(id:unknown)=>typeof id==='string'?toObjectId(id):id instanceof ObjectId?id:null;
 const customerRef=(doc:Doc)=>oid(doc.customerId) || oid((doc.customerId as Doc|undefined)?._id);
-function oldLayout(doc:Doc):QuoteLayout {const parsed=layoutSchema.safeParse(doc.layout);return parsed.success?parsed.data:freshQuoteLayout();}
+function oldLayout(doc:Doc):QuoteLayout {const parsed=layoutSchema.safeParse(doc.layout);return parsed.success?parsed.data:freshQuoteLayout(String(doc.division||''));}
 function pricingOf(doc:Doc){
   const lines=z.array(lineSchema).max(100).safeParse(doc.items);
   if(!lines.success) return computeQuotePrice([],0,0);
@@ -80,7 +80,7 @@ async function resolveCustomer(db:WorkerDb,p:Payload,actor:string,create:boolean
   return customer;
 }
 function makePayload(p:Payload,customer:Doc){
-  return {customerId:customer._id,projectId:p.projectId?oid(p.projectId):null,title:p.title,division:p.division,projectDescription:p.projectDescription||'',termsAndConditions:p.termsAndConditions||'',notes:p.notes||'',validUntil:p.validUntil?new Date(p.validUntil):null,layout:p.layout||freshQuoteLayout(),...computeQuotePrice(p.items,p.discountPercent,p.gstRatePercent)};
+  return {customerId:customer._id,projectId:p.projectId?oid(p.projectId):null,title:p.title,division:p.division,projectDescription:p.projectDescription||'',termsAndConditions:p.termsAndConditions||'',notes:p.notes||'',validUntil:p.validUntil?new Date(p.validUntil):null,layout:p.layout||freshQuoteLayout(p.division),...computeQuotePrice(p.items,p.discountPercent,p.gstRatePercent)};
 }
 function pdfData(doc:Doc,customer:Doc|null,draft:boolean):QuotationPdfData {
   return {quotationCode:String(doc.quotationCode||'Draft'),version:Number(doc.version||1),title:String(doc.title||'Quotation'),division:String(doc.division||''),customer:{name:String(customer?.name||'Customer'),companyName:String(customer?.companyName||''),billingAddress:String(customer?.billingAddress||''),primaryMobile:String(customer?.primaryMobile||''),email:String(customer?.email||'')},createdAt:String(doc.createdAt||new Date()),validUntil:doc.validUntil?String(doc.validUntil):undefined,projectDescription:typeof doc.projectDescription==='string'?doc.projectDescription:undefined,termsAndConditions:typeof doc.termsAndConditions==='string'?doc.termsAndConditions:undefined,layout:oldLayout(doc),...pricingOf(doc),draft};

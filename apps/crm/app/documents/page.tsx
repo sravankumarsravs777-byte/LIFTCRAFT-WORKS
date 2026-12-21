@@ -15,6 +15,7 @@ import {
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
+import { DocumentEditorFrame, documentSectionHeading } from '../../components/DocumentPaper';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TableFilters } from '../../components/ui/TableFilters';
@@ -534,7 +535,7 @@ export default function DocumentsRepositoryPage() {
   return (
     <CrmShell
       title="Document Studio & Central Repository"
-      subtitle="Create & preview A4 branded PDFs (Quotations, Tax/Milestone/Final Invoices, Advances, Agreements) or manage uploaded PDFs with version history"
+      subtitle="Create branded A4 documents or manage uploaded PDFs."
       actions={
         hasPermission('projects.write') && (
           <button
@@ -568,7 +569,7 @@ export default function DocumentsRepositoryPage() {
               : 'border border-slate-300 bg-white text-lcw-navy'
           }`}
         >
-          PDF Creation Studio & Preview
+          PDF Creation Studio
         </button>
         <button
           type="button"
@@ -585,7 +586,8 @@ export default function DocumentsRepositoryPage() {
 
       {tab === 'studio' && <button type="button" onClick={() => void loadFormOptions(true)} className="mb-4 rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load customer, project & terms options</button>}
       {tab === 'studio' ? (
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <DocumentEditorFrame title={buildPreviewRequest().documentTitle} division={division} subtitle="Document Details"><div className="space-y-4">
+          <h3 className={documentSectionHeading}>Document & Project Details</h3>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="text-xs font-bold text-lcw-navy">Document Type *</label>
@@ -633,6 +635,7 @@ export default function DocumentsRepositoryPage() {
             </div>
           </div>
 
+          <h3 className={documentSectionHeading}>Customer Details</h3>
           <div className="flex flex-wrap gap-4 rounded-lg bg-lcw-bg p-2.5 text-xs font-bold text-lcw-navy">
             <label className="flex items-center gap-1.5">
               <input
@@ -859,6 +862,7 @@ export default function DocumentsRepositoryPage() {
             />
           </div>
 
+          <h3 className={documentSectionHeading}>Terms & Conditions (Summary)</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <textarea
               rows={3}
@@ -895,7 +899,7 @@ export default function DocumentsRepositoryPage() {
               }}
               className="rounded-lg border border-lcw-navy px-4 py-2 text-xs font-bold text-lcw-navy hover:bg-lcw-bg"
             >
-              Preview A4 PDF
+              Generate PDF
             </button>
             <button
               type="button"
@@ -914,7 +918,7 @@ export default function DocumentsRepositoryPage() {
               {busy ? 'Issuing...' : 'Issue Official Document (LCW-...)'}
             </button>
           </div>
-        </div>
+        </div></DocumentEditorFrame>
       ) : (
         <DataTable
           columns={columns}

@@ -10,6 +10,7 @@ import {
   UserRole,
 } from '@lcw/shared';
 import { CrmShell } from '../../../components/CrmShell';
+import { DocumentEditorFrame } from '../../../components/DocumentPaper';
 import { PdfPreviewModal } from '../../../components/PdfPreviewModal';
 import { StatusBadge } from '../../../components/StatusBadge';
 import {
@@ -751,10 +752,10 @@ function AgreementEditorInner() {
           <button
             type="button"
             disabled={saving}
-            onClick={() => setPreviewPayload(buildSavePayload())}
+            onClick={() => setPreviewPayload({...buildSavePayload(),pdfCustomer:customers.find(c=>c._id===customerId)})}
             className="rounded-lg border border-lcw-navy px-3.5 py-2 text-xs font-bold text-lcw-navy hover:bg-slate-50"
           >
-            Preview A4 PDF
+            Generate PDF
           </button>
           <button
             type="button"
@@ -843,7 +844,7 @@ function AgreementEditorInner() {
           </aside>
 
           {/* Right Step Content */}
-          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-9">
+          <div className="min-w-0 lg:col-span-9"><DocumentEditorFrame title="Agreement" division={String(agreementType)} subtitle={agreementCode}>
             {/* STEP 1 */}
             {step === 1 && (
               <div className="space-y-4">
@@ -2540,10 +2541,10 @@ function AgreementEditorInner() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPreviewPayload(buildSavePayload())}
+                    onClick={() => setPreviewPayload({...buildSavePayload(),pdfCustomer:customers.find(c=>c._id===customerId)})}
                     className="rounded-lg border border-lcw-navy px-4 py-2 text-xs font-bold text-lcw-navy"
                   >
-                    Preview & Print A4 PDF
+                    Generate & Print PDF
                   </button>
                 </div>
               </div>
@@ -2571,7 +2572,7 @@ function AgreementEditorInner() {
                 Next Step
               </button>
             </div>
-          </div>
+          </DocumentEditorFrame></div>
         </div>
       )}
 

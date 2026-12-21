@@ -48,6 +48,25 @@ const catalog: [string, string, [string, string][]][] = [
   ['commercial','Commercial terms',[['payment','Payment schedule'],['delivery','Delivery'],['installationSchedule','Installation schedule'],['warranty','Warranty'],['amc','AMC'],['exclusions','Scope / exclusions'],['responsibilities','Customer responsibilities']]],
 
 ];
+const cctvCatalog: typeof catalog = [
+ ['project','Project details',[['building','Building type'],['address','Site address'],['installation','Installation type'],['location','Installation location']]],
+ ['cctv','CCTV & surveillance specifications',[['system','System type (IP / analogue)'],['cameraType','Camera type'],['resolution','Resolution'],['cameraCount','Camera quantity'],['lens','Lens / coverage'],['nightVision','Night vision'],['outdoor','Weather protection'],['locations','Camera locations']]],
+ ['recording','Recorder & storage',[['recorder','DVR / NVR model'],['channels','Channels'],['storage','Storage capacity'],['retention','Recording retention'],['monitor','Monitor / display'],['remote','Remote access']]],
+ ['network','Network & power',[['cabling','Cable type'],['poe','PoE switch'],['power','Power supply'],['ups','UPS / backup'],['conduit','Conduit / accessories']]],
+ ['security','Access & security',[['access','Access control'],['alarm','Alarm system'],['intercom','Intercom'],['testing','Testing & handover']]],
+ catalog[catalog.length-1],
+];
+const electricalCatalog: typeof catalog = [
+ ['project','Project details',[['building','Building type'],['address','Site address'],['installation','Installation type'],['location','Installation location']]],
+ ['electrical','Electrical specifications',[['scope','Scope of work'],['supply','Supply / voltage'],['load','Connected load'],['wiring','Wiring specification'],['cables','Cable specification'],['conduit','Conduits'],['switches','Switches & sockets'],['lighting','Lighting & fixtures']]],
+ ['distribution','Distribution & panels',[['db','Distribution boards'],['panel','Electrical panels'],['protection','MCB / MCCB / RCCB'],['metering','Metering'],['backup','Backup power']]],
+ ['protection','Earthing & safety',[['earthing','Earthing arrangement'],['surge','Surge protection'],['testing','Testing & inspection'],['handover','Handover documentation']]],
+ catalog[catalog.length-1],
+];
+function divisionCatalog(division?:string) {
+ const value=String(division||'').toUpperCase();
+ return value.includes('CCTV')||value.includes('SECURITY')?cctvCatalog:value.includes('ELECTRICAL')?electricalCatalog:catalog;
+}
 export function quotationFieldSuggestions(sectionId:string, fieldId:string): string[] {
   if(QUOTE_OPTIONS[fieldId]) return QUOTE_OPTIONS[fieldId];
   if(sectionId==='safety')return QUOTE_OPTIONS.feature;
@@ -59,9 +78,9 @@ export function quotationFieldSuggestions(sectionId:string, fieldId:string): str
   }
   return [];
 }
-export function freshQuoteLayout(): QuoteLayout {
+export function freshQuoteLayout(division?:string): QuoteLayout {
   return { pricingMode: 'itemized', includeScope: true, includeTerms: true, includeSignature: true, engineeringReviewed: false, company: {...QUOTE_COMPANY}, illustration: {include:false,caption:'Illustrative elevator image - final design as selected'}, includeCustomerContact:false,
-    sections: catalog.map(([id,title,fields]) => ({id,title,include:true,fields:fields.map(([key,label]) => ({id:key,label,value:'',include:true}))})) };
+    sections: divisionCatalog(division).map(([id,title,fields]) => ({id,title,include:true,fields:fields.map(([key,label]) => ({id:key,label,value:'',include:true}))})) };
 }
 export function visibleQuoteSections(layout: QuoteLayout) {
   return layout.sections.filter(s=>s.include).map(s=>({...s,fields:s.fields.filter(f=>f.include && f.label.trim() && f.value.trim())})).filter(s=>s.title.trim() && s.fields.length);

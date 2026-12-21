@@ -41,62 +41,112 @@ function wrapWidth(value: string, width: number, size: number, bold = false): st
   return result.length ? result : [''];
 }
 
-/** A4 branded renderer shared by invoices, AMC, receipts, reports and agreements. */
-export function buildLcwPdfBytes(options: {
+export interface LcwPdfSection {
+  title: string;
+  columns?: string[];
+  rows?: string[][];
+  paragraphs?: string[];
+  total?: string;
+  summary?: [string, string][];
+}
+export interface LcwPdfOptions {
   title: string;
   documentCode?: string;
   subtitle?: string;
+  subject?: string;
   lines: string[];
   footer?: string;
   division?: string;
-}): Uint8Array {
-  const c = PDF_COLORS;
-  const left = 32, right = 563, width = 531, bottom = 76;
-  const division = options.division || options.lines.find((l) => /^Division:/i.test(l))?.split(':').slice(1).join(':').trim();
-  const pages: string[][] = [];
-  let ops: string[] = [];
-  let y = 0;
-  let rowNumber = 0;
-  function startPage() {
-    ops = brandHeader(options.title, options.subtitle || 'LCW document', options.documentCode || '', division);
-    y = 753;
-    ops.push(`${c.pale} rg ${left} ${y - 22} ${width} 22 re f`, `${c.blue} rg ${left} ${y - 22} 3 22 re f`);
-    ops.push(brandText(pages.length ? 'Document details (continued)' : 'Document details', left + 9, y - 15, 11, true, c.navy));
-    y -= 27;
-    ops.push(`${c.navy} rg ${left} ${y - 19} ${width} 19 re f`);
-    ops.push(brandText('Description', left + 7, y - 13, 9, true, c.white), brandText('Details', left + 190, y - 13, 9, true, c.white));
-    y -= 19;
-    pages.push(ops);
+  party?: string[];
+  metadata?: [string,string][];
+  sections?: LcwPdfSection[];
+}
+/** A4 document layout: reference-inspired header, ruled tables, terms and contact footer. */
+export function buildLcwPdfBytes(options: LcwPdfOptions): Uint8Array {
+  const c=PDF_COLORS, left=50, right=545, width=495, bottom=76;
+  const division=options.division || options.lines.find(l=>/^Division:/i.test(l))?.split(':').slice(1).join(':').trim();
+  const pages:string[][]=[]; let ops:string[]=[]; let y=0;
+  const text=(s:string,x:number,at:number,size=10,bold=false,color=c.ink)=>ops.push(brandText(s,x,at,size,bold,color));
+  const rect=(x:number,at:number,w:number,h:number,color:string)=>ops.push(`${color} rg ${x} ${at} ${w} ${h} re f`);
+  const rule=(x:number,top:number,w:number,h:number)=>ops.push(`${c.rule} RG .5 w ${x} ${top-h} ${w} ${h} re S`);
+  const fit=(s:string,w:number,size:number,bold=false)=>Math.min(size,size*w/Math.max(1,brandTextWidth(s,size,bold)));
+  function rightText(s:string,rightX:number,at:number,w:number,size=10,bold=false,color=c.ink){
+    const fs=fit(s,w,size,bold); text(s,rightX-brandTextWidth(s,fs,bold),at,fs,bold,color);
+  }
+  function startPage(){
+    ops=brandHeader(options.title,options.subtitle||'LCW document',options.documentCode||'',division,asciiPdfText,left,790,pages.length>0);
+    y=pages.length?792:702;pages.push(ops);
+  }
+  function ensure(h:number){if(y-h<bottom)startPage();}
+  function banner(title:string){
+    const labels=wrapWidth(title,width-25,12,true), h=labels.length*14+10;
+    ensure(h+25);rect(left,y-h,width,h,c.pale);rect(left,y-h,3,h,c.navy);labels.forEach((v,i)=>text(v,left+10,y-16-i*14,12,true,c.navy));y-=h+5;
+  }
+  function table(section:LcwPdfSection){
+    let columns=section.columns||['Description','Details'];
+    if(!columns.length)columns=['Description','Details'];
+    const widths=columns.length===2?[width*.38,width*.62]:columns.length===3?[width*.10,width*.65,width*.25]:columns.map(()=>width/columns.length);
+    const xs=widths.map((_,i)=>left+widths.slice(0,i).reduce((s,n)=>s+n,0));
+    function header(continued=false){banner(section.title+(continued?' (continued)':''));rect(left,y-24,width,24,c.navy);columns.forEach((h,i)=>text(h,xs[i]+7,y-16,fit(h,widths[i]-14,10,true),true,c.white));y-=24;}
+    header();
+    for(const [number,row] of (section.rows||[]).entries()){
+      const cells=columns.map((_,i)=>wrapWidth(String(row[i]??''),widths[i]-14,10,i===0&&columns.length===2));
+      const lines=Math.max(1,...cells.map(v=>v.length));
+      let offset=0;
+      while(offset<lines){
+        if(y-25<bottom){startPage();header(true);}
+        const count=Math.min(lines-offset,Math.floor((y-bottom-10)/13));
+        if(count<1){startPage();header(true);continue;}
+        const h=count*13+10;
+        if(number%2===1)rect(left,y-h,width,h,c.stripe);
+        cells.forEach((cell,i)=>{
+          rule(xs[i],y,widths[i],h);
+          for(let j=0;j<count;j++){const v=cell[offset+j];if(v!==undefined)text(v,xs[i]+7,y-15-j*13,10,i===0&&columns.length===2);}
+        });
+        y-=h;offset+=count;
+      }
+    }
+    if(section.summary?.length||section.total!==undefined){
+      const sumH=(section.summary?.length||0)*23+(section.total!==undefined?27:0);
+      if(y-sumH<bottom){startPage();banner(section.title+' - Summary');}
+      const amountWidth=width*.25;
+      for(const [label,value] of section.summary||[]){
+        rect(left,y-23,width,23,c.stripe);rule(left,y,width,23);rightText(label,right-amountWidth-8,y-15,width-amountWidth-18,10,true);rightText(value,right-8,y-15,amountWidth-16,10,true);y-=23;
+      }
+      if(section.total!==undefined){rect(left,y-27,width,27,c.navy);text('Grand Total (INR)',left+8,y-18,11,true,c.white);rightText(section.total,right-8,y-18,amountWidth-12,12,true,c.white);y-=27;}
+    }
+    y-=12;
+  }
+  function paragraphs(section:LcwPdfSection){
+    banner(section.title);
+    for(const p of section.paragraphs||[]){
+      const lines=wrapWidth(p,width-24,10);
+      lines.forEach((s,i)=>{if(y-18<bottom){startPage();banner(section.title+' (continued)');}if(i===0)text('-',left+2,y-12,10,true);text(s,left+14,y-12,10);y-=15;});
+      y-=5;
+    }
+    y-=10;
   }
   startPage();
-  const content = [...options.lines, ...(options.footer ? ['Note: ' + options.footer] : [])];
-  for (const raw of content) {
-    const split = raw.indexOf(':');
-    const labeled = split > 0 && split <= 52 && !raw.slice(0, split).includes('\n');
-    const label = labeled ? raw.slice(0, split + 1) : '';
-    const value = labeled ? raw.slice(split + 1).trimStart() : raw;
-    const a = labeled ? wrapWidth(label, 172, 9.5, true) : [];
-    const b = wrapWidth(value, labeled ? 334 : 515, 9.5);
-    const lines = Math.max(1, a.length, b.length);
-    let first = 0;
-    while (first < lines) {
-      if (y - 26 < bottom) startPage();
-      const count = Math.min(lines - first, Math.max(1, Math.floor((y - bottom - 10) / 13)));
-      const height = Math.max(23, count * 13 + 10);
-      if (y - height < bottom) { startPage(); continue; }
-      if (rowNumber % 2 === 0) ops.push(`${c.stripe} rg ${left} ${y - height} ${width} ${height} re f`);
-      for (let i = 0; i < count; i++) {
-        const yy = y - 14 - i * 13;
-        if (a[first+i]) ops.push(brandText(a[first+i], left+7, yy, 9.5, true, c.navy));
-        if (b[first+i]) ops.push(brandText(b[first+i], labeled ? left+190 : left+7, yy, 9.5));
-      }
-      if (labeled) ops.push(`${c.rule} RG .45 w ${left+183} ${y} m ${left+183} ${y-height} l S`);
-      y -= height;
-      ops.push(`${c.rule} RG .45 w ${left} ${y} m ${right} ${y} l S`);
-      first += count;
-    }
-    rowNumber++;
+  if(options.party?.length||options.metadata?.length){
+    const mid=left+width*.52, party=options.party||[], meta=options.metadata||[];
+    const leftLines=party.flatMap((v,i)=>wrapWidth(v,mid-left-15,10.5,i===0));
+    const rightLines=meta.flatMap(([k,v])=>wrapWidth(k+': '+v,right-mid-15,10));
+    const rows=Math.max(leftLines.length+1,rightLines.length); 
+    // Very long data is allowed to flow on following pages, never under the footer.
+    const count=Math.min(rows,Math.floor((y-bottom-8)/14));
+    text('To,',left,y,10);y-=14;
+    for(let i=0;i<count;i++){if(leftLines[i])text(leftLines[i],left,y-i*14,10.5,i===0,i===0?c.navy:c.ink);if(rightLines[i])text(rightLines[i],mid+10,y-i*14,10,i===0);}
+    ops.push(`${c.rule} RG .6 w ${mid} ${y+16} m ${mid} ${y-count*14+8} l S`);
+    y-=count*14+8;
+    for(const remainder of [...leftLines.slice(count),...rightLines.slice(count)]){ensure(16);text(remainder,left,y,10);y-=14;}
   }
+  if(options.subject){for(const value of wrapWidth(options.subject,width,16,true)){ensure(22);text(value,left,y,16,true,c.navy);y-=21;}y-=6;}
+  const content=[...options.lines,...(options.footer?['Note: '+options.footer]:[])];
+  if(content.length)table({title:'Document Details',rows:content.map(raw=>{
+    const split=raw.indexOf(':'), labeled=split>0&&split<=52&&!raw.slice(0,split).includes('\n');
+    return labeled?[raw.slice(0,split+1),raw.slice(split+1).trimStart()]:['',raw];
+  })});
+  for(const section of options.sections||[]){if(section.paragraphs?.length)paragraphs(section);else if(section.rows?.length||section.total!==undefined||section.summary?.length)table(section);}
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>', '',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
@@ -107,7 +157,7 @@ export function buildLcwPdfBytes(options: {
   pages.forEach((page, index) => {
     const id = objects.length + 1;
     kids.push(id);
-    const data = [...page, ...brandFooter(index + 1, pages.length)].join('\n') + '\n';
+    const data = [...page, ...brandFooter(index + 1, pages.length, {}, asciiPdfText, left)].join('\n') + '\n';
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${id+1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /Logo 5 0 R >> /ExtGState << /GSWatermark 6 0 R >> >> >>`,
       `<< /Length ${data.length} >>\nstream\n${data}endstream`);
   });

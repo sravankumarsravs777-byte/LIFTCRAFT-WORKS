@@ -1,20 +1,20 @@
 'use client';
 import React, {useState} from 'react';
-import { freshQuoteLayout, quotationFieldSuggestions, visibleQuoteSections, type QuoteLayout, type QuoteSection, type QuoteField, type QuotePriceLine, computeQuotePrice } from '@lcw/shared';
+import { freshQuoteLayout, quotationFieldSuggestions, type QuoteLayout, type QuoteSection, type QuoteField } from '@lcw/shared';
 
 const input='w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-lcw-navy focus:border-lcw-blue focus:outline-none focus:ring-1 focus:ring-lcw-blue';
 const btn='rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-lcw-navy hover:border-lcw-blue disabled:opacity-40';
 const newId=()=>crypto.randomUUID();
 function move<T>(items:T[],from:number,to:number){const out=[...items];if(to<0||to>=out.length)return out;const [item]=out.splice(from,1);out.splice(to,0,item);return out;}
 function count(s:QuoteSection){return s.include?s.fields.filter(f=>f.include&&f.value.trim()).length:0;}
-export function QuotationConfiguration({layout,onChange}:{layout:QuoteLayout;onChange:(next:QuoteLayout)=>void}){
-  const [activeId,setActiveId]=useState('elevator');
+export function QuotationConfiguration({layout,onChange,division}:{layout:QuoteLayout;onChange:(next:QuoteLayout)=>void;division?:string}){
+  const [activeId,setActiveId]=useState(layout.sections[0]?.id||'');
   const [manage,setManage]=useState(false);
   const section=layout.sections.find(s=>s.id===activeId)||layout.sections[0];
   const updateSection=(id:string,next:Partial<QuoteSection>)=>onChange({...layout,engineeringReviewed:false,sections:layout.sections.map(s=>s.id===id?{...s,...next}:s)});
   const updateField=(s:QuoteSection,id:string,next:Partial<QuoteField>)=>updateSection(s.id,{fields:s.fields.map(f=>f.id===id?{...f,...next}:f)});
   function addSection(){const id=newId();onChange({...layout,engineeringReviewed:false,sections:[...layout.sections,{id,title:'Custom section',include:true,fields:[{id:newId(),label:'Custom specification',value:'',include:true}]}]});setActiveId(id);setManage(true);}
-  function addStandard(){const standard=freshQuoteLayout().sections, sections=layout.sections.map(s=>{const template=standard.find(t=>t.id===s.id);return template?{...s,fields:[...s.fields,...template.fields.filter(f=>!s.fields.some(x=>x.id===f.id)).slice(0,40-s.fields.length)]}:s;});onChange({...layout,engineeringReviewed:false,sections:[...sections,...standard.filter(s=>!sections.some(x=>x.id===s.id)).slice(0,16-sections.length)]});}
+  function addStandard(){const standard=freshQuoteLayout(division).sections, sections=layout.sections.map(s=>{const template=standard.find(t=>t.id===s.id);return template?{...s,fields:[...s.fields,...template.fields.filter(f=>!s.fields.some(x=>x.id===f.id)).slice(0,40-s.fields.length)]}:s;});onChange({...layout,engineeringReviewed:false,sections:[...sections,...standard.filter(s=>!sections.some(x=>x.id===s.id)).slice(0,16-sections.length)]});}
   const idx=section?layout.sections.indexOf(section):-1;
   return <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h3 className="text-base font-bold text-lcw-navy">Configure quotation</h3><p className="text-xs text-slate-500">Tick to include. Select an option or type your own value.</p></div><button type="button" className={btn} onClick={addSection} disabled={layout.sections.length>=16}>+ Add section</button></div>
@@ -27,10 +27,10 @@ export function QuotationConfiguration({layout,onChange}:{layout:QuoteLayout;onC
         <div className="flex flex-wrap items-center gap-2 bg-lcw-navy px-4 py-3 text-white"><h4 className="flex-1 text-sm font-bold">{section.title}</h4><label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={section.include} onChange={e=>updateSection(section.id,{include:e.target.checked})}/> Show section</label><button type="button" onClick={()=>setManage(v=>!v)} aria-expanded={manage} className="rounded border border-white/30 px-2 py-1 text-xs">{manage?'Done':'Edit section'}</button></div>
         {manage&&<div className="space-y-2 border-b border-slate-200 bg-slate-50 p-3"><input aria-label="Section name" maxLength={90} className={input} value={section.title} onChange={e=>updateSection(section.id,{title:e.target.value})}/><div className="flex flex-wrap gap-2"><button type="button" className={btn} disabled={idx===0} onClick={()=>onChange({...layout,sections:move(layout.sections,idx,idx-1)})}>Move up</button><button type="button" className={btn} disabled={idx===layout.sections.length-1} onClick={()=>onChange({...layout,sections:move(layout.sections,idx,idx+1)})}>Move down</button><button type="button" className={btn+' text-red-700'} onClick={()=>onChange({...layout,engineeringReviewed:false,sections:layout.sections.filter(s=>s.id!==section.id)})}>Remove section</button></div></div>}
         {['hoistway','components','elevator'].includes(section.id)&&<p className="mx-3 mt-3 rounded-lg bg-sky-50 px-3 py-2 text-xs text-slate-600">Reference options only. Enter site-specific dimensions, ratings and confirmed makes; no engineering sizes are prefilled.</p>}
-        <div className="divide-y divide-slate-100 px-3">
+        <div className="mx-3 mt-3 mb-3 border-x border-b border-slate-300"><div className="grid grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] bg-[#0c3055] px-3 py-2 text-xs font-bold text-white"><span>Specification</span><span>Details</span></div>
           {section.fields.map((f,i)=>{
             const suggestions=quotationFieldSuggestions(section.id,f.id);
-            return <div key={f.id} className={'grid gap-2 py-3 sm:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] '+(!section.include?'opacity-60':'')}>
+            return <div key={f.id} className={'grid gap-2 border-t border-slate-300 px-3 py-3 even:bg-[#f3f7f9] sm:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] '+(!section.include?'opacity-60':'')}>
               <div className="flex min-w-0 items-start gap-2">
                 <input type="checkbox" className="mt-1.5 h-4 w-4 accent-sky-600" aria-label={'Show '+f.label+' in PDF'} checked={f.include} onChange={e=>updateField(section,f.id,{include:e.target.checked})}/>
                 <div className="min-w-0 flex-1">{manage?<input className={input} maxLength={100} aria-label="Field name" value={f.label} onChange={e=>updateField(section,f.id,{label:e.target.value})}/>:<p className="pt-1 text-sm font-semibold text-lcw-navy">{f.label}</p>}
@@ -64,27 +64,3 @@ export function QuotationPdfSettings({layout,onChange,onSaveCompany,canManageCom
  </div>;
 }
 
-export function QuotationLivePreview({layout,title,customer,scope,terms,items,discount,gst,validUntil}:{layout:QuoteLayout;title:string;customer:string;scope:string;terms:string;items:QuotePriceLine[];discount:number;gst:number;validUntil:string}){
- const price=computeQuotePrice(items,discount,gst);
- const money=(v:number)=>'₹'+v.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
- const selected=visibleQuoteSections(layout);
- return <aside className="min-w-0 self-start rounded-2xl border border-slate-200 bg-slate-100 p-3 lg:sticky lg:top-[76px]">
-  <div className="mb-3 flex items-center justify-between text-xs font-semibold text-slate-600"><span>Live PDF preview</span><span>A4 · Draft</span></div>
-  <article className="relative isolate min-h-[480px] overflow-hidden break-words rounded bg-white px-5 pb-5 pt-4 text-xs shadow-sm">
-   <img aria-hidden="true" alt="" src="/brand/lcw-logo-horizontal.png" className="pointer-events-none absolute left-1/2 top-1/2 -z-10 w-[72%] -translate-x-1/2 -translate-y-1/2 opacity-[0.055]"/>
-   <div className="mb-3 h-1 rounded bg-lcw-navy"/>
-   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-200 pb-3"><img className="h-12 w-auto max-w-[55%] object-contain" src="/brand/lcw-logo-horizontal.png" alt={layout.company.name}/><span className="rounded bg-lcw-navy px-3 py-3 text-white font-bold tracking-wide">DRAFT QUOTATION</span></div>
-   <h3 className="mt-4 text-lg font-bold leading-snug text-lcw-navy">{title||'Quotation title'}</h3>
-   <div className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1"><span className="text-slate-500">Prepared for</span><span className="font-medium">{customer||'Select customer'}</span>{validUntil&&<><span className="text-slate-500">Valid until</span><span>{validUntil}</span></>}</div>
-   {layout.company.address&&<p className="mt-2 text-slate-600">{layout.company.address}</p>}{layout.company.gstin&&<p className="text-slate-600">GSTIN: {layout.company.gstin}</p>}
-   {layout.includeScope&&scope.trim()&&<p className="mt-3 whitespace-pre-wrap text-slate-700">{scope}</p>}
-   {layout.illustration?.include&&<figure className="mt-3 overflow-hidden rounded-lg border border-slate-200"><img src="/images/hero-elevator.jpg" alt="LCW elevator illustration" className="w-full max-h-40 object-cover"/>{layout.illustration.caption.trim()&&<figcaption className="px-2 py-1 text-[10px] text-slate-500">{layout.illustration.caption}</figcaption>}</figure>}
-   {selected.map(s=><section key={s.id} className="mt-4"><h4 className="rounded-sm border-l-4 border-lcw-blue bg-sky-100 px-2 py-1.5 font-bold text-lcw-navy">{s.title}</h4><dl>{s.fields.map(f=><div key={f.id} className="grid grid-cols-[40%_1fr] gap-2 border-b border-slate-200/80 px-1 py-1.5 odd:bg-slate-50/70"><dt className="font-medium text-slate-600">{f.label}</dt><dd className="whitespace-pre-wrap text-lcw-navy">{f.value}</dd></div>)}</dl></section>)}
-   {layout.pricingMode!=='technical'&&<section className="mt-4"><h4 className="rounded-sm border-l-4 border-lcw-blue bg-sky-100 px-2 py-1.5 font-bold text-lcw-navy">Commercial offer</h4>{layout.pricingMode==='itemized'&&price.items.filter(i=>i.description.trim()).map((i,index)=><div key={index} className="flex justify-between gap-2 border-b border-slate-200/80 py-1.5"><span>{i.description} · {i.quantity} {i.unit}</span><span className="shrink-0">{money(i.lineTotal)}</span></div>)}<div className="mt-2 flex justify-between"><span>Subtotal</span><span>{money(price.subtotal)}</span></div>{price.discountAmount>0&&<div className="flex justify-between"><span>Discount</span><span>- {money(price.discountAmount)}</span></div>}<div className="flex justify-between"><span>GST ({gst}%)</span><span>{money(price.gstAmount)}</span></div><div className="mt-2 flex justify-between rounded-lg bg-lcw-navy p-3 font-bold text-white"><span>Grand total</span><span>{money(price.grandTotal)}</span></div></section>}
-   {layout.includeTerms&&terms.trim()&&<section className="mt-4"><h4 className="font-bold text-lcw-navy">Terms & conditions</h4><p className="mt-1 whitespace-pre-wrap">{terms}</p></section>}
-   {layout.includeSignature&&<div className="mt-8 grid grid-cols-2 gap-4 text-[10px] text-slate-500"><div className="border-t border-slate-300 pt-1">Client acceptance</div><div className="border-t border-slate-300 pt-1">LCW authorized signatory</div></div>}
-   <p className="mt-4 text-[10px] text-slate-500">Draft — subject to authorized review.</p>
-   <footer className="mt-5 border-t border-slate-200 pt-2 text-[10px] text-slate-500">{[layout.company.phone,layout.company.email,layout.company.website].filter(Boolean).join(' · ')}</footer>
-  </article>
- </aside>;
-}

@@ -30,7 +30,7 @@ import {
   paginatedOk,
   parseWorkerPagination,
 } from '../lib/pagination';
-import { buildLcwPdfBytes, pdfBinaryResponse } from '../lib/pdf';
+import { buildLcwPdfBytes, pdfBinaryResponse, type LcwPdfSection } from '../lib/pdf';
 import {
   deleteFromSupabase,
   downloadFromSupabase,
@@ -153,6 +153,54 @@ function computePricing(params: {
     roundOff,
     grandTotal,
   };
+}
+
+function pdfMoney(value:unknown):string {
+  if(value===undefined||value===null||value===''||!Number.isFinite(Number(value)))return '-';
+  return 'Rs. '+Number(value).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+}
+const pdfValue=(v:unknown)=>typeof v==='string'?v:typeof v==='number'?String(v):v instanceof Date?v.toISOString().slice(0,10):'';
+const pdfDate=(v:unknown)=>{const d=new Date(String(v||''));return Number.isNaN(d.getTime())?'':d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'});};
+function pdfTerms(value:unknown):string[]{return (Array.isArray(value)?value.filter((v):v is string=>typeof v==='string'):typeof value==='string'?value.split(/\r?\n/):[]).map(v=>v.trim()).filter(Boolean).slice(0,200);}
+function pdfParty(p:Record<string,unknown>|undefined):string[]{
+  if(!p)return [];
+  return [pdfValue(p.name),pdfValue(p.companyName),pdfValue(p.billingAddress),p.primaryMobile?'Phone: '+pdfValue(p.primaryMobile):p.mobile?'Phone: '+pdfValue(p.mobile):'',p.email?'Email: '+pdfValue(p.email):'',p.gstNumber?'GSTIN: '+pdfValue(p.gstNumber):''].filter(Boolean);
+}
+function pdfCommercial(doc:Record<string,unknown>,title='Commercial Offer'):LcwPdfSection{
+ const items=Array.isArray(doc.items)?doc.items.slice(0,200) as Record<string,unknown>[]:[];
+ const rows=items.map((item,i)=>[String(i+1),[pdfValue(item.description),[item.hsnSac?'HSN/SAC: '+pdfValue(item.hsnSac):'',item.quantity!==undefined?pdfValue(item.quantity)+' '+pdfValue(item.unit):'',item.unitPrice!==undefined?'Rate: '+pdfMoney(item.unitPrice):''].filter(Boolean).join(' | ')].filter(Boolean).join('\n'),pdfMoney(item.lineTotal??item.taxableAmount)]);
+ const pairs:[string,unknown][]=[['Sub Total',doc.subtotal],['Discount',doc.discountAmount],['Other Charges',doc.otherCharges],['Taxable Amount',doc.taxableAmount],['CGST',doc.cgstAmount],['SGST',doc.sgstAmount],['IGST',doc.igstAmount],['GST'+(doc.gstRatePercent!==undefined?' @ '+pdfValue(doc.gstRatePercent)+'%':''),doc.gstAmount],['Round Off',doc.roundOff]];
+ return {title,columns:['Sl. No.','Description','Amount (INR)'],rows,summary:pairs.filter(([label,v])=>v!==undefined&&v!==null&&(label==='Sub Total'||label==='Taxable Amount'||label.startsWith('GST')||Number(v)!==0)).map(([label,v])=>[label,pdfMoney(v)] as [string,string]),...(doc.grandTotal!==undefined?{total:pdfMoney(doc.grandTotal)}:{})};
+}
+function agreementSections(doc:Record<string,unknown>):LcwPdfSection[]{
+ const sections:LcwPdfSection[]=[];
+ const scope=[...pdfTerms(doc.projectDescription),...pdfTerms(doc.scopeOfWork)];
+ if(scope.length)sections.push({title:'Scope of Work',paragraphs:scope});
+ for(const [title,key] of [['Elevator Specifications','liftSpecs'],['CCTV & Security Specifications','cctvSpecs'],['Electrical Specifications','electricalSpecs']]){
+   const data=doc[key];if(!data||typeof data!=='object'||Array.isArray(data))continue;
+   const values=Object.entries(data as Record<string,unknown>).filter(([,v])=>typeof v==='string'||typeof v==='number').map(([k,v])=>[k.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()),pdfValue(v)]);
+   if(values.length)sections.push({title,rows:values});
+   for(const [key,rows] of Object.entries(data as Record<string,unknown>)){if(!Array.isArray(rows))continue;
+     for(const [i,entry] of rows.slice(0,100).entries()){if(!entry||typeof entry!=='object')continue;
+       const fields=Object.entries(entry as Record<string,unknown>).filter(([,v])=>typeof v==='string'||typeof v==='number').map(([k,v])=>[k.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()),pdfValue(v)]);
+       if(fields.length)sections.push({title:key.replace(/^./,c=>c.toUpperCase())+' '+(i+1),rows:fields});
+     }
+   }
+ }
+ const items=Array.isArray(doc.items)?(doc.items as Record<string,unknown>[]).slice(0,200):[];
+ if(items.length)sections.push({title:'Contract Items',columns:['Sl. No.','Description','Amount (INR)'],rows:items.map((item,i)=>[String(i+1),[pdfValue(item.description),pdfValue(item.specification),pdfValue(item.quantity)+' '+pdfValue(item.unit)+' x '+pdfMoney(item.unitPrice)].filter(Boolean).join('\n'),pdfMoney(item.lineTotal??item.taxableAmount)])});
+ const schedule=Array.isArray(doc.paymentSchedule)?(doc.paymentSchedule as Record<string,unknown>[]).slice(0,100):[];
+ if(schedule.length)sections.push({title:'Payment Terms (Proposed)',columns:['Milestone','Percentage','Amount (INR)','Due Date'],rows:schedule.map(m=>[pdfValue(m.label),pdfValue(m.percentage)+'%',pdfMoney(m.amount),pdfDate(m.dueDate)])});
+ const contract=[['Contract value',pdfMoney(doc.contractValue)],['Advance',pdfMoney(doc.advanceAmount)],['Warranty',pdfValue(doc.warrantyPeriod)],['Warranty conditions',pdfValue(doc.warrantyConditions)],['AMC',pdfValue(doc.amcConditions)]].filter(r=>r[1]&&r[1]!=='-');
+ if(contract.length)sections.push({title:'Warranty, AMC & Contract Value',rows:contract});
+ const terms=[...pdfTerms(doc.paymentTerms),...pdfTerms(doc.advanceTerms),...pdfTerms(doc.milestoneTerms),...pdfTerms(doc.termsAndConditions)];
+ if(terms.length)sections.push({title:'Terms & Conditions (Summary)',paragraphs:terms});
+ const snapshot=doc.templateSnapshot as Record<string,unknown>|undefined;
+ if(Array.isArray(snapshot?.sections))for(const section of (snapshot.sections as Record<string,unknown>[]).slice(0,100)){
+   const lines=pdfTerms(section.content??section.body??section.text);
+   if(lines.length&&section.include!==false&&section.enabled!==false)sections.push({title:pdfValue(section.title)||'Agreement Clause',paragraphs:lines});
+ }
+ return sections;
 }
 
 async function resolveOrCreateCustomer(
@@ -592,17 +640,17 @@ commerceRoutes.get(
     const inv = await db.findOne<Record<string, unknown>>(COLLECTIONS.INVOICES, { _id: oid });
     if (!inv) return fail(c, 404, 'Invoice not found', 'NotFoundException');
     const [hydrated] = await hydrateRefs(db, [inv]);
+    const customer=hydrated.customerId as Record<string,unknown>|undefined;
+    const project=hydrated.projectId as Record<string,unknown>|undefined;
+    const invoiceTitle=String(hydrated.invoiceType||'').includes('PROFORMA')?'PROFORMA INVOICE':String(hydrated.invoiceType||'').includes('MILESTONE')?'MILESTONE INVOICE':'TAX INVOICE';
     const pdf = buildLcwPdfBytes({
-      title: 'TAX INVOICE',
+      title: hydrated.isDraft?'DRAFT '+invoiceTitle:invoiceTitle,
       documentCode: String(hydrated.invoiceCode || c.req.param('id')),
-      subtitle: `Type: ${String(hydrated.invoiceType || 'TAX')}`,
-      lines: [
-        `Customer: ${String((hydrated.customerId as Record<string, unknown> | undefined)?.name || '-')}`,
-        `Status: ${String(hydrated.status || '-')}`,
-        `Grand Total: INR ${String(hydrated.grandTotal ?? 0)}`,
-        `Paid: INR ${String(hydrated.paidAmount ?? 0)} | Balance Due: INR ${String(hydrated.balanceDue ?? 0)}`,
-        `GST Amount: INR ${String(hydrated.gstAmount ?? 0)}`,
-      ],
+      subtitle: String(hydrated.invoiceType || 'TAX').replace(/_/g,' '),
+      division: pdfValue(project?.division??hydrated.division),
+      party: pdfParty(customer), metadata:[['Invoice No.',String(hydrated.invoiceCode||'')],['Date',pdfDate(hydrated.issueDate)],['Due Date',pdfDate(hydrated.dueDate)],['Project',pdfValue(project?.title)]].filter(r=>r[1]) as [string,string][],
+      lines: [`Status: ${String(hydrated.status || '-')}`, `Paid: ${pdfMoney(hydrated.paidAmount)}`, `Balance Due: ${pdfMoney(hydrated.balanceDue)}`],
+      sections:[pdfCommercial(hydrated,'Invoice Items'),{title:'Terms & Conditions (Summary)',paragraphs:pdfTerms(hydrated.paymentTerms)}],
     });
     return pdfBinaryResponse(
       c,
@@ -731,15 +779,14 @@ commerceRoutes.get(
     const db = new WorkerDb(c.env);
     const adv = await db.findOne<Record<string, unknown>>(COLLECTIONS.ADVANCES, { _id: oid });
     if (!adv) return fail(c, 404, 'Advance not found', 'NotFoundException');
+    const [hydrated]=await hydrateRefs(db,[adv]);
     const pdf = buildLcwPdfBytes({
-      title: 'ADVANCE RECEIPT VOUCHER',
-      documentCode: String(adv.advanceCode || c.req.param('id')),
-      subtitle: String(adv.title || 'Project Advance'),
-      lines: [
-        `Requested: INR ${String(adv.requestedAmount ?? 0)} | GST: INR ${String(adv.gstAmount ?? 0)}`,
-        `Total Payable: INR ${String(adv.totalPayableAmount ?? 0)} | Balance Due: INR ${String(adv.balanceDue ?? 0)}`,
-        `Status: ${String(adv.status || '-')}`,
-      ],
+      title: adv.isDraft?'DRAFT ADVANCE REQUEST':'ADVANCE RECEIPT VOUCHER',
+      documentCode:String(adv.advanceCode||c.req.param('id')),subject:pdfValue(adv.title),subtitle:pdfValue(adv.taxTreatment).replace(/_/g,' '),
+      division:pdfValue((hydrated.projectId as Record<string,unknown>|undefined)?.division),
+      party:pdfParty(hydrated.customerId as Record<string,unknown>|undefined),
+      metadata:[['Document No.',pdfValue(adv.advanceCode)],['Date',pdfDate(adv.requestDate)]],
+      lines:[`Requested: ${pdfMoney(adv.requestedAmount)}`,`GST: ${pdfMoney(adv.gstAmount)}`,`Total Payable: ${pdfMoney(adv.totalPayableAmount)}`,`Received: ${pdfMoney(adv.receivedAmount)}`,`Balance Due: ${pdfMoney(adv.balanceDue)}`,`Status: ${pdfValue(adv.status)}`],
     });
     return pdfBinaryResponse(c, pdf, `${String(adv.advanceCode || 'advance')}.pdf`, true);
   },
@@ -927,15 +974,13 @@ commerceRoutes.get(
     const db = new WorkerDb(c.env);
     const p = await db.findOne<Record<string, unknown>>(COLLECTIONS.PAYMENTS, { _id: oid });
     if (!p) return fail(c, 404, 'Payment not found', 'NotFoundException');
+    const [hydrated]=await hydrateRefs(db,[p]);
     const pdf = buildLcwPdfBytes({
-      title: p.isRefund ? 'REFUND VOUCHER' : 'PAYMENT RECEIPT',
-      documentCode: String(p.receiptCode || p.paymentCode || c.req.param('id')),
-      subtitle: `Method: ${String(p.method || '-')}`,
-      lines: [
-        `Amount: INR ${String(p.amount ?? 0)}`,
-        `Reference: ${String(p.referenceNumber || '-')}`,
-        `Date: ${String(p.paidAt || p.createdAt || '')}`,
-      ],
+      title:p.isRefund?'REFUND VOUCHER':'PAYMENT RECEIPT',documentCode:String(p.receiptCode||p.paymentCode||c.req.param('id')),
+      subtitle:'Customer Payment',party:pdfParty(hydrated.customerId as Record<string,unknown>|undefined),
+      division:pdfValue((hydrated.projectId as Record<string,unknown>|undefined)?.division),
+      metadata:[['Receipt No.',pdfValue(p.receiptCode||p.paymentCode)],['Date',pdfDate(p.paidAt||p.createdAt)]],
+      lines:[`Amount: ${pdfMoney(p.amount)}`,`Payment Method: ${pdfValue(p.customMethodLabel||p.method).replace(/_/g,' ')}`,`Reference: ${pdfValue(p.referenceNumber)||'-'}`,`Invoice: ${pdfValue((hydrated.invoiceId as Record<string,unknown>|undefined)?.invoiceCode)||'-'}`,`Advance: ${pdfValue((hydrated.advanceId as Record<string,unknown>|undefined)?.advanceCode)||'-'}`],
     });
     return pdfBinaryResponse(c, pdf, `${String(p.receiptCode || 'receipt')}.pdf`, true);
   },
@@ -1521,15 +1566,11 @@ commerceRoutes.post(
   requirePermissions('projects.read'),
   async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const party=(body.manualCustomer||body.createCustomer||body.pdfCustomer) as Record<string,unknown>|undefined;
     const pdf = buildLcwPdfBytes({
-      title: 'AGREEMENT PREVIEW',
-      documentCode: String(body.agreementCode || 'DRAFT'),
-      subtitle: String(body.title || 'Draft Agreement'),
-      lines: [
-        `Type: ${String(body.agreementType || 'PROJECT')}`,
-        `Contract Value: INR ${String(body.contractValue ?? 0)}`,
-        `Terms: ${String(body.termsAndConditions || body.paymentTerms || 'Standard LCW terms.')}`,
-      ],
+      title:'DRAFT AGREEMENT',documentCode:'DRAFT',subtitle:pdfValue(body.agreementType).replace(/_/g,' '),subject:pdfValue(body.title),
+      division:pdfValue(body.agreementType),party:pdfParty(party),metadata:[['Date',pdfDate(body.agreementDate)],['Site',pdfValue(body.installationAddress)]].filter(r=>r[1]) as [string,string][],
+      lines:[],sections:agreementSections(body),
     });
     return pdfBinaryResponse(c, pdf, 'agreement-preview.pdf', true);
   },
@@ -1545,15 +1586,11 @@ commerceRoutes.get(
     const db = new WorkerDb(c.env);
     const agr = await db.findOne<Record<string, unknown>>(COLLECTIONS.AGREEMENTS, { _id: oid });
     if (!agr) return fail(c, 404, 'Agreement not found', 'NotFoundException');
+    const [hydrated]=await hydrateRefs(db,[agr]);
     const pdf = buildLcwPdfBytes({
-      title: 'AGREEMENT',
-      documentCode: String(agr.agreementCode || c.req.param('id')),
-      subtitle: String(agr.title || 'LCW Agreement'),
-      lines: [
-        `Type: ${String(agr.agreementType || '-')} | Status: ${String(agr.status || '-')}`,
-        `Contract Value: INR ${String(agr.contractValue ?? 0)}`,
-        `Terms: ${String(agr.termsAndConditions || agr.paymentTerms || 'Standard terms apply.')}`,
-      ],
+      title:String(agr.status)==='DRAFT'?'DRAFT AGREEMENT':'AGREEMENT',documentCode:String(agr.agreementCode||c.req.param('id')),subtitle:pdfValue(agr.agreementType).replace(/_/g,' '),subject:pdfValue(agr.title),
+      division:pdfValue(agr.agreementType),party:pdfParty((agr.manualCustomer||hydrated.customerId) as Record<string,unknown>|undefined),metadata:[['Agreement No.',pdfValue(agr.agreementCode)],['Date',pdfDate(agr.agreementDate)],['Site',pdfValue(agr.installationAddress)]].filter(r=>r[1]) as [string,string][],
+      lines:[`Status: ${pdfValue(agr.status)}`],sections:agreementSections(agr),
     });
     return pdfBinaryResponse(
       c,
@@ -1870,14 +1907,14 @@ commerceRoutes.post(
   requirePermissions('projects.read'),
   async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    if(body.items!==undefined&&(!Array.isArray(body.items)||body.items.length>100||body.items.some(i=>!i||typeof i!=='object'||!Number.isFinite(Number(i.quantity))||!Number.isFinite(Number(i.unitPrice)))))return fail(c,400,'Enter valid document line items','BadRequestException');
+    const rates=[body.discountPercent,body.gstRatePercent,body.otherCharges].filter(v=>v!==undefined);
+    if(rates.some(v=>!Number.isFinite(Number(v))))return fail(c,400,'Enter valid pricing values','BadRequestException');
+    const price=computePricing({items:(body.items||[]) as RawLineItem[],discountPercent:Number(body.discountPercent||0),gstRatePercent:Number(body.gstRatePercent||0),otherCharges:Number(body.otherCharges||0),supplyType:body.supplyType as GstSupplyType,applyRoundOff:Boolean(body.applyRoundOff)});
     const pdf = buildLcwPdfBytes({
-      title: String(body.documentType || 'DOCUMENT PREVIEW'),
-      documentCode: String(body.title || 'PREVIEW'),
-      subtitle: 'LCW Document Studio Preview',
-      lines: [
-        `Notes: ${String(body.notes || 'Preview generated successfully.')}`,
-        `GST Rate: ${String(body.gstRatePercent ?? 18)}%`,
-      ],
+      title:String(body.documentTitle||body.documentType||'DOCUMENT').slice(0,100),documentCode:'DRAFT',subtitle:'Draft - not an issued document',subject:pdfValue(body.projectName||body.title),division:pdfValue(body.division),
+      party:pdfParty({name:body.customerName,billingAddress:body.customerAddress,primaryMobile:body.customerPhone,email:body.customerEmail,gstNumber:body.customerGstin}),metadata:[['Document No.','Draft'],['Date',pdfDate(body.issueDate)],['Due Date',pdfDate(body.dueDate)],['Place of Supply',pdfValue(body.placeOfSupply)]].filter(r=>r[1]) as [string,string][],
+      lines:[],sections:[pdfCommercial(price,'Commercial Offer'),{title:'Terms & Conditions (Summary)',paragraphs:pdfTerms(body.terms)},{title:'Notes',paragraphs:pdfTerms(body.notes)}],
     });
     return pdfBinaryResponse(c, pdf, 'document-preview.pdf', true);
   },
