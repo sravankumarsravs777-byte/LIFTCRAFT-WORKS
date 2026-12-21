@@ -2,24 +2,39 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  amountInWordsInr,
   BusinessDivision,
+  type CctvWorksContractData,
   computeDocumentPricing,
+  createDefaultCctvWorksContractData,
+  createDefaultElectricalWorksContractData,
+  createDefaultWorksContractAgreementData,
   DOCUMENT_STUDIO_CATALOG,
   DocumentCategory,
   DocumentGroup,
   type DocumentStudioCatalogEntry,
   type DocumentTemplateEffectiveConfig,
+  type ElectricalWorksContractData,
   GstSupplyType,
+  mergeCctvWorksContractData,
+  mergeElectricalWorksContractData,
+  mergeWorksContractAgreementData,
   PdfTemplateType,
   QuotationItemType,
   resolveDefaultDocumentTemplate,
   UserRole,
+  type WorksContractAgreementData,
 } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
+import {
+  CctvWorksContractFields,
+  ElectricalWorksContractFields,
+} from '../../components/DepartmentWorksContractFields';
 import { Modal } from '../../components/Modal';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { WorksContractForm } from '../../components/WorksContractForm';
 import { TableFilters } from '../../components/ui/TableFilters';
 import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
@@ -79,6 +94,7 @@ interface StudioDocumentRow {
   partySnapshot?: Record<string, string>;
   projectSnapshot?: Record<string, string>;
   fieldValues?: Record<string, string>;
+  contractData?: Record<string, unknown>;
   items?: LineRow[];
   discountPercent?: number;
   gstRatePercent?: number;
@@ -222,6 +238,16 @@ export default function DocumentsStudioPage() {
   const [paymentTerms, setPaymentTerms] = useState('');
   const [termsText, setTermsText] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
+  const [contractData, setContractData] = useState<WorksContractAgreementData>(() =>
+    createDefaultWorksContractAgreementData(),
+  );
+  const [cctvContractData, setCctvContractData] = useState<CctvWorksContractData>(() =>
+    createDefaultCctvWorksContractData(),
+  );
+  const [electricalContractData, setElectricalContractData] =
+    useState<ElectricalWorksContractData>(() =>
+      createDefaultElectricalWorksContractData(),
+    );
   const [lines, setLines] = useState<LineRow[]>([
     {
       itemType: QuotationItemType.SERVICE,
@@ -304,6 +330,44 @@ export default function DocumentsStudioPage() {
       // Optional dropdown enrichment
     }
   }, [optionsLoaded, loading, user, canReadCustomers, canReadProjects]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const divParam = sp.get('division') as BusinessDivision | null;
+    const validDiv =
+      divParam && Object.values(BusinessDivision).includes(divParam)
+        ? divParam
+        : null;
+    const tplParam = sp.get('templateType') || sp.get('template');
+    const validTpl =
+      tplParam && Object.values(PdfTemplateType).includes(tplParam as PdfTemplateType)
+        ? (tplParam as PdfTemplateType)
+        : null;
+
+    if (validDiv) {
+      studioTable.setFilter('division', validDiv);
+      setDivision(validDiv);
+    }
+    if (validTpl) {
+      studioTable.setFilter('templateType', validTpl);
+      setTemplateType(validTpl);
+      if (validTpl === PdfTemplateType.AGREEMENT) {
+        setSelectedGroup(DocumentGroup.CUSTOMER);
+        setTitle(
+          validDiv === BusinessDivision.CCTV_SECURITY
+            ? 'CCTV & Security Systems Works Contract Agreement'
+            : validDiv === BusinessDivision.ELECTRICAL
+              ? 'Electrical Services Works Contract Agreement'
+              : 'Elevator Works Contract Agreement',
+        );
+      }
+    }
+    if (sp.get('new') === '1') {
+      setEditingId(null);
+      setTab('create');
+    }
+  }, []);
 
   useEffect(() => {
     if (tab === 'create' || tab === 'repository') {
@@ -404,8 +468,122 @@ export default function DocumentsStudioPage() {
     }
   }
 
+  function syncContractFromHeader() {
+    const cust = customers.find((c) => c._id === customerId);
+    const proj = projects.find((p) => p._id === projectId);
+    if (division === BusinessDivision.CCTV_SECURITY) {
+      setCctvContractData((prev) => ({
+        ...prev,
+        customerDetails: {
+          ...prev.customerDetails,
+          customerName: partyName.trim() || prev.customerDetails.customerName,
+          companyOrganization:
+            cust?.name || prev.customerDetails.companyOrganization,
+          projectAddress:
+            partyAddress.trim() || prev.customerDetails.projectAddress,
+          mobile: partyPhone.trim() || prev.customerDetails.mobile,
+          email: partyEmail.trim() || prev.customerDetails.email,
+          gstin: partyGstin.trim() || prev.customerDetails.gstin,
+        },
+        projectDetails: {
+          ...prev.projectDetails,
+          projectName: proj?.title || prev.projectDetails.projectName,
+        },
+        contractValue:
+          pricingPreview.grandTotal > 0
+            ? {
+                ...prev.contractValue,
+                basicAmount: pricingPreview.subtotal,
+                discount: pricingPreview.discountAmount,
+                gst: pricingPreview.gstAmount,
+                additionalCharges: pricingPreview.otherCharges,
+                totalContractValue: pricingPreview.grandTotal,
+                amountInWords: amountInWordsInr(pricingPreview.grandTotal),
+              }
+            : prev.contractValue,
+      }));
+      return;
+    }
+
+    if (division === BusinessDivision.ELECTRICAL) {
+      setElectricalContractData((prev) => ({
+        ...prev,
+        customerDetails: {
+          ...prev.customerDetails,
+          customerName: partyName.trim() || prev.customerDetails.customerName,
+          companyOrganization:
+            cust?.name || prev.customerDetails.companyOrganization,
+          projectAddress:
+            partyAddress.trim() || prev.customerDetails.projectAddress,
+          mobile: partyPhone.trim() || prev.customerDetails.mobile,
+          email: partyEmail.trim() || prev.customerDetails.email,
+          gstin: partyGstin.trim() || prev.customerDetails.gstin,
+        },
+        projectDetails: {
+          ...prev.projectDetails,
+          projectName: proj?.title || prev.projectDetails.projectName,
+        },
+        contractValue:
+          pricingPreview.grandTotal > 0
+            ? {
+                ...prev.contractValue,
+                basicAmount: pricingPreview.subtotal,
+                discount: pricingPreview.discountAmount,
+                gst: pricingPreview.gstAmount,
+                additionalApprovedCharges: pricingPreview.otherCharges,
+                totalContractValue: pricingPreview.grandTotal,
+                amountInWords: amountInWordsInr(pricingPreview.grandTotal),
+              }
+            : prev.contractValue,
+      }));
+      return;
+    }
+
+    setContractData((prev) => ({
+      ...prev,
+      documentControl: {
+        ...prev.documentControl,
+        customerId: cust?.customerCode || prev.documentControl.customerId,
+        projectName: proj?.title || prev.documentControl.projectName,
+        quotationNumber:
+          fieldValues.quotationRef || prev.documentControl.quotationNumber,
+        workOrderNumber:
+          fieldValues.workOrderRef || prev.documentControl.workOrderNumber,
+        salesRepresentative:
+          fieldValues.salesRepresentative || prev.documentControl.salesRepresentative,
+      },
+      parties: {
+        ...prev.parties,
+        customerName: partyName.trim() || prev.parties.customerName,
+        customerAddress: partyAddress.trim() || prev.parties.customerAddress,
+        customerMobile: partyPhone.trim() || prev.parties.customerMobile,
+        customerEmail: partyEmail.trim() || prev.parties.customerEmail,
+        customerGstin: partyGstin.trim() || prev.parties.customerGstin,
+      },
+      pricingSummary:
+        pricingPreview.grandTotal > 0
+          ? {
+              ...prev.pricingSummary,
+              basicContractValue: pricingPreview.subtotal,
+              discount: pricingPreview.discountAmount,
+              taxableAmount: pricingPreview.taxableAmount,
+              gst: pricingPreview.gstAmount,
+              additionalApprovedCharges: pricingPreview.otherCharges,
+              totalContractValue: pricingPreview.grandTotal,
+              amountInWords: amountInWordsInr(pricingPreview.grandTotal),
+            }
+          : prev.pricingSummary,
+    }));
+  }
+
   function buildStudioPayload(issueImmediately: boolean) {
     const proj = projects.find((p) => p._id === projectId);
+    const activeContractData =
+      division === BusinessDivision.CCTV_SECURITY
+        ? cctvContractData
+        : division === BusinessDivision.ELECTRICAL
+          ? electricalContractData
+          : contractData;
     return {
       templateType,
       division,
@@ -423,6 +601,9 @@ export default function DocumentsStudioPage() {
       projectName: proj?.title,
       projectCode: proj?.projectCode,
       fieldValues,
+      ...(templateType === PdfTemplateType.AGREEMENT
+        ? { contractData: activeContractData }
+        : {}),
       items: activeCatalogEntry.supportsLineItems
         ? lines.map((l) => ({
             ...l,
@@ -525,6 +706,28 @@ export default function DocumentsStudioPage() {
     setPartyAddress(row.partySnapshot?.billingAddress || '');
     setPartyGstin(row.partySnapshot?.gstin || '');
     setFieldValues(row.fieldValues || {});
+    if (row.division === BusinessDivision.CCTV_SECURITY) {
+      setCctvContractData(
+        mergeCctvWorksContractData(
+          createDefaultCctvWorksContractData(),
+          row.contractData || {},
+        ),
+      );
+    } else if (row.division === BusinessDivision.ELECTRICAL) {
+      setElectricalContractData(
+        mergeElectricalWorksContractData(
+          createDefaultElectricalWorksContractData(),
+          row.contractData || {},
+        ),
+      );
+    } else {
+      setContractData(
+        mergeWorksContractAgreementData(
+          createDefaultWorksContractAgreementData(),
+          row.contractData || {},
+        ),
+      );
+    }
     if (Array.isArray(row.items) && row.items.length > 0) setLines(row.items);
     setDiscountPercent(String(row.discountPercent ?? 0));
     setGstRatePercent(String(row.gstRatePercent ?? 18));
@@ -916,6 +1119,21 @@ export default function DocumentsStudioPage() {
             type="button"
             onClick={() => {
               setEditingId(null);
+              setSelectedGroup(DocumentGroup.CUSTOMER);
+              setTemplateType(PdfTemplateType.AGREEMENT);
+              setDivision(BusinessDivision.LIFTS_ELEVATORS);
+              setTitle('Elevator Works Contract Agreement');
+              setContractData(createDefaultWorksContractAgreementData());
+              setTab('create');
+            }}
+            className="rounded-lg bg-lcw-navy px-3.5 py-2 text-xs font-bold text-white hover:bg-lcw-blue"
+          >
+            + Works Contract Agreement
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingId(null);
               setTab('create');
             }}
             className="rounded-lg bg-lcw-blue px-3.5 py-2 text-xs font-bold text-white hover:bg-lcw-navy"
@@ -1177,29 +1395,74 @@ export default function DocumentsStudioPage() {
                     <label className="mb-1 block text-[11px] font-semibold text-slate-600">
                       {field.label}
                     </label>
-                    <input
-                      type={
-                        field.type === 'number'
-                          ? 'number'
-                          : field.type === 'date'
-                            ? 'date'
-                            : 'text'
-                      }
-                      value={fieldValues[field.key] || ''}
-                      onChange={(e) =>
-                        setFieldValues((prev) => ({
-                          ...prev,
-                          [field.key]: e.target.value,
-                        }))
-                      }
-                      placeholder={field.placeholder || field.label}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                    />
+                    {field.type === 'select' && field.options?.length ? (
+                      <select
+                        value={fieldValues[field.key] || ''}
+                        onChange={(e) =>
+                          setFieldValues((prev) => ({
+                            ...prev,
+                            [field.key]: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="">Select {field.label}</option>
+                        {field.options.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type={
+                          field.type === 'number'
+                            ? 'number'
+                            : field.type === 'date'
+                              ? 'date'
+                              : 'text'
+                        }
+                        value={fieldValues[field.key] || ''}
+                        onChange={(e) =>
+                          setFieldValues((prev) => ({
+                            ...prev,
+                            [field.key]: e.target.value,
+                          }))
+                        }
+                        placeholder={field.placeholder || field.label}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    )}
                   </div>
                 ))}
               </div>
             </div>
           )}
+
+          {templateType === PdfTemplateType.AGREEMENT &&
+            division === BusinessDivision.LIFTS_ELEVATORS && (
+              <WorksContractForm
+                value={contractData}
+                onChange={setContractData}
+                onSyncFromHeader={syncContractFromHeader}
+              />
+            )}
+          {templateType === PdfTemplateType.AGREEMENT &&
+            division === BusinessDivision.CCTV_SECURITY && (
+              <CctvWorksContractFields
+                value={cctvContractData}
+                onChange={setCctvContractData}
+                onSyncFromHeader={syncContractFromHeader}
+              />
+            )}
+          {templateType === PdfTemplateType.AGREEMENT &&
+            division === BusinessDivision.ELECTRICAL && (
+              <ElectricalWorksContractFields
+                value={electricalContractData}
+                onChange={setElectricalContractData}
+                onSyncFromHeader={syncContractFromHeader}
+              />
+            )}
 
           {/* Line Items & Commercials */}
           {activeCatalogEntry.supportsLineItems && (

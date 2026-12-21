@@ -1,11 +1,14 @@
 import {
   amountInWordsInr,
+  BusinessDivision,
   type ComputedPricingTotals,
   GstSupplyType,
   LCW_BRAND,
   type QuotationAmcDetails,
   type QuotationCabinDesign,
+  type QuotationCctvSpecs,
   type QuotationDeliverySchedule,
+  type QuotationElectricalSpecs,
   type QuotationElevatorSpecs,
   type QuotationPaymentMilestone,
   type QuotationSignatoryDetails,
@@ -44,6 +47,8 @@ export interface QuotationPdfInput {
   pricing: ComputedPricingTotals;
   elevatorSpecs?: QuotationElevatorSpecs;
   elevatorUnits?: QuotationElevatorSpecs[];
+  cctvSpecs?: QuotationCctvSpecs;
+  electricalSpecs?: QuotationElectricalSpecs;
   cabinDesign?: QuotationCabinDesign;
   safetyFeatures?: string[];
   scopeOfSupply?: Array<string | { label: string; included?: boolean }>;
@@ -185,6 +190,19 @@ export async function generatePremiumQuotationPdf(
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
+    const isCctv = input.division === BusinessDivision.CCTV_SECURITY;
+    const isElectrical = input.division === BusinessDivision.ELECTRICAL;
+    const deptTagline = isCctv
+      ? 'CCTV & SECURITY SYSTEMS'
+      : isElectrical
+        ? 'ELECTRICAL SERVICES'
+        : 'ELEVATOR SOLUTIONS';
+    const deptOfferSub = isCctv
+      ? 'CCTV & Surveillance Supply & Installation'
+      : isElectrical
+        ? 'Electrical Engineering & Supply'
+        : 'Elevator Supply & Installation';
+
     const drawHeaderOnPage = () => {
       doc.save();
       // Full-bleed white header band with angled LCW Navy/Blue architectural motif
@@ -231,7 +249,7 @@ export async function generatePremiumQuotationPdf(
         .fillColor(C.navy)
         .font('Helvetica-Bold')
         .fontSize(8)
-        .text('ELEVATOR SOLUTIONS', MARGIN_X + 2, 52, { lineBreak: false })
+        .text(deptTagline, MARGIN_X + 2, 52, { lineBreak: false })
         .fillColor(C.grey)
         .font('Helvetica')
         .fontSize(7.5)
@@ -257,7 +275,7 @@ export async function generatePremiumQuotationPdf(
         .fillColor(C.lightBlue)
         .font('Helvetica')
         .fontSize(8.5)
-        .text('Elevator Supply & Installation', PAGE_W - 255, 38, {
+        .text(deptOfferSub, PAGE_W - 255, 38, {
           width: 225,
           align: 'right',
         });
@@ -309,7 +327,7 @@ export async function generatePremiumQuotationPdf(
         .fillColor(C.lightBlue)
         .font('Helvetica')
         .fontSize(7.5)
-        .text('ELEVATOR SOLUTIONS', MARGIN_X, FOOTER_TOP_Y + 25, { lineBreak: false });
+        .text(deptTagline, MARGIN_X, FOOTER_TOP_Y + 25, { lineBreak: false });
 
       const companyAddr =
         input.paymentSnapshot?.companyAddress || 'Hyderabad, Telangana, India';
@@ -517,112 +535,158 @@ export async function generatePremiumQuotationPdf(
     doc.restore();
 
     const specs = input.elevatorSpecs || {};
-    const specRows = (
-      [
-        ['Elevator Type', specs.elevatorType || ''],
-        [
-          'Building Config',
+    const cctv = input.cctvSpecs || {};
+    const elec = input.electricalSpecs || {};
+
+    const specRows: Array<[string, string]> = isCctv
+      ? (
           [
-            specs.buildingConfiguration,
-            specs.numberOfStops ? `${specs.numberOfStops} Stops` : undefined,
-            specs.numberOfOpenings
-              ? `${specs.numberOfOpenings} Openings`
-              : undefined,
-          ]
-            .filter(Boolean)
-            .join(' / '),
-        ],
-        [
-          'Floors',
-          specs.numberOfFloors !== undefined && specs.numberOfFloors !== ''
-            ? String(specs.numberOfFloors)
-            : '',
-        ],
-        [
-          'Capacity',
-          specs.capacity ||
+            ['System Type', cctv.systemType || ''],
+            ['Camera Tech', cctv.cameraTechnology || ''],
+            ['Camera Qty', cctv.cameraQuantity || ''],
+            ['Resolution', cctv.cameraResolution || ''],
+            ['Camera Type', cctv.cameraType || ''],
+            ['Camera Brand', cctv.cameraBrand || ''],
+            ['Camera Model', cctv.cameraModel || ''],
+            ['DVR / NVR', cctv.dvrNvr || ''],
+            ['Channels', cctv.recordingChannels || ''],
+            ['Hard Disk', cctv.hardDisk || ''],
+            ['PoE Switch', cctv.poeSwitch || ''],
+            ['Network Cable', cctv.networkCable || ''],
+            ['Power Supply', cctv.powerSupply || ''],
+            ['Location', cctv.installationLocation || ''],
+            ['Remote View', cctv.remoteViewing || ''],
+            ['Retention', cctv.retentionRequirement || ''],
+          ] satisfies Array<[string, string]>
+        ).filter(([, v]) => Boolean(v && v.trim()))
+      : isElectrical
+        ? (
             [
-              specs.persons ? `${specs.persons} Persons` : undefined,
-              specs.ratedLoad,
-            ]
-              .filter(Boolean)
-              .join(' / '),
-        ],
-        ['Speed', specs.speed || ''],
-        ['Drive System', specs.driveSystem || ''],
-        ['Machine Room', specs.machineRoomType || ''],
-        ['Door Type', specs.doorType || ''],
-        ['Cabin Material', specs.cabinMaterial || ''],
-        ['Cabin Finish', specs.cabinFinish || ''],
-        ['Flooring', specs.flooring || ''],
-        ['Power Supply', specs.powerSupply || ''],
-        ['Controller', specs.controller || ''],
-      ] satisfies Array<[string, string]>
-    ).filter(([, v]) => Boolean(v && v.trim()));
+              ['Work Category', elec.workCategory || ''],
+              ['Supply Type', elec.supplyType || ''],
+              ['Supply Voltage', elec.supplyVoltage || ''],
+              ['Connected Load', elec.connectedLoad || ''],
+              ['Wiring Type', elec.wiringType || ''],
+              ['Cable Material', elec.cableMaterial || ''],
+              ['Cable Size', elec.cableSize || ''],
+              ['Conduit Type', elec.conduitType || ''],
+              ['Panel Type', elec.distributionPanel || ''],
+              ['MCB / MCCB', [elec.mcb, elec.mccb].filter(Boolean).join(' / ')],
+              ['RCCB / RCBO', elec.rccbRcbo || ''],
+              ['Earthing System', elec.earthingSystem || ''],
+              ['Lighting', elec.lighting || ''],
+              ['Switches & Sockets', elec.switchesAndSockets || ''],
+              ['Generator / UPS', [elec.generatorConnection ? `Gen: ${elec.generatorConnection}` : '', elec.upsInverter ? `UPS: ${elec.upsInverter}` : ''].filter(Boolean).join(' | ')],
+            ] satisfies Array<[string, string]>
+          ).filter(([, v]) => Boolean(v && v.trim()))
+        : (
+            [
+              ['Elevator Type', specs.elevatorType || ''],
+              [
+                'Building Config',
+                [
+                  specs.buildingConfiguration,
+                  specs.numberOfStops ? `${specs.numberOfStops} Stops` : undefined,
+                  specs.numberOfOpenings
+                    ? `${specs.numberOfOpenings} Openings`
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' / '),
+              ],
+              [
+                'Floors',
+                specs.numberOfFloors !== undefined && specs.numberOfFloors !== ''
+                  ? String(specs.numberOfFloors)
+                  : '',
+              ],
+              [
+                'Capacity',
+                specs.capacity ||
+                  [
+                    specs.persons ? `${specs.persons} Persons` : undefined,
+                    specs.ratedLoad,
+                  ]
+                    .filter(Boolean)
+                    .join(' / '),
+              ],
+              ['Speed', specs.speed || ''],
+              ['Drive System', specs.driveSystem || ''],
+              ['Machine Room', specs.machineRoomType || ''],
+              ['Door Type', specs.doorType || ''],
+              ['Cabin Material', specs.cabinMaterial || ''],
+              ['Cabin Finish', specs.cabinFinish || ''],
+              ['Flooring', specs.flooring || ''],
+              ['Power Supply', specs.powerSupply || ''],
+              ['Controller', specs.controller || ''],
+            ] satisfies Array<[string, string]>
+          ).filter(([, v]) => Boolean(v && v.trim()));
 
     const cabinHeroBuf = decodeBase64Image(input.cabinDesign?.heroImageBase64);
+    const showLiftVisual = !isCctv && !isElectrical;
     const hasHeroOrSpecs = specRows.length > 0 || Boolean(cabinHeroBuf);
 
     if (hasHeroOrSpecs) {
-      const imgW = 195;
-      const tblW = CONTENT_W - imgW - 12;
+      const imgW = showLiftVisual || cabinHeroBuf ? 195 : 0;
+      const tblW = imgW > 0 ? CONTENT_W - imgW - 12 : CONTENT_W;
       const effectiveRows: Array<[string, string]> =
         specRows.length > 0
           ? specRows
           : [['Proposal Scope', `${input.division.replace(/_/g, ' ')} — ${input.title}`]];
       const specRowH = 15;
-      const specBoxH = Math.max(158, effectiveRows.length * specRowH + 26);
+      const specBoxH = Math.max(showLiftVisual || cabinHeroBuf ? 158 : 80, effectiveRows.length * specRowH + 26);
 
       ensureSpace(specBoxH + 10);
       const blockStartY = y;
 
-      // Left frame: Hero Elevator Cabin photo OR architectural vector cabin visual
-      doc.save();
-      doc
-        .roundedRect(MARGIN_X, blockStartY, imgW, specBoxH, 5)
-        .fillAndStroke(C.softBg, C.border);
-      if (cabinHeroBuf) {
-        try {
-          doc.image(cabinHeroBuf, MARGIN_X + 6, blockStartY + 6, {
-            fit: [imgW - 12, specBoxH - 12],
-            align: 'center',
-            valign: 'center',
-          });
-        } catch {
-          // fallback vector drawn below if needed
-        }
-      } else {
-        // Stylized stainless-steel elevator cabin illustration in LCW brand tones
-        const cx = MARGIN_X + 18;
-        const cy = blockStartY + 14;
-        const cw = imgW - 36;
-        const ch = specBoxH - 38;
-        doc.rect(cx, cy, cw, ch).fillAndStroke('#DCE6F1', '#94A3B8');
-        doc.rect(cx + 12, cy + 12, cw - 24, ch - 18).fillAndStroke('#E8EFF7', '#64748B');
-        doc.moveTo(cx + cw / 2, cy + 12).lineTo(cx + cw / 2, cy + ch - 6).lineWidth(1).stroke(C.navy);
-        // Ceiling light panel
-        doc.rect(cx + 24, cy + 4, cw - 48, 5).fill(C.lightBlue);
-        // Handrail
-        doc.rect(cx + 18, cy + ch * 0.56, cw - 36, 3).fill('#94A3B8');
-        // COP Panel
-        doc.rect(cx + cw - 11, cy + 28, 7, 36).fill(C.navy);
-        doc.circle(cx + cw - 7.5, cy + 34, 1.5).fill(C.blue);
+      if (imgW > 0) {
+        doc.save();
         doc
-          .fillColor(C.navy)
-          .font('Helvetica-Bold')
-          .fontSize(7.5)
-          .text(
-            specs.cabinFinish || specs.cabinMaterial || 'Proposed Elevator Cabin',
-            MARGIN_X + 8,
-            blockStartY + specBoxH - 18,
-            { width: imgW - 16, align: 'center' },
-          );
+          .roundedRect(MARGIN_X, blockStartY, imgW, specBoxH, 5)
+          .fillAndStroke(C.softBg, C.border);
+        if (cabinHeroBuf) {
+          try {
+            doc.image(cabinHeroBuf, MARGIN_X + 6, blockStartY + 6, {
+              fit: [imgW - 12, specBoxH - 12],
+              align: 'center',
+              valign: 'center',
+            });
+          } catch {
+            // fallback vector drawn below if needed
+          }
+        } else {
+          const cx = MARGIN_X + 18;
+          const cy = blockStartY + 14;
+          const cw = imgW - 36;
+          const ch = specBoxH - 38;
+          doc.rect(cx, cy, cw, ch).fillAndStroke('#DCE6F1', '#94A3B8');
+          doc.rect(cx + 12, cy + 12, cw - 24, ch - 18).fillAndStroke('#E8EFF7', '#64748B');
+          doc.moveTo(cx + cw / 2, cy + 12).lineTo(cx + cw / 2, cy + ch - 6).lineWidth(1).stroke(C.navy);
+          doc.rect(cx + 24, cy + 4, cw - 48, 5).fill(C.lightBlue);
+          doc.rect(cx + 18, cy + ch * 0.56, cw - 36, 3).fill('#94A3B8');
+          doc.rect(cx + cw - 11, cy + 28, 7, 36).fill(C.navy);
+          doc.circle(cx + cw - 7.5, cy + 34, 1.5).fill(C.blue);
+          doc
+            .fillColor(C.navy)
+            .font('Helvetica-Bold')
+            .fontSize(7.5)
+            .text(
+              specs.cabinFinish || specs.cabinMaterial || 'Proposed Elevator Cabin',
+              MARGIN_X + 8,
+              blockStartY + specBoxH - 18,
+              { width: imgW - 16, align: 'center' },
+            );
+        }
+        doc.restore();
       }
-      doc.restore();
 
-      // Right card: Proposed Elevator - Key Details
-      const specX = MARGIN_X + imgW + 12;
-      drawSectionBanner('Proposed Elevator — Key Details', specX, tblW, blockStartY);
+      const specX = imgW > 0 ? MARGIN_X + imgW + 12 : MARGIN_X;
+      const specBannerTitle = isCctv
+        ? 'Proposed CCTV & Security System — Key Details'
+        : isElectrical
+          ? 'Proposed Electrical Services — Key Details'
+          : 'Proposed Elevator — Key Details';
+      drawSectionBanner(specBannerTitle, specX, tblW, blockStartY);
       let sy = blockStartY + 22;
       effectiveRows.forEach(([k, v], idx) => {
         doc.save();
@@ -638,12 +702,12 @@ export async function generatePremiumQuotationPdf(
           .fillColor(C.navy)
           .font('Helvetica-Bold')
           .fontSize(7.8)
-          .text(k, specX + 6, sy + 4, { width: 92 });
+          .text(k, specX + 6, sy + 4, { width: imgW > 0 ? 92 : 130 });
         doc
           .fillColor(C.ink)
           .font('Helvetica')
           .fontSize(7.8)
-          .text(v, specX + 100, sy + 4, { width: tblW - 104 });
+          .text(v, specX + (imgW > 0 ? 100 : 140), sy + 4, { width: tblW - (imgW > 0 ? 104 : 144) });
         doc.restore();
         sy += specRowH;
       });
@@ -684,91 +748,102 @@ export async function generatePremiumQuotationPdf(
     // =========================================================================
     // SECTION 2 & SECTION 3: CABIN DESIGN & FINISH (LEFT) + KEY FEATURES & SAFETY (RIGHT)
     // =========================================================================
-    const swatches = input.cabinDesign?.swatches?.length
-      ? input.cabinDesign.swatches
-      : [
-          {
-            title: specs.cabinMaterial || 'SS 304 Hairline Finish',
-            caption: specs.cabinFinish || 'Hairline Stainless Steel',
-          },
-          {
-            title: 'Mirror Back Panel',
-            caption: input.cabinDesign?.ceilingDesign || 'Full / Center Mirror',
-          },
-          {
-            title: specs.flooring || 'Granite Flooring',
-            caption: input.cabinDesign?.cabinLighting || 'LED Designer Ceiling',
-          },
-        ];
+    const swatches = !isCctv && !isElectrical
+      ? input.cabinDesign?.swatches?.length
+        ? input.cabinDesign.swatches
+        : [
+            {
+              title: specs.cabinMaterial || 'SS 304 Hairline Finish',
+              caption: specs.cabinFinish || 'Hairline Stainless Steel',
+            },
+            {
+              title: 'Mirror Back Panel',
+              caption: input.cabinDesign?.ceilingDesign || 'Full / Center Mirror',
+            },
+            {
+              title: specs.flooring || 'Granite Flooring',
+              caption: input.cabinDesign?.cabinLighting || 'LED Designer Ceiling',
+            },
+          ]
+      : (input.cabinDesign?.swatches || []);
     const features = input.safetyFeatures?.filter(Boolean) || [];
 
     if (swatches.length > 0 || features.length > 0) {
-      const leftColW = 248;
-      const rightColW = CONTENT_W - leftColW - 14;
+      const showCabinLeft = swatches.length > 0;
+      const leftColW = showCabinLeft ? 248 : 0;
+      const rightColW = showCabinLeft ? CONTENT_W - leftColW - 14 : CONTENT_W;
       const featureRowsCount = Math.ceil(Math.max(features.length, 2) / 2);
-      const blockH = Math.max(96, featureRowsCount * 20 + 28);
+      const blockH = Math.max(showCabinLeft ? 96 : 62, featureRowsCount * 20 + 28);
       ensureSpace(blockH + 8);
       const sec2Y = y;
 
-      // Left: Cabin Design & Finish
-      drawSectionBanner('Cabin Design & Finish', MARGIN_X, leftColW, sec2Y);
-      const swatchCount = Math.min(3, swatches.length);
-      const swGap = 8;
-      const swW = (leftColW - swGap * (swatchCount - 1)) / swatchCount;
-      swatches.slice(0, 3).forEach((sw, idx) => {
-        const sx = MARGIN_X + idx * (swW + swGap);
-        const sy = sec2Y + 25;
-        const imgBuf = decodeBase64Image(sw.imageBase64);
-        doc.save();
-        doc.roundedRect(sx, sy, swW, 44, 4).fillAndStroke('#DCE6F1', C.border);
-        if (imgBuf) {
-          try {
-            doc.image(imgBuf, sx + 2, sy + 2, {
-              fit: [swW - 4, 40],
-              align: 'center',
-              valign: 'center',
-            });
-          } catch {
-            // Keep neutral fill
+      if (showCabinLeft) {
+        drawSectionBanner('Cabin Design & Finish', MARGIN_X, leftColW, sec2Y);
+        const swatchCount = Math.min(3, swatches.length);
+        const swGap = 8;
+        const swW = (leftColW - swGap * (swatchCount - 1)) / swatchCount;
+        swatches.slice(0, 3).forEach((sw, idx) => {
+          const sx = MARGIN_X + idx * (swW + swGap);
+          const sy = sec2Y + 25;
+          const imgBuf = decodeBase64Image(sw.imageBase64);
+          doc.save();
+          doc.roundedRect(sx, sy, swW, 44, 4).fillAndStroke('#DCE6F1', C.border);
+          if (imgBuf) {
+            try {
+              doc.image(imgBuf, sx + 2, sy + 2, {
+                fit: [swW - 4, 40],
+                align: 'center',
+                valign: 'center',
+              });
+            } catch {
+              // Keep neutral fill
+            }
+          } else {
+            const tone = idx === 0 ? '#CBD5E1' : idx === 1 ? '#E2E8F0' : '#334155';
+            doc.roundedRect(sx + 3, sy + 3, swW - 6, 38, 3).fill(tone);
+            if (idx === 1) {
+              doc.polygon([sx + 10, sy + 3], [sx + 26, sy + 3], [sx + 12, sy + 41], [sx + 3, sy + 41]).fill('#F8FAFC');
+            }
           }
-        } else {
-          // Brushed steel / mirror / granite subtle lines
-          const tone = idx === 0 ? '#CBD5E1' : idx === 1 ? '#E2E8F0' : '#334155';
-          doc.roundedRect(sx + 3, sy + 3, swW - 6, 38, 3).fill(tone);
-          if (idx === 1) {
-            doc.polygon([sx + 10, sy + 3], [sx + 26, sy + 3], [sx + 12, sy + 41], [sx + 3, sy + 41]).fill('#F8FAFC');
-          }
-        }
-        doc
-          .fillColor(C.navy)
-          .font('Helvetica-Bold')
-          .fontSize(7.3)
-          .text(sw.title, sx, sy + 47, { width: swW, align: 'center' });
-        doc.restore();
-      });
+          doc
+            .fillColor(C.navy)
+            .font('Helvetica-Bold')
+            .fontSize(7.3)
+            .text(sw.title, sx, sy + 47, { width: swW, align: 'center' });
+          doc.restore();
+        });
 
-      const cabinExtras = [
-        input.cabinDesign?.ceilingDesign ? `Ceiling: ${input.cabinDesign.ceilingDesign}` : '',
-        input.cabinDesign?.cabinLighting ? `Lighting: ${input.cabinDesign.cabinLighting}` : '',
-        input.cabinDesign?.copAndLop ? `COP/LOP: ${input.cabinDesign.copAndLop}` : '',
-      ]
-        .filter(Boolean)
-        .join('  •  ');
-      if (cabinExtras) {
-        doc
-          .fillColor(C.grey)
-          .font('Helvetica')
-          .fontSize(7.2)
-          .text(cabinExtras, MARGIN_X, sec2Y + 86, { width: leftColW });
+        const cabinExtras = [
+          input.cabinDesign?.ceilingDesign ? `Ceiling: ${input.cabinDesign.ceilingDesign}` : '',
+          input.cabinDesign?.cabinLighting ? `Lighting: ${input.cabinDesign.cabinLighting}` : '',
+          input.cabinDesign?.copAndLop ? `COP/LOP: ${input.cabinDesign.copAndLop}` : '',
+        ]
+          .filter(Boolean)
+          .join('  •  ');
+        if (cabinExtras) {
+          doc
+            .fillColor(C.grey)
+            .font('Helvetica')
+            .fontSize(7.2)
+            .text(cabinExtras, MARGIN_X, sec2Y + 86, { width: leftColW });
+        }
       }
 
-      // Right: Key Features & Safety
-      const fX = MARGIN_X + leftColW + 14;
-      drawSectionBanner('Key Features & Safety', fX, rightColW, sec2Y);
+      const fX = showCabinLeft ? MARGIN_X + leftColW + 14 : MARGIN_X;
+      const featTitle = isCctv
+        ? 'Key Surveillance Features'
+        : isElectrical
+          ? 'Electrical Safety & Protection'
+          : 'Key Features & Safety';
+      drawSectionBanner(featTitle, fX, rightColW, sec2Y);
       const halfF = (rightColW - 8) / 2;
       (features.length > 0
         ? features
-        : ['Automatic Rescue Device (ARD)', 'Overload Protection', 'Door Interlock Safety', 'Infrared Door Sensor']
+        : isCctv
+          ? ['24x7 HD / IP Recording', 'Mobile App Remote Viewing', 'Night Vision IR / ColorVu', 'Motion Detection Alerts']
+          : isElectrical
+            ? ['MCB / MCCB Overload Protection', 'RCCB / RCBO Earth Leakage Safety', 'Dedicated Copper/GI Earthing', 'Megger & Polarity Verification']
+            : ['Automatic Rescue Device (ARD)', 'Overload Protection', 'Door Interlock Safety', 'Infrared Door Sensor']
       ).forEach((feat, idx) => {
         const col = idx % 2;
         const row = Math.floor(idx / 2);

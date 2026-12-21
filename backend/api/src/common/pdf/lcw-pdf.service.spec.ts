@@ -1,4 +1,11 @@
-import { GstSupplyType, PdfTemplateType } from '@lcw/shared';
+import {
+  BusinessDivision,
+  createDefaultCctvWorksContractData,
+  createDefaultElectricalWorksContractData,
+  createDefaultWorksContractAgreementData,
+  GstSupplyType,
+  PdfTemplateType,
+} from '@lcw/shared';
 import { Test } from '@nestjs/testing';
 import * as fs from 'fs/promises';
 import * as os from 'os';
@@ -175,5 +182,86 @@ describe('LcwPdfService A4 corporate PDF generation & conditional payment visibi
     expect(txtAll).toContain('Verified Test Bank');
     expect(txtAll).toContain('lcwtest@sbi');
     expect(txtAll).toContain('IGST @ 18%');
+  });
+
+  it('generates full multi-page Elevator Works Contract Agreement PDF with Clauses 1-22 and Annexures A-J', async () => {
+    const contractData = createDefaultWorksContractAgreementData({
+      documentControl: {
+        agreementNumber: 'LCW/WCA/2026/0025',
+        quotationNumber: 'LCW/QTN/2026/0124',
+        workOrderNumber: 'LCW-WO-2026-0011',
+        customerId: 'LCW-CUS-0099',
+        agreementDate: '2026-12-21',
+        projectName: 'G+3 Passenger Elevator',
+        projectAddress: 'Visakhapatnam, Andhra Pradesh',
+        salesRepresentative: 'LCW Sales',
+        agreementStatus: 'Draft',
+      },
+    });
+
+    const buf = await service.generateDocumentPdf({
+      templateType: PdfTemplateType.AGREEMENT,
+      documentTitle: 'ELEVATOR WORKS CONTRACT AGREEMENT',
+      documentBadge: 'Draft',
+      documentNumber: 'LCW/WCA/2026/0025',
+      issueDate: '2026-12-21T10:00:00.000Z',
+      customer: {
+        name: 'Sravan',
+        companyName: 'Skyline Residency',
+        customerCode: 'LCW-CUS-0099',
+        phone: '+91 9876543210',
+      },
+      financialSummary: {
+        subtotal: 510000,
+        taxableValue: 510000,
+        cgstAmount: 45900,
+        sgstAmount: 45900,
+        grandTotal: 601800,
+      },
+      contractData: contractData as unknown as Record<string, unknown>,
+    });
+
+    const text = extractPdfReadableText(buf);
+    expect(text.startsWith('%PDF-')).toBe(true);
+    expect(text).toContain('ELEVATOR WORKS CONTRACT AGREEMENT');
+    expect(text).toContain('LCW/WCA/2026/0025');
+    expect(text).toContain('PART I - WORKS CONTRACT');
+    expect(text).toContain('PART II - CONTRACT ANNEXURES');
+    expect(text).toContain('ANNEXURE A - TECHNICAL SPECIFICATION SHEET');
+    expect(text).toContain('ANNEXURE J - AMC AND MAINTENANCE AGREEMENT');
+    expect(text).toContain('END OF WORKS CONTRACT AGREEMENT');
+    expect(text).toContain('Page 1 of');
+  });
+
+  it('generates CCTV and Electrical department Works Contract Agreement PDFs', async () => {
+    const cctvBuf = await service.generateDocumentPdf({
+      templateType: PdfTemplateType.AGREEMENT,
+      documentTitle: 'CCTV & SECURITY SYSTEMS WORKS CONTRACT AGREEMENT',
+      documentNumber: 'LCW/CCTV/WCA/2026/0008',
+      issueDate: '2026-12-21T10:00:00.000Z',
+      customer: { name: 'Vertex Mall', phone: '+91 9876543210' },
+      project: { division: BusinessDivision.CCTV_SECURITY, projectName: 'Mall Surveillance' },
+      financialSummary: { subtotal: 90000, taxableValue: 90000, cgstAmount: 8100, sgstAmount: 8100, grandTotal: 106200 },
+      contractData: createDefaultCctvWorksContractData({ agreementCode: 'LCW/CCTV/WCA/2026/0008' }) as unknown as Record<string, unknown>,
+    });
+    const cctvText = extractPdfReadableText(cctvBuf);
+    expect(cctvText).toContain('CCTV & SECURITY SYSTEMS WORKS CONTRACT AGREEMENT');
+    expect(cctvText).toContain('LCW/CCTV/WCA/2026/0008');
+    expect(cctvText).toContain('CCTV ANNEXURES');
+
+    const elecBuf = await service.generateDocumentPdf({
+      templateType: PdfTemplateType.AGREEMENT,
+      documentTitle: 'ELECTRICAL SERVICES WORKS CONTRACT AGREEMENT',
+      documentNumber: 'LCW/ELEC/WCA/2026/0009',
+      issueDate: '2026-12-21T10:00:00.000Z',
+      customer: { name: 'Vertex Mall', phone: '+91 9876543210' },
+      project: { division: BusinessDivision.ELECTRICAL, projectName: 'LT Panel Upgrade' },
+      financialSummary: { subtotal: 150000, taxableValue: 150000, cgstAmount: 13500, sgstAmount: 13500, grandTotal: 177000 },
+      contractData: createDefaultElectricalWorksContractData({ agreementCode: 'LCW/ELEC/WCA/2026/0009' }) as unknown as Record<string, unknown>,
+    });
+    const elecText = extractPdfReadableText(elecBuf);
+    expect(elecText).toContain('ELECTRICAL SERVICES WORKS CONTRACT AGREEMENT');
+    expect(elecText).toContain('LCW/ELEC/WCA/2026/0009');
+    expect(elecText).toContain('ELECTRICAL ANNEXURES');
   });
 });

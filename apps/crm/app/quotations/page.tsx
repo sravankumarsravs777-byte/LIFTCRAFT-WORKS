@@ -19,11 +19,16 @@ import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
 import {
   CustomerOption,
+  DEFAULT_CCTV_SAFETY_FEATURES,
+  DEFAULT_CCTV_SCOPE_OF_SUPPLY,
+  DEFAULT_ELECTRICAL_SAFETY_FEATURES,
+  DEFAULT_ELECTRICAL_SCOPE_OF_SUPPLY,
   DEFAULT_SAFETY_FEATURES,
   DEFAULT_SCOPE_OF_SUPPLY,
   ProjectOption,
   QuotationFormState,
   QuotationRecord,
+  applyDivisionPresetToForm,
   buildQuotationRequestPayload,
   computeFormPricingPreview,
   createInitialQuotationFormState,
@@ -66,11 +71,19 @@ export default function QuotationsPage() {
   const [rejectReason, setRejectReason] = useState('');
 
   useEffect(() => {
-    if (
-      new URLSearchParams(window.location.search).get('new') === '1' &&
-      hasPermission('quotations.write')
-    ) {
-      setForm(createInitialQuotationFormState());
+    const sp = new URLSearchParams(window.location.search);
+    const divParam = sp.get('division') as BusinessDivision | null;
+    const validDiv =
+      divParam && Object.values(BusinessDivision).includes(divParam)
+        ? divParam
+        : null;
+    if (validDiv) {
+      quotationsTable.setFilter('division', validDiv);
+    }
+    if (sp.get('new') === '1' && hasPermission('quotations.write')) {
+      setForm(
+        createInitialQuotationFormState('', validDiv || BusinessDivision.LIFTS_ELEVATORS),
+      );
       setEditingQuotationId(null);
       setFormOpen(true);
     }
@@ -446,8 +459,20 @@ export default function QuotationsPage() {
             {(
               [
                 ['commercial', '1. Customer & Offer'],
-                ['specs', '2. Elevator Specs'],
-                ['cabin', '3. Cabin & Safety'],
+                [
+                  'specs',
+                  form.division === BusinessDivision.CCTV_SECURITY
+                    ? '2. CCTV Technical Specs'
+                    : form.division === BusinessDivision.ELECTRICAL
+                      ? '2. Electrical Specs'
+                      : '2. Elevator Specs',
+                ],
+                [
+                  'cabin',
+                  form.division === BusinessDivision.LIFTS_ELEVATORS
+                    ? '3. Cabin & Safety'
+                    : '3. Features & Scope',
+                ],
                 ['terms', '4. Payment, AMC & Terms'],
               ] as const
             ).map(([tabKey, label]) => (
@@ -605,12 +630,14 @@ export default function QuotationsPage() {
                   </label>
                   <select
                     value={form.division}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        division: e.target.value as BusinessDivision,
-                      }))
-                    }
+                    onChange={(e) => {
+                      const nextDiv = e.target.value as BusinessDivision;
+                      setForm((p) =>
+                        editingQuotationId
+                          ? { ...p, division: nextDiv }
+                          : applyDivisionPresetToForm({ ...p, title: '' }, nextDiv),
+                      );
+                    }}
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   >
                     {Object.values(BusinessDivision).map((d) => (
@@ -947,7 +974,7 @@ export default function QuotationsPage() {
             </div>
           )}
 
-          {activeTab === 'specs' && (
+          {activeTab === 'specs' && form.division === BusinessDivision.LIFTS_ELEVATORS && (
             <div className="grid gap-2.5 sm:grid-cols-3">
               {(
                 [
@@ -992,90 +1019,190 @@ export default function QuotationsPage() {
             </div>
           )}
 
+          {activeTab === 'specs' && form.division === BusinessDivision.CCTV_SECURITY && (
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              {(
+                [
+                  ['systemType', 'System Type (IP CCTV / HD Analog / Hybrid)'],
+                  ['cameraTechnology', 'Camera Technology'],
+                  ['cameraQuantity', 'Camera Quantity'],
+                  ['cameraResolution', 'Camera Resolution (MP)'],
+                  ['cameraType', 'Camera Type (Dome / Bullet / PTZ)'],
+                  ['cameraBrand', 'Camera Brand'],
+                  ['cameraModel', 'Camera Model'],
+                  ['dvrNvr', 'DVR / NVR Brand & Model'],
+                  ['recordingChannels', 'Recording Channels'],
+                  ['hardDisk', 'Hard Disk (Capacity / Brand)'],
+                  ['poeSwitch', 'PoE Switch'],
+                  ['networkCable', 'Network Cable (Cat6 / Other)'],
+                  ['powerSupply', 'Power Supply'],
+                  ['installationLocation', 'Installation Location (Indoor / Outdoor)'],
+                  ['remoteViewing', 'Remote Viewing (Yes / No)'],
+                  ['retentionRequirement', 'Retention Requirement (Days)'],
+                ] as const
+              ).map(([field, label]) => (
+                <div key={field}>
+                  <label className="text-[11px] font-bold text-lcw-navy">
+                    {label}
+                  </label>
+                  <input
+                    value={String(form.cctvSpecs[field] ?? '')}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        cctvSpecs: {
+                          ...p.cctvSpecs,
+                          [field]: e.target.value,
+                        },
+                      }))
+                    }
+                    className="mt-0.5 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeTab === 'specs' && form.division === BusinessDivision.ELECTRICAL && (
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              {(
+                [
+                  ['workCategory', 'Work Category (New / Renovation / Maint.)'],
+                  ['supplyType', 'Supply Type (Single / Three Phase)'],
+                  ['supplyVoltage', 'Supply Voltage'],
+                  ['connectedLoad', 'Connected Load (kW / kVA)'],
+                  ['wiringType', 'Wiring Type (Concealed / Surface)'],
+                  ['cableMaterial', 'Cable Material (Copper / Aluminium)'],
+                  ['cableSize', 'Cable Size (mm2)'],
+                  ['conduitType', 'Conduit Type (PVC / GI / Other)'],
+                  ['distributionPanel', 'Distribution Panel (DB / MDP / SDP / LT)'],
+                  ['mcb', 'MCB (Brand / Rating)'],
+                  ['mccb', 'MCCB (Brand / Rating)'],
+                  ['rccbRcbo', 'RCCB / RCBO (Brand / Rating)'],
+                  ['earthingSystem', 'Earthing System'],
+                  ['lighting', 'Lighting Specification'],
+                  ['switchesAndSockets', 'Switches and Sockets'],
+                  ['generatorConnection', 'Generator Connection (Yes / No)'],
+                  ['upsInverter', 'UPS / Inverter (Yes / No)'],
+                ] as const
+              ).map(([field, label]) => (
+                <div key={field}>
+                  <label className="text-[11px] font-bold text-lcw-navy">
+                    {label}
+                  </label>
+                  <input
+                    value={String(form.electricalSpecs[field] ?? '')}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        electricalSpecs: {
+                          ...p.electricalSpecs,
+                          [field]: e.target.value,
+                        },
+                      }))
+                    }
+                    className="mt-0.5 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
           {activeTab === 'cabin' && (
             <div className="space-y-4">
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-bold text-lcw-navy">
-                    Hero Cabin Photo (Optional PNG/JPEG)
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg"
-                    onChange={(e) =>
-                      handleImageUpload(e.target.files?.[0], (uri) =>
+              {form.division === BusinessDivision.LIFTS_ELEVATORS && (
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="text-xs font-bold text-lcw-navy">
+                      Hero Cabin Photo (Optional PNG/JPEG)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      onChange={(e) =>
+                        handleImageUpload(e.target.files?.[0], (uri) =>
+                          setForm((p) => ({
+                            ...p,
+                            cabinDesign: { ...p.cabinDesign, heroImageBase64: uri },
+                          })),
+                        )
+                      }
+                      className="mt-1 w-full text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-lcw-navy">
+                      Ceiling Design
+                    </label>
+                    <input
+                      value={form.cabinDesign.ceilingDesign || ''}
+                      onChange={(e) =>
                         setForm((p) => ({
                           ...p,
-                          cabinDesign: { ...p.cabinDesign, heroImageBase64: uri },
-                        })),
-                      )
-                    }
-                    className="mt-1 w-full text-xs"
-                  />
+                          cabinDesign: {
+                            ...p.cabinDesign,
+                            ceilingDesign: e.target.value,
+                          },
+                        }))
+                      }
+                      className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-lcw-navy">
+                      Cabin Lighting
+                    </label>
+                    <input
+                      value={form.cabinDesign.cabinLighting || ''}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          cabinDesign: {
+                            ...p.cabinDesign,
+                            cabinLighting: e.target.value,
+                          },
+                        }))
+                      }
+                      className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-lcw-navy">
+                      COP & LOP Panels
+                    </label>
+                    <input
+                      value={form.cabinDesign.copAndLop || ''}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          cabinDesign: {
+                            ...p.cabinDesign,
+                            copAndLop: e.target.value,
+                          },
+                        }))
+                      }
+                      className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="text-xs font-bold text-lcw-navy">
-                    Ceiling Design
-                  </label>
-                  <input
-                    value={form.cabinDesign.ceilingDesign || ''}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        cabinDesign: {
-                          ...p.cabinDesign,
-                          ceilingDesign: e.target.value,
-                        },
-                      }))
-                    }
-                    className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-lcw-navy">
-                    Cabin Lighting
-                  </label>
-                  <input
-                    value={form.cabinDesign.cabinLighting || ''}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        cabinDesign: {
-                          ...p.cabinDesign,
-                          cabinLighting: e.target.value,
-                        },
-                      }))
-                    }
-                    className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-lcw-navy">
-                    COP & LOP Panels
-                  </label>
-                  <input
-                    value={form.cabinDesign.copAndLop || ''}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        cabinDesign: {
-                          ...p.cabinDesign,
-                          copAndLop: e.target.value,
-                        },
-                      }))
-                    }
-                    className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
-                  />
-                </div>
-              </div>
+              )}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-lg border border-slate-200 p-2.5">
                   <p className="mb-1.5 text-xs font-bold text-lcw-navy">
-                    Key Features & Safety
+                    {form.division === BusinessDivision.CCTV_SECURITY
+                      ? 'Key Surveillance Features'
+                      : form.division === BusinessDivision.ELECTRICAL
+                        ? 'Electrical Safety & Protection'
+                        : 'Key Features & Safety'}
                   </p>
                   <div className="max-h-44 space-y-1 overflow-y-auto text-xs">
-                    {DEFAULT_SAFETY_FEATURES.map((feat) => (
+                    {(form.division === BusinessDivision.CCTV_SECURITY
+                      ? DEFAULT_CCTV_SAFETY_FEATURES
+                      : form.division === BusinessDivision.ELECTRICAL
+                        ? DEFAULT_ELECTRICAL_SAFETY_FEATURES
+                        : DEFAULT_SAFETY_FEATURES
+                    ).map((feat) => (
                       <label key={feat} className="flex items-start gap-2">
                         <input
                           type="checkbox"
@@ -1094,7 +1221,12 @@ export default function QuotationsPage() {
                     Scope of Supply
                   </p>
                   <div className="max-h-44 space-y-1 overflow-y-auto text-xs">
-                    {DEFAULT_SCOPE_OF_SUPPLY.map((sc) => (
+                    {(form.division === BusinessDivision.CCTV_SECURITY
+                      ? DEFAULT_CCTV_SCOPE_OF_SUPPLY
+                      : form.division === BusinessDivision.ELECTRICAL
+                        ? DEFAULT_ELECTRICAL_SCOPE_OF_SUPPLY
+                        : DEFAULT_SCOPE_OF_SUPPLY
+                    ).map((sc) => (
                       <label key={sc} className="flex items-start gap-2">
                         <input
                           type="checkbox"

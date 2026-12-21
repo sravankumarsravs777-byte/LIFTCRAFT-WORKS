@@ -19,7 +19,9 @@ import {
   ProjectStatus,
   type QuotationAmcDetails,
   type QuotationCabinDesign,
+  type QuotationCctvSpecs,
   type QuotationDeliverySchedule,
+  type QuotationElectricalSpecs,
   type QuotationElevatorSpecs,
   QuotationItemType,
   type QuotationPaymentMilestone,
@@ -47,7 +49,12 @@ import {
   downloadFromSupabase,
   uploadFileToSupabase,
 } from '../lib/supabase-storage';
-import { requireAuth, requirePermissions } from '../middleware/auth';
+import {
+  applyWorkerDivisionFilter,
+  assertWorkerDivisionAccess,
+  requireAuth,
+  requirePermissions,
+} from '../middleware/auth';
 import type { AppVariables, WorkerEnv } from '../types';
 
 function roundMoney(value: number): number {
@@ -445,6 +452,8 @@ const quotationCommonFieldsSchema = z.object({
   issueImmediately: z.boolean().optional(),
   elevatorSpecs: z.record(z.unknown()).optional(),
   elevatorUnits: z.array(z.record(z.unknown())).optional(),
+  cctvSpecs: z.record(z.unknown()).optional(),
+  electricalSpecs: z.record(z.unknown()).optional(),
   cabinDesign: z.record(z.unknown()).optional(),
   safetyFeatures: z.array(z.string()).optional(),
   scopeOfSupply: z.array(z.union([z.string(), z.record(z.unknown())])).optional(),
@@ -599,6 +608,8 @@ async function buildRenderedQuotationPdf(
     pricing,
     elevatorSpecs: q.elevatorSpecs as QuotationElevatorSpecs | undefined,
     elevatorUnits: q.elevatorUnits as QuotationElevatorSpecs[] | undefined,
+    cctvSpecs: q.cctvSpecs as QuotationCctvSpecs | undefined,
+    electricalSpecs: q.electricalSpecs as QuotationElectricalSpecs | undefined,
     cabinDesign: q.cabinDesign as QuotationCabinDesign | undefined,
     safetyFeatures: Array.isArray(q.safetyFeatures) ? (q.safetyFeatures as string[]) : undefined,
     scopeOfSupply: Array.isArray(q.scopeOfSupply)
@@ -654,6 +665,8 @@ function extractQuotationSpecFields(body: Record<string, unknown>) {
     ...(body.placeOfSupply ? { placeOfSupply: String(body.placeOfSupply).trim() } : {}),
     ...(body.elevatorSpecs ? { elevatorSpecs: body.elevatorSpecs } : {}),
     ...(body.elevatorUnits ? { elevatorUnits: body.elevatorUnits } : {}),
+    ...(body.cctvSpecs ? { cctvSpecs: body.cctvSpecs } : {}),
+    ...(body.electricalSpecs ? { electricalSpecs: body.electricalSpecs } : {}),
     ...(body.cabinDesign ? { cabinDesign: body.cabinDesign } : {}),
     ...(body.safetyFeatures ? { safetyFeatures: body.safetyFeatures } : {}),
     ...(body.scopeOfSupply ? { scopeOfSupply: body.scopeOfSupply } : {}),
@@ -677,10 +690,14 @@ commerceRoutes.get(
       allowedSortFields: ['createdAt', 'updatedAt', 'quotationCode', 'title', 'grandTotal', 'status'],
     });
     const filter: Record<string, unknown> = {};
-    for (const k of ['status', 'division']) {
-      const v = c.req.query(k)?.trim();
-      if (v) filter[k] = v;
-    }
+    const statusParam = c.req.query('status')?.trim();
+    if (statusParam) filter.status = statusParam;
+    const divCheck = applyWorkerDivisionFilter(
+      filter,
+      c.get('user'),
+      c.req.query('division')?.trim(),
+    );
+    if (!divCheck.ok) return fail(c, 403, divCheck.message, 'ForbiddenException');
     applySearchFilter(filter, searchRegex, ['quotationCode', 'title', 'division', 'status']);
     const db = new WorkerDb(c.env);
     const [items, total] = await Promise.all([
@@ -777,6 +794,8 @@ commerceRoutes.get(
     const db = new WorkerDb(c.env);
     const q = await db.findOne<Record<string, unknown>>(COLLECTIONS.QUOTATIONS, { _id: oid });
     if (!q) return fail(c, 404, 'Quotation not found', 'NotFoundException');
+    const divErr = assertWorkerDivisionAccess(c.get('user'), q.division as string | undefined);
+    if (divErr) return fail(c, 403, divErr, 'ForbiddenException');
     const [hydrated] = await hydrateRefs(db, [q]);
     return ok(c, hydrated);
   },
@@ -2325,10 +2344,14 @@ commerceRoutes.get(
       defaultSortOrder: 'desc',
     });
     const filter: Record<string, unknown> = {};
-    for (const k of ['division', 'status']) {
-      const v = c.req.query(k)?.trim();
-      if (v) filter[k] = v;
-    }
+    const statusParam = c.req.query('status')?.trim();
+    if (statusParam) filter.status = statusParam;
+    const divCheck = applyWorkerDivisionFilter(
+      filter,
+      c.get('user'),
+      c.req.query('division')?.trim(),
+    );
+    if (!divCheck.ok) return fail(c, 403, divCheck.message, 'ForbiddenException');
     applySearchFilter(filter, searchRegex, ['contractCode', 'title', 'division', 'status']);
     const db = new WorkerDb(c.env);
     const [items, total] = await Promise.all([

@@ -69,6 +69,15 @@ export default function SiteSurveysPage() {
   });
 
   useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const divParam = sp.get('division') as BusinessDivision | null;
+    if (divParam && Object.values(BusinessDivision).includes(divParam)) {
+      table.setFilter('division', divParam);
+      setForm((prev) => ({ ...prev, division: divParam }));
+    }
+  }, []);
+
+  useEffect(() => {
     if (!hasPermission('customers.read')) return;
     fetchPaginated<CustomerOpt>('/customers', { page: 1, limit: 100 })
       .then((res) => {

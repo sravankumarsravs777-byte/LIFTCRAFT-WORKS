@@ -16,7 +16,9 @@ import {
   ProjectStatus,
   type QuotationAmcDetails,
   type QuotationCabinDesign,
+  type QuotationCctvSpecs,
   type QuotationDeliverySchedule,
+  type QuotationElectricalSpecs,
   type QuotationElevatorSpecs,
   QuotationItemType,
   type QuotationPaymentMilestone,
@@ -27,6 +29,11 @@ import {
 } from '@lcw/shared';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import type { AuthenticatedUser } from '../common/decorators/auth.decorators';
+import {
+  applyDivisionFilter,
+  assertDivisionAccess,
+} from '../common/guards/department.util';
 import { LcwPdfService } from '../common/pdf/lcw-pdf.service';
 import { Customer, CustomerDocument } from '../customers/customer.schema';
 import { CounterService } from '../database/counter.service';
@@ -68,6 +75,8 @@ export interface QuotationRichFieldsInput {
   siteAddress?: string;
   elevatorSpecs?: Record<string, unknown>;
   elevatorUnits?: Array<Record<string, unknown>>;
+  cctvSpecs?: Record<string, unknown>;
+  electricalSpecs?: Record<string, unknown>;
   cabinDesign?: Record<string, unknown>;
   safetyFeatures?: string[];
   scopeOfSupply?: Array<Record<string, unknown> | string>;
@@ -257,6 +266,8 @@ export class QuotationsService {
       siteAddress: dto.siteAddress?.trim(),
       ...(dto.elevatorSpecs ? { elevatorSpecs: dto.elevatorSpecs } : {}),
       ...(dto.elevatorUnits ? { elevatorUnits: dto.elevatorUnits } : {}),
+      ...(dto.cctvSpecs ? { cctvSpecs: dto.cctvSpecs } : {}),
+      ...(dto.electricalSpecs ? { electricalSpecs: dto.electricalSpecs } : {}),
       ...(dto.cabinDesign ? { cabinDesign: dto.cabinDesign } : {}),
       ...(dto.safetyFeatures ? { safetyFeatures: dto.safetyFeatures } : {}),
       ...(dto.scopeOfSupply ? { scopeOfSupply: dto.scopeOfSupply } : {}),
@@ -321,20 +332,27 @@ export class QuotationsService {
     return this.findById(created._id.toString());
   }
 
-  async findAll(query: {
-    page?: number;
-    limit?: number;
-    status?: QuotationStatus;
-    customerId?: string;
-    projectId?: string;
-    division?: BusinessDivision;
-    search?: string;
-  }) {
+  async findAll(
+    query: {
+      page?: number;
+      limit?: number;
+      status?: QuotationStatus;
+      customerId?: string;
+      projectId?: string;
+      division?: BusinessDivision;
+      search?: string;
+    },
+    user?: AuthenticatedUser,
+  ) {
     const page = Math.max(1, Number(query.page || 1));
     const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
     const filter: FilterQuery<QuotationDocument> = {};
     if (query.status) filter.status = query.status;
-    if (query.division) filter.division = query.division;
+    applyDivisionFilter(
+      filter as Record<string, unknown>,
+      user,
+      query.division,
+    );
     if (query.customerId && Types.ObjectId.isValid(query.customerId)) {
       filter.customerId = new Types.ObjectId(query.customerId);
     }
@@ -366,7 +384,7 @@ export class QuotationsService {
     };
   }
 
-  async findById(id: string) {
+  async findById(id: string, user?: AuthenticatedUser) {
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException('Quotation not found');
     }
@@ -382,6 +400,7 @@ export class QuotationsService {
       .populate('history.actorUserId', 'fullName')
       .lean();
     if (!quotation) throw new NotFoundException('Quotation not found');
+    assertDivisionAccess(user, quotation.division);
     return quotation;
   }
 
@@ -464,6 +483,8 @@ export class QuotationsService {
 
     if (dto.elevatorSpecs !== undefined) quotation.elevatorSpecs = dto.elevatorSpecs;
     if (dto.elevatorUnits !== undefined) quotation.elevatorUnits = dto.elevatorUnits;
+    if (dto.cctvSpecs !== undefined) quotation.cctvSpecs = dto.cctvSpecs;
+    if (dto.electricalSpecs !== undefined) quotation.electricalSpecs = dto.electricalSpecs;
     if (dto.cabinDesign !== undefined) quotation.cabinDesign = dto.cabinDesign;
     if (dto.safetyFeatures !== undefined) quotation.safetyFeatures = dto.safetyFeatures;
     if (dto.scopeOfSupply !== undefined) quotation.scopeOfSupply = dto.scopeOfSupply;
@@ -547,6 +568,8 @@ export class QuotationsService {
       siteAddress: source.siteAddress,
       elevatorSpecs: source.elevatorSpecs,
       elevatorUnits: source.elevatorUnits,
+      cctvSpecs: source.cctvSpecs,
+      electricalSpecs: source.electricalSpecs,
       cabinDesign: source.cabinDesign,
       safetyFeatures: source.safetyFeatures,
       scopeOfSupply: source.scopeOfSupply,
@@ -992,6 +1015,8 @@ export class QuotationsService {
       pricing,
       elevatorSpecs: q.elevatorSpecs as QuotationElevatorSpecs | undefined,
       elevatorUnits: q.elevatorUnits as QuotationElevatorSpecs[] | undefined,
+      cctvSpecs: q.cctvSpecs as QuotationCctvSpecs | undefined,
+      electricalSpecs: q.electricalSpecs as QuotationElectricalSpecs | undefined,
       cabinDesign: q.cabinDesign as QuotationCabinDesign | undefined,
       safetyFeatures: Array.isArray(q.safetyFeatures) ? q.safetyFeatures : undefined,
       scopeOfSupply: Array.isArray(q.scopeOfSupply) ? q.scopeOfSupply : undefined,

@@ -67,26 +67,49 @@ workspacesRoutes.get('/workspaces/:slug/summary', requireAuth, async (c) => {
     wsId === DepartmentWorkspace.ELECTRICAL
   ) {
     const div = config.divisions[0] || BusinessDivision.LIFTS_ELEVATORS;
-    const [projects, jobs, surveys, workOrders, recentProjects] = await Promise.all([
+    const [
+      projects,
+      quotations,
+      agreements,
+      jobs,
+      surveys,
+      workOrders,
+      amcs,
+      recentProjects,
+      recentQuotations,
+    ] = await Promise.all([
       db.count(COLLECTIONS.PROJECTS, { division: div }),
+      db.count(COLLECTIONS.QUOTATIONS, { division: div }),
+      db.count(COLLECTIONS.STUDIO_DOCUMENTS, { division: div, templateType: 'AGREEMENT' }),
       db.count(COLLECTIONS.JOBS, { division: div }),
       db.count(COLLECTIONS.SITE_SURVEYS, { division: div }),
       db.count(COLLECTIONS.WORK_ORDERS, { division: div }),
+      db.count(COLLECTIONS.AMC_CONTRACTS, { division: div }),
       db.find<Record<string, unknown>>(
         COLLECTIONS.PROJECTS,
         { division: div },
-        { sort: { updatedAt: -1 }, limit: 6 },
+        { sort: { updatedAt: -1 }, limit: 5 },
+      ),
+      db.find<Record<string, unknown>>(
+        COLLECTIONS.QUOTATIONS,
+        { division: div },
+        { sort: { updatedAt: -1 }, limit: 5 },
       ),
     ]);
     return ok(c, {
       workspace: config,
+      division: div,
       metrics: [
         { label: 'Department Projects', value: projects },
+        { label: 'Quotations', value: quotations },
+        { label: 'Works Agreements', value: agreements },
         { label: 'Service & Install Jobs', value: jobs },
+        { label: 'AMC Contracts', value: amcs },
         { label: 'Site Surveys', value: surveys },
         { label: 'Work Orders', value: workOrders },
       ],
       recentItems: recentProjects.map((p) => serializeDoc(p)),
+      recentQuotations: recentQuotations.map((q) => serializeDoc(q)),
     });
   }
 

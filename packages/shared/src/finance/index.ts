@@ -168,6 +168,45 @@ export interface QuotationElevatorSpecs {
   controller?: string;
 }
 
+export interface QuotationCctvSpecs {
+  systemType?: string;
+  cameraTechnology?: string;
+  cameraQuantity?: string;
+  cameraResolution?: string;
+  cameraType?: string;
+  cameraBrand?: string;
+  cameraModel?: string;
+  dvrNvr?: string;
+  recordingChannels?: string;
+  hardDisk?: string;
+  poeSwitch?: string;
+  networkCable?: string;
+  powerSupply?: string;
+  installationLocation?: string;
+  remoteViewing?: string;
+  retentionRequirement?: string;
+}
+
+export interface QuotationElectricalSpecs {
+  workCategory?: string;
+  supplyType?: string;
+  supplyVoltage?: string;
+  connectedLoad?: string;
+  wiringType?: string;
+  cableMaterial?: string;
+  cableSize?: string;
+  conduitType?: string;
+  distributionPanel?: string;
+  mcb?: string;
+  mccb?: string;
+  rccbRcbo?: string;
+  earthingSystem?: string;
+  lighting?: string;
+  switchesAndSockets?: string;
+  generatorConnection?: string;
+  upsInverter?: string;
+}
+
 export interface QuotationCabinFinishSwatch {
   title: string;
   caption?: string;

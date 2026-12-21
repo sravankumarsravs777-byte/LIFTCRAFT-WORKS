@@ -109,6 +109,21 @@ export class DocumentsController {
     return this.documentsService.logShare(user, id, body.channel, body.recipient);
   }
 
+  @Post('preview-pdf')
+  async previewPdf(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: Record<string, unknown>,
+    @Res() res: Response,
+  ) {
+    const buffer = await this.documentsService.previewPdfBuffer(user, body);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': 'inline; filename="document-preview.pdf"',
+      'Cache-Control': 'private, no-store',
+    });
+    res.send(buffer);
+  }
+
   @Get('documents/:id/pdf')
   async downloadPdf(
     @CurrentUser() user: AuthenticatedUser,

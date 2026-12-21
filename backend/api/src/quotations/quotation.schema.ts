@@ -101,6 +101,12 @@ export class Quotation {
   elevatorUnits?: Array<Record<string, unknown>>;
 
   @Prop({ type: Object })
+  cctvSpecs?: Record<string, unknown>;
+
+  @Prop({ type: Object })
+  electricalSpecs?: Record<string, unknown>;
+
+  @Prop({ type: Object })
   cabinDesign?: Record<string, unknown>;
 
   @Prop({ type: [String], default: undefined })

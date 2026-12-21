@@ -11,6 +11,9 @@ import {
   computeDocumentPricing,
   DOCUMENT_STUDIO_CATALOG,
   DocumentGroup,
+  formatCctvWorksContractNumber,
+  formatElectricalWorksContractNumber,
+  formatWorksContractNumber,
   getCatalogEntryByType,
   GstSupplyType,
   parsePaginationQuery,
@@ -419,10 +422,31 @@ export class DocumentsService {
     });
 
     const tpl = await this.resolveEffectiveTemplate(templateType, resolvedDivision);
-    const { documentNumber } = await this.counters.nextMonthlyDocumentNumber(
-      String(entry.typeCode),
-    );
     const now = new Date();
+    let documentNumber: string;
+    if (templateType === PdfTemplateType.AGREEMENT) {
+      const year = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+      }).format(now);
+      const deptKey =
+        resolvedDivision === BusinessDivision.CCTV_SECURITY
+          ? 'CCTV_WCA'
+          : resolvedDivision === BusinessDivision.ELECTRICAL
+            ? 'ELEC_WCA'
+            : 'WCA';
+      const rawCode = await this.counters.nextCode(`STUDIO_${deptKey}_${year}`, deptKey);
+      const seq = Number(rawCode.split('-').pop() || '1') || 1;
+      documentNumber =
+        resolvedDivision === BusinessDivision.CCTV_SECURITY
+          ? formatCctvWorksContractNumber(seq, now)
+          : resolvedDivision === BusinessDivision.ELECTRICAL
+            ? formatElectricalWorksContractNumber(seq, now)
+            : formatWorksContractNumber(seq, now);
+    } else {
+      const seqRes = await this.counters.nextMonthlyDocumentNumber(String(entry.typeCode));
+      documentNumber = seqRes.documentNumber;
+    }
     const status = body.issueImmediately === true ? 'ISSUED' : 'DRAFT';
 
     const created = await this.studioDocModel.create({
@@ -445,6 +469,9 @@ export class DocumentsService {
       ...(projectSnapshot ? { projectSnapshot } : {}),
       fieldValues:
         body.fieldValues && typeof body.fieldValues === 'object' ? body.fieldValues : {},
+      ...(body.contractData && typeof body.contractData === 'object'
+        ? { contractData: body.contractData }
+        : {}),
       items: pricing.items,
       discountPercent: pricing.discountPercent,
       gstRatePercent: pricing.gstRatePercent,
@@ -557,6 +584,9 @@ export class DocumentsService {
               : {}),
             ...(body.fieldValues && typeof body.fieldValues === 'object'
               ? { fieldValues: body.fieldValues }
+              : {}),
+            ...(body.contractData && typeof body.contractData === 'object'
+              ? { contractData: body.contractData }
               : {}),
             items: pricing.items,
             discountPercent: pricing.discountPercent,
@@ -770,6 +800,144 @@ export class DocumentsService {
     };
   }
 
+  async previewPdfBuffer(
+    user: AuthenticatedUser,
+    body: Record<string, unknown>,
+  ): Promise<Buffer> {
+    const templateType =
+      (body.templateType as PdfTemplateType) || PdfTemplateType.QUOTATION;
+    const entry = getCatalogEntryByType(templateType);
+    if (!entry) throw new BadRequestException('Unknown document template type');
+    if (!this.hasPermission(user, entry.requiredReadPermission)) {
+      throw new ForbiddenException('Insufficient permissions to preview this document type');
+    }
+    const resolvedDivision =
+      typeof body.division === 'string'
+        ? (body.division as BusinessDivision)
+        : undefined;
+    if (resolvedDivision) {
+      assertDivisionAccess(user, resolvedDivision);
+    }
+
+    const tpl = await this.resolveEffectiveTemplate(templateType, resolvedDivision);
+    const paymentSnapshot = await this.settingsService.capturePaymentSnapshot(
+      templateType,
+    );
+    const rawItems = Array.isArray(body.items)
+      ? (body.items as Array<Record<string, unknown>>)
+      : [];
+    const pricing = computeDocumentPricing({
+      items: rawItems.map((it) => ({
+        itemType: Object.values(QuotationItemType).includes(
+          it.itemType as QuotationItemType,
+        )
+          ? (it.itemType as QuotationItemType)
+          : QuotationItemType.SERVICE,
+        description: String(it.description || 'Item'),
+        hsnSac: typeof it.hsnSac === 'string' ? it.hsnSac : undefined,
+        quantity: Number(it.quantity ?? 1) || 1,
+        unit: typeof it.unit === 'string' ? it.unit : 'unit',
+        unitPrice: Number(it.unitPrice ?? 0) || 0,
+        discountPercent: Number(it.discountPercent ?? 0) || 0,
+      })),
+      discountPercent: Number(body.discountPercent ?? 0) || 0,
+      gstRatePercent: entry.supportsTax ? Number(body.gstRatePercent ?? 18) || 0 : 0,
+      supplyType:
+        body.supplyType === GstSupplyType.INTER_STATE
+          ? GstSupplyType.INTER_STATE
+          : GstSupplyType.INTRA_STATE,
+      otherCharges: Number(body.otherCharges ?? 0) || 0,
+      applyRoundOff: body.applyRoundOff !== false,
+    });
+    const rawFields =
+      body.fieldValues && typeof body.fieldValues === 'object'
+        ? (body.fieldValues as Record<string, unknown>)
+        : {};
+
+    return this.pdfService.generateDocumentPdf({
+      templateType,
+      documentTitle:
+        typeof body.documentTitle === 'string' ? body.documentTitle : tpl.heading,
+      documentBadge:
+        typeof body.status === 'string' ? body.status : 'DRAFT',
+      documentNumber: String(body.documentNumber || `${entry.idPrefix}-PREVIEW`),
+      issueDate:
+        typeof body.issueDate === 'string' ? body.issueDate : new Date(),
+      dueDate: typeof body.dueDate === 'string' ? body.dueDate : undefined,
+      validUntil: typeof body.validUntil === 'string' ? body.validUntil : undefined,
+      customer: {
+        name: String(body.customerName || body.partyName || 'Customer'),
+        companyName:
+          typeof body.companyName === 'string' ? body.companyName : undefined,
+        customerCode:
+          typeof body.customerCode === 'string' ? body.customerCode : undefined,
+        billingAddress:
+          typeof body.customerAddress === 'string' ? body.customerAddress : undefined,
+        phone:
+          typeof body.customerPhone === 'string' ? body.customerPhone : undefined,
+        email:
+          typeof body.customerEmail === 'string' ? body.customerEmail : undefined,
+        gstin:
+          typeof body.customerGstin === 'string' ? body.customerGstin : undefined,
+      },
+      project: {
+        projectCode:
+          typeof body.projectCode === 'string' ? body.projectCode : undefined,
+        projectName:
+          typeof body.projectName === 'string' ? body.projectName : undefined,
+        projectLocation:
+          typeof body.projectLocation === 'string' ? body.projectLocation : undefined,
+        division: resolvedDivision,
+        placeOfSupply:
+          typeof body.placeOfSupply === 'string' ? body.placeOfSupply : undefined,
+      },
+      items: pricing.items.map((it) => ({
+        itemType: it.itemType,
+        description: it.description,
+        hsnSac: it.hsnSac,
+        quantity: it.quantity,
+        unit: it.unit,
+        unitPrice: it.unitPrice,
+        discountPercent: it.discountPercent,
+        lineTotal: it.lineTotal,
+      })),
+      sections: [
+        {
+          title: 'Details & Configuration',
+          rows: tpl.optionalFields
+            .map((f) => ({
+              label: f.label,
+              value: String(rawFields[f.key] ?? ''),
+            }))
+            .filter((r) => r.value.trim() !== ''),
+        },
+      ],
+      financialSummary: {
+        subtotal: pricing.subtotal,
+        discountPercent: pricing.discountPercent,
+        discountAmount: pricing.discountAmount,
+        taxableValue: pricing.taxableAmount,
+        supplyType: pricing.supplyType,
+        gstRatePercent: pricing.gstRatePercent,
+        cgstAmount: pricing.cgstAmount,
+        sgstAmount: pricing.sgstAmount,
+        igstAmount: pricing.igstAmount,
+        otherCharges: pricing.otherCharges,
+        roundOff: pricing.roundOff,
+        grandTotal: pricing.grandTotal,
+      },
+      terms: Array.isArray(body.terms)
+        ? body.terms.map((t) => String(t)).filter(Boolean)
+        : tpl.defaultTerms,
+      showCustomerSignature: tpl.showCustomerSignature,
+      contractData:
+        body.contractData && typeof body.contractData === 'object'
+          ? (body.contractData as Record<string, unknown>)
+          : undefined,
+      paymentSnapshot,
+    });
+  }
+
   async generatePdfBuffer(user: AuthenticatedUser, id: string): Promise<Buffer> {
     const doc = await this.getDocument(user, id);
     const tpl = await this.resolveEffectiveTemplate(doc.templateType, doc.division);
@@ -846,6 +1014,10 @@ export class DocumentsService {
           : undefined,
       terms: doc.terms?.length ? doc.terms : tpl.defaultTerms,
       showCustomerSignature: tpl.showCustomerSignature,
+      contractData:
+        doc.contractData && typeof doc.contractData === 'object'
+          ? (doc.contractData as Record<string, unknown>)
+          : undefined,
       paymentSnapshot,
     });
   }

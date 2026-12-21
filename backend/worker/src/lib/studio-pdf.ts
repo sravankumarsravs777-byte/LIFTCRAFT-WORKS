@@ -7,6 +7,7 @@ import {
   PdfTemplateType,
   QuotationItemType,
   resolveDefaultDocumentTemplate,
+  type WorksContractAgreementData,
 } from '@lcw/shared';
 import {
   assemblePdfDocument,
@@ -15,6 +16,7 @@ import {
   prepareImageXObject,
   wrapLine,
 } from './pdf';
+import { buildWorksContractAgreementPdfBytes } from './works-contract-pdf';
 
 export interface StudioPdfLineItemInput {
   itemType?: QuotationItemType | string;
@@ -54,6 +56,7 @@ export interface StudioPdfInput {
     referenceCode?: string;
   };
   customFields?: Array<{ label: string; value: string }>;
+  contractData?: Partial<WorksContractAgreementData> | Record<string, unknown>;
   items?: StudioPdfLineItemInput[];
   pricing?: ComputedPricingTotals;
   discountPercent?: number;
@@ -179,6 +182,7 @@ export async function buildStudioDocumentPdfBytes(
     (Object.values(PdfTemplateType).includes(input.templateType as PdfTemplateType)
       ? (input.templateType as PdfTemplateType)
       : PdfTemplateType.QUOTATION);
+
   const entry = getCatalogEntryByType(tplEnum);
   const defaults = resolveDefaultDocumentTemplate(tplEnum);
 
@@ -237,6 +241,27 @@ export async function buildStudioDocumentPdfBytes(
       otherCharges: Number(input.otherCharges ?? 0) || 0,
       applyRoundOff: input.applyRoundOff !== false,
     });
+
+  if (tplEnum === PdfTemplateType.AGREEMENT) {
+    return buildWorksContractAgreementPdfBytes({
+      division: input.division,
+      documentNumber: input.documentNumber,
+      status: input.status,
+      issueDate: input.issueDate,
+      customer: input.customer,
+      project: input.project,
+      company: {
+        ...input.company,
+        companyName,
+        companyAddress,
+      },
+      pricing,
+      customFields: input.customFields,
+      contractData: input.contractData,
+      signatureBytes: input.signatureBytes,
+      sealBytes: input.sealBytes,
+    });
+  }
 
   const statusText = String(input.status || 'DRAFT').toUpperCase();
   const watermarkText =

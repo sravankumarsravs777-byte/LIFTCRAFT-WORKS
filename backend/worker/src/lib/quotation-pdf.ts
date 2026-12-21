@@ -1,11 +1,14 @@
 import {
   amountInWordsInr,
+  BusinessDivision,
   type ComputedPricingTotals,
   GstSupplyType,
   LCW_BRAND,
   type QuotationAmcDetails,
   type QuotationCabinDesign,
+  type QuotationCctvSpecs,
   type QuotationDeliverySchedule,
+  type QuotationElectricalSpecs,
   type QuotationElevatorSpecs,
   type QuotationPaymentMilestone,
   type QuotationSignatoryDetails,
@@ -45,6 +48,8 @@ export interface WorkerQuotationPdfInput {
   pricing: ComputedPricingTotals;
   elevatorSpecs?: QuotationElevatorSpecs;
   elevatorUnits?: QuotationElevatorSpecs[];
+  cctvSpecs?: QuotationCctvSpecs;
+  electricalSpecs?: QuotationElectricalSpecs;
   cabinDesign?: QuotationCabinDesign;
   safetyFeatures?: string[];
   scopeOfSupply?: Array<string | { label: string; included?: boolean }>;
@@ -181,6 +186,19 @@ export async function buildQuotationPdfBytes(
     swatchesRaw.slice(0, 3).map((sw) => prepareImageXObject(decodeBase64Bytes(sw.imageBase64))),
   );
 
+  const isCctv = input.division === BusinessDivision.CCTV_SECURITY;
+  const isElectrical = input.division === BusinessDivision.ELECTRICAL;
+  const deptTagline = isCctv
+    ? 'CCTV & SECURITY SYSTEMS'
+    : isElectrical
+      ? 'ELECTRICAL SERVICES'
+      : 'ELEVATOR SOLUTIONS';
+  const deptOfferSub = isCctv
+    ? 'CCTV & Surveillance Supply & Installation'
+    : isElectrical
+      ? 'Electrical Engineering & Supply'
+      : 'Elevator Supply & Installation';
+
   const pages: PdfPageAssemblyPlan[] = [];
   let imgCounter = 0;
 
@@ -198,7 +216,7 @@ export async function buildQuotationPdfBytes(
     ];
     drawText(ops, 'LCW', MARGIN_X + 4, PAGE_H - 34, 9.5, 'F2', WHITE_FILL);
     drawText(ops, 'LIFTCRAFTWORKS', MARGIN_X + 34, PAGE_H - 29, 13.5, 'F2', NAVY_FILL);
-    drawText(ops, 'ELEVATOR SOLUTIONS', MARGIN_X + 34, PAGE_H - 41, 8, 'F2', BLUE_FILL);
+    drawText(ops, deptTagline, MARGIN_X + 34, PAGE_H - 41, 8, 'F2', BLUE_FILL);
     drawText(
       ops,
       'Sales  |  Installation  |  Modernization  |  Service & AMC',
@@ -220,7 +238,7 @@ export async function buildQuotationPdfBytes(
     );
     drawRightText(
       ops,
-      'Elevator Supply & Installation',
+      deptOfferSub,
       PAGE_W - 18,
       PAGE_H - 43,
       8.2,
@@ -354,99 +372,148 @@ export async function buildQuotationPdfBytes(
   cur.y -= 4;
 
   const specs = input.elevatorSpecs || {};
-  const specRows = (
-    [
-      ['Elevator Type', specs.elevatorType || ''],
-      [
-        'Building Config',
+  const cctv = input.cctvSpecs || {};
+  const elec = input.electricalSpecs || {};
+
+  const specRows: Array<[string, string]> = isCctv
+    ? (
         [
-          specs.buildingConfiguration,
-          specs.numberOfStops ? `${specs.numberOfStops} Stops` : undefined,
-          specs.numberOfOpenings ? `${specs.numberOfOpenings} Openings` : undefined,
-        ]
-          .filter(Boolean)
-          .join(' / '),
-      ],
-      [
-        'Floors',
-        specs.numberOfFloors !== undefined && specs.numberOfFloors !== ''
-          ? String(specs.numberOfFloors)
-          : '',
-      ],
-      [
-        'Capacity',
-        specs.capacity ||
-          [specs.persons ? `${specs.persons} Persons` : undefined, specs.ratedLoad]
-            .filter(Boolean)
-            .join(' / '),
-      ],
-      ['Speed', specs.speed || ''],
-      ['Drive System', specs.driveSystem || ''],
-      ['Machine Room', specs.machineRoomType || ''],
-      ['Door Type', specs.doorType || ''],
-      ['Cabin Material', specs.cabinMaterial || ''],
-      ['Cabin Finish', specs.cabinFinish || ''],
-      ['Flooring', specs.flooring || ''],
-      ['Power Supply', specs.powerSupply || ''],
-      ['Controller', specs.controller || ''],
-    ] satisfies Array<[string, string]>
-  ).filter(([, v]) => Boolean(v && v.trim()));
+          ['System Type', cctv.systemType || ''],
+          ['Camera Tech', cctv.cameraTechnology || ''],
+          ['Camera Qty', cctv.cameraQuantity || ''],
+          ['Resolution', cctv.cameraResolution || ''],
+          ['Camera Type', cctv.cameraType || ''],
+          ['Camera Brand', cctv.cameraBrand || ''],
+          ['Camera Model', cctv.cameraModel || ''],
+          ['DVR / NVR', cctv.dvrNvr || ''],
+          ['Channels', cctv.recordingChannels || ''],
+          ['Hard Disk', cctv.hardDisk || ''],
+          ['PoE Switch', cctv.poeSwitch || ''],
+          ['Network Cable', cctv.networkCable || ''],
+          ['Power Supply', cctv.powerSupply || ''],
+          ['Location', cctv.installationLocation || ''],
+          ['Remote View', cctv.remoteViewing || ''],
+          ['Retention', cctv.retentionRequirement || ''],
+        ] satisfies Array<[string, string]>
+      ).filter(([, v]) => Boolean(v && v.trim()))
+    : isElectrical
+      ? (
+          [
+            ['Work Category', elec.workCategory || ''],
+            ['Supply Type', elec.supplyType || ''],
+            ['Supply Voltage', elec.supplyVoltage || ''],
+            ['Connected Load', elec.connectedLoad || ''],
+            ['Wiring Type', elec.wiringType || ''],
+            ['Cable Material', elec.cableMaterial || ''],
+            ['Cable Size', elec.cableSize || ''],
+            ['Conduit Type', elec.conduitType || ''],
+            ['Panel Type', elec.distributionPanel || ''],
+            ['MCB / MCCB', [elec.mcb, elec.mccb].filter(Boolean).join(' / ')],
+            ['RCCB / RCBO', elec.rccbRcbo || ''],
+            ['Earthing System', elec.earthingSystem || ''],
+            ['Lighting', elec.lighting || ''],
+            ['Switches & Sockets', elec.switchesAndSockets || ''],
+            ['Generator / UPS', [elec.generatorConnection ? `Gen: ${elec.generatorConnection}` : '', elec.upsInverter ? `UPS: ${elec.upsInverter}` : ''].filter(Boolean).join(' | ')],
+          ] satisfies Array<[string, string]>
+        ).filter(([, v]) => Boolean(v && v.trim()))
+      : (
+          [
+            ['Elevator Type', specs.elevatorType || ''],
+            [
+              'Building Config',
+              [
+                specs.buildingConfiguration,
+                specs.numberOfStops ? `${specs.numberOfStops} Stops` : undefined,
+                specs.numberOfOpenings ? `${specs.numberOfOpenings} Openings` : undefined,
+              ]
+                .filter(Boolean)
+                .join(' / '),
+            ],
+            [
+              'Floors',
+              specs.numberOfFloors !== undefined && specs.numberOfFloors !== ''
+                ? String(specs.numberOfFloors)
+                : '',
+            ],
+            [
+              'Capacity',
+              specs.capacity ||
+                [specs.persons ? `${specs.persons} Persons` : undefined, specs.ratedLoad]
+                  .filter(Boolean)
+                  .join(' / '),
+            ],
+            ['Speed', specs.speed || ''],
+            ['Drive System', specs.driveSystem || ''],
+            ['Machine Room', specs.machineRoomType || ''],
+            ['Door Type', specs.doorType || ''],
+            ['Cabin Material', specs.cabinMaterial || ''],
+            ['Cabin Finish', specs.cabinFinish || ''],
+            ['Flooring', specs.flooring || ''],
+            ['Power Supply', specs.powerSupply || ''],
+            ['Controller', specs.controller || ''],
+          ] satisfies Array<[string, string]>
+        ).filter(([, v]) => Boolean(v && v.trim()));
 
   if (specRows.length > 0 || heroImg) {
     const effectiveSpecs: Array<[string, string]> =
       specRows.length > 0
         ? specRows
         : [['Proposal Scope', `${input.division.replace(/_/g, ' ')} - ${input.title}`]];
-    const imgW = 192;
-    const tblW = CONTENT_W - imgW - 12;
+    const showLiftVisual = !isCctv && !isElectrical;
+    const imgW = showLiftVisual || heroImg ? 192 : 0;
+    const tblW = imgW > 0 ? CONTENT_W - imgW - 12 : CONTENT_W;
     const specRowH = 14.5;
-    const specBoxH = Math.max(156, effectiveSpecs.length * specRowH + 24);
+    const specBoxH = Math.max(showLiftVisual || heroImg ? 156 : 80, effectiveSpecs.length * specRowH + 24);
     ensureSpace(specBoxH + 8);
     const blockTop = cur.y;
     const blockBottom = blockTop - specBoxH;
 
-    // Left hero frame
-    cur.page.ops.push(
-      `${SOFT_BG_FILL} ${BORDER_STROKE} 0.8 w ${MARGIN_X} ${blockBottom} ${imgW} ${specBoxH} re B`,
-    );
-    if (heroImg) {
-      imgCounter += 1;
-      const alias = `/Im${imgCounter}`;
-      cur.page.images.push({ alias, img: heroImg });
-      const scale = Math.min((imgW - 12) / heroImg.width, (specBoxH - 12) / heroImg.height);
-      const dw = heroImg.width * scale;
-      const dh = heroImg.height * scale;
-      const dx = MARGIN_X + (imgW - dw) / 2;
-      const dy = blockBottom + (specBoxH - dh) / 2;
-      cur.page.ops.push(`q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${dx.toFixed(2)} ${dy.toFixed(2)} cm ${alias} Do Q`);
-    } else {
-      // Stylized vector elevator cab
-      const cx = MARGIN_X + 20;
-      const cy = blockBottom + 24;
-      const cw = imgW - 40;
-      const ch = specBoxH - 42;
+    if (imgW > 0) {
       cur.page.ops.push(
-        `0.863 0.902 0.945 rg 0.580 0.639 0.722 RG 0.8 w ${cx} ${cy} ${cw} ${ch} re B`,
-        `0.910 0.937 0.969 rg 0.392 0.455 0.545 RG 0.8 w ${cx + 12} ${cy + 6} ${cw - 24} ${ch - 18} re B`,
-        `${NAVY_STROKE} 1 w ${cx + cw / 2} ${cy + 6} m ${cx + cw / 2} ${cy + ch - 12} l S`,
-        `0.580 0.639 0.722 rg ${cx + 18} ${cy + ch * 0.45} ${cw - 36} 3 re f`,
-        `${NAVY_FILL} ${cx + cw - 11} ${cy + 28} 7 34 re f`,
-        `${BLUE_FILL} ${cx + cw - 9} ${cy + 48} 3 3 re f`,
+        `${SOFT_BG_FILL} ${BORDER_STROKE} 0.8 w ${MARGIN_X} ${blockBottom} ${imgW} ${specBoxH} re B`,
       );
-      drawText(
-        cur.page.ops,
-        wrapLine(specs.cabinFinish || specs.cabinMaterial || 'Proposed Elevator Cabin', 28)[0] || '',
-        MARGIN_X + 16,
-        blockBottom + 8,
-        7.5,
-        'F2',
-        NAVY_FILL,
-      );
+      if (heroImg) {
+        imgCounter += 1;
+        const alias = `/Im${imgCounter}`;
+        cur.page.images.push({ alias, img: heroImg });
+        const scale = Math.min((imgW - 12) / heroImg.width, (specBoxH - 12) / heroImg.height);
+        const dw = heroImg.width * scale;
+        const dh = heroImg.height * scale;
+        const dx = MARGIN_X + (imgW - dw) / 2;
+        const dy = blockBottom + (specBoxH - dh) / 2;
+        cur.page.ops.push(`q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${dx.toFixed(2)} ${dy.toFixed(2)} cm ${alias} Do Q`);
+      } else {
+        const cx = MARGIN_X + 20;
+        const cy = blockBottom + 24;
+        const cw = imgW - 40;
+        const ch = specBoxH - 42;
+        cur.page.ops.push(
+          `0.863 0.902 0.945 rg 0.580 0.639 0.722 RG 0.8 w ${cx} ${cy} ${cw} ${ch} re B`,
+          `0.910 0.937 0.969 rg 0.392 0.455 0.545 RG 0.8 w ${cx + 12} ${cy + 6} ${cw - 24} ${ch - 18} re B`,
+          `${NAVY_STROKE} 1 w ${cx + cw / 2} ${cy + 6} m ${cx + cw / 2} ${cy + ch - 12} l S`,
+          `0.580 0.639 0.722 rg ${cx + 18} ${cy + ch * 0.45} ${cw - 36} 3 re f`,
+          `${NAVY_FILL} ${cx + cw - 11} ${cy + 28} 7 34 re f`,
+          `${BLUE_FILL} ${cx + cw - 9} ${cy + 48} 3 3 re f`,
+        );
+        drawText(
+          cur.page.ops,
+          wrapLine(specs.cabinFinish || specs.cabinMaterial || 'Proposed Elevator Cabin', 28)[0] || '',
+          MARGIN_X + 16,
+          blockBottom + 8,
+          7.5,
+          'F2',
+          NAVY_FILL,
+        );
+      }
     }
 
-    // Right key details table
-    const specX = MARGIN_X + imgW + 12;
-    let sy = drawSectionBanner(cur.page.ops, 'Proposed Elevator - Key Details', specX, blockTop, tblW);
+    const specX = imgW > 0 ? MARGIN_X + imgW + 12 : MARGIN_X;
+    const specHeading = isCctv
+      ? 'Proposed CCTV & Security System - Key Details'
+      : isElectrical
+        ? 'Proposed Electrical Services - Key Details'
+        : 'Proposed Elevator - Key Details';
+    let sy = drawSectionBanner(cur.page.ops, specHeading, specX, blockTop, tblW);
     effectiveSpecs.forEach(([label, val], idx) => {
       if (idx % 2 === 1) {
         cur.page.ops.push(`${ROW_ALT_FILL} ${specX} ${sy - specRowH} ${tblW} ${specRowH} re f`);
@@ -457,8 +524,8 @@ export async function buildQuotationPdfBytes(
       drawText(cur.page.ops, label, specX + 6, sy - 10.5, 7.6, 'F2', NAVY_FILL);
       drawText(
         cur.page.ops,
-        wrapLine(val, 40)[0] || '',
-        specX + 98,
+        wrapLine(val, imgW > 0 ? 40 : 68)[0] || '',
+        specX + (imgW > 0 ? 98 : 135),
         sy - 10.5,
         7.6,
         'F1',
@@ -509,75 +576,99 @@ export async function buildQuotationPdfBytes(
   // ===========================================================================
   // SECTION 2 & 3: CABIN DESIGN & FINISH + KEY FEATURES & SAFETY
   // ===========================================================================
-  const swatches = swatchesRaw.length
-    ? swatchesRaw
-    : [
-        { title: specs.cabinMaterial || 'SS 304 Hairline Finish' },
-        { title: 'Mirror Back Panel' },
-        { title: specs.flooring || 'Granite Flooring' },
-      ];
+  const swatches = !isCctv && !isElectrical
+    ? swatchesRaw.length
+      ? swatchesRaw
+      : [
+          { title: specs.cabinMaterial || 'SS 304 Hairline Finish' },
+          { title: 'Mirror Back Panel' },
+          { title: specs.flooring || 'Granite Flooring' },
+        ]
+    : swatchesRaw;
   const features = input.safetyFeatures?.filter(Boolean) || [];
   if (swatches.length > 0 || features.length > 0) {
-    const leftColW = 248;
-    const rightColW = CONTENT_W - leftColW - 14;
+    const showCabinLeft = swatches.length > 0;
+    const leftColW = showCabinLeft ? 248 : 0;
+    const rightColW = showCabinLeft ? CONTENT_W - leftColW - 14 : CONTENT_W;
     const fRowsCount = Math.ceil(Math.max(features.length, 2) / 2);
-    const blockH = Math.max(94, fRowsCount * 18 + 26);
+    const blockH = Math.max(showCabinLeft ? 94 : 60, fRowsCount * 18 + 26);
     ensureSpace(blockH + 8);
     const secTop = cur.y;
 
-    drawSectionBanner(cur.page.ops, 'Cabin Design & Finish', MARGIN_X, secTop, leftColW);
-    const swCount = Math.min(3, swatches.length);
-    const swGap = 8;
-    const swW = (leftColW - swGap * (swCount - 1)) / swCount;
-    swatches.slice(0, 3).forEach((sw, idx) => {
-      const sx = MARGIN_X + idx * (swW + swGap);
-      const syTop = secTop - 24;
-      const syBottom = syTop - 42;
-      cur.page.ops.push(
-        `0.863 0.902 0.945 rg ${BORDER_STROKE} 0.6 w ${sx} ${syBottom} ${swW} 42 re B`,
-      );
-      const prepared = swatchImgs[idx];
-      if (prepared) {
-        imgCounter += 1;
-        const alias = `/Im${imgCounter}`;
-        cur.page.images.push({ alias, img: prepared });
-        const sc = Math.min((swW - 4) / prepared.width, 38 / prepared.height);
-        const dw = prepared.width * sc;
-        const dh = prepared.height * sc;
+    if (showCabinLeft) {
+      drawSectionBanner(cur.page.ops, 'Cabin Design & Finish', MARGIN_X, secTop, leftColW);
+      const swCount = Math.min(3, swatches.length);
+      const swGap = 8;
+      const swW = (leftColW - swGap * (swCount - 1)) / swCount;
+      swatches.slice(0, 3).forEach((sw, idx) => {
+        const sx = MARGIN_X + idx * (swW + swGap);
+        const syTop = secTop - 24;
+        const syBottom = syTop - 42;
         cur.page.ops.push(
-          `q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${(sx + (swW - dw) / 2).toFixed(2)} ${(syBottom + (42 - dh) / 2).toFixed(2)} cm ${alias} Do Q`,
+          `0.863 0.902 0.945 rg ${BORDER_STROKE} 0.6 w ${sx} ${syBottom} ${swW} 42 re B`,
         );
-      } else {
-        const tone =
-          idx === 0
-            ? '0.796 0.835 0.882 rg'
-            : idx === 1
-              ? '0.886 0.910 0.941 rg'
-              : '0.200 0.255 0.333 rg';
-        cur.page.ops.push(`${tone} ${sx + 3} ${syBottom + 3} ${swW - 6} 36 re f`);
-      }
-      drawText(
-        cur.page.ops,
-        wrapLine(sw.title, 18)[0] || '',
-        sx + 4,
-        syBottom - 10,
-        7.2,
-        'F2',
-        NAVY_FILL,
-      );
-    });
+        const prepared = swatchImgs[idx];
+        if (prepared) {
+          imgCounter += 1;
+          const alias = `/Im${imgCounter}`;
+          cur.page.images.push({ alias, img: prepared });
+          const sc = Math.min((swW - 4) / prepared.width, 38 / prepared.height);
+          const dw = prepared.width * sc;
+          const dh = prepared.height * sc;
+          cur.page.ops.push(
+            `q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${(sx + (swW - dw) / 2).toFixed(2)} ${(syBottom + (42 - dh) / 2).toFixed(2)} cm ${alias} Do Q`,
+          );
+        } else {
+          const tone =
+            idx === 0
+              ? '0.796 0.835 0.882 rg'
+              : idx === 1
+                ? '0.886 0.910 0.941 rg'
+                : '0.200 0.255 0.333 rg';
+          cur.page.ops.push(`${tone} ${sx + 3} ${syBottom + 3} ${swW - 6} 36 re f`);
+        }
+        drawText(
+          cur.page.ops,
+          wrapLine(sw.title, 18)[0] || '',
+          sx + 4,
+          syBottom - 10,
+          7.2,
+          'F2',
+          NAVY_FILL,
+        );
+      });
+    }
 
-    const fX = MARGIN_X + leftColW + 14;
-    drawSectionBanner(cur.page.ops, 'Key Features & Safety', fX, secTop, rightColW);
+    const fX = showCabinLeft ? MARGIN_X + leftColW + 14 : MARGIN_X;
+    const featBannerTitle = isCctv
+      ? 'Key Surveillance Features'
+      : isElectrical
+        ? 'Electrical Safety & Protection'
+        : 'Key Features & Safety';
+    drawSectionBanner(cur.page.ops, featBannerTitle, fX, secTop, rightColW);
     const halfF = (rightColW - 8) / 2;
     (features.length > 0
       ? features
-      : [
-          'Automatic Rescue Device (ARD)',
-          'Overload Protection',
-          'Door Interlock Safety',
-          'Infrared Door Sensor',
-        ]
+      : isCctv
+        ? [
+            '24x7 HD / IP Recording',
+            'Mobile App Remote Viewing',
+            'Night Vision IR / ColorVu',
+            'Motion Detection Alerts',
+          ]
+        : isElectrical
+          ? [
+              'MCB / MCCB Overload Protection',
+              'RCCB / RCBO Earth Leakage Safety',
+              'Dedicated Copper/GI Earthing',
+              'Megger & Polarity Verification',
+            ]
+          : [
+              'Automatic Rescue Device (ARD)',
+              'Overload Protection',
+              'Door Interlock Safety',
+              'Infrared Door Sensor',
+            ]
     ).forEach((feat, idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
@@ -587,7 +678,7 @@ export async function buildQuotationPdfBytes(
       drawText(cur.page.ops, '+', fx + 2.2, fy, 7.5, 'F2', BLUE_FILL);
       drawText(
         cur.page.ops,
-        wrapLine(feat, 24)[0] || '',
+        wrapLine(feat, showCabinLeft ? 24 : 46)[0] || '',
         fx + 13,
         fy,
         7.5,
@@ -1007,7 +1098,7 @@ export async function buildQuotationPdfBytes(
   pages.forEach((p, idx) => {
     p.ops.push(`${NAVY_FILL} 0 0 ${PAGE_W} ${FOOTER_TOP_Y} re f`);
     drawText(p.ops, 'LIFTCRAFTWORKS', MARGIN_X, 42, 10, 'F2', WHITE_FILL);
-    drawText(p.ops, 'ELEVATOR SOLUTIONS', MARGIN_X, 30, 7.2, 'F1', '0.918 0.957 0.988 rg');
+    drawText(p.ops, deptTagline, MARGIN_X, 30, 7.2, 'F1', '0.918 0.957 0.988 rg');
     drawText(
       p.ops,
       wrapLine(input.companyAddress || 'Hyderabad, Telangana, India', 34)[0] || '',

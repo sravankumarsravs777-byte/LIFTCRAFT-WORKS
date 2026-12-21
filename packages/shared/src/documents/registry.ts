@@ -108,10 +108,10 @@ export const DOCUMENT_STUDIO_CATALOG: readonly DocumentStudioCatalogEntry[] = [
     templateType: PdfTemplateType.AGREEMENT,
     category: DocumentCategory.AGREEMENT,
     typeCode: DocumentTypeCode.AGR,
-    idPrefix: LCW_ID_PREFIXES.AGREEMENT,
+    idPrefix: 'LCW/WCA',
     group: DocumentGroup.CUSTOMER,
-    label: 'Project Agreement',
-    subtitle: 'Contractual Supply, Installation & Handover Agreement',
+    label: 'Elevator Works Contract Agreement',
+    subtitle: 'Supply | Installation | Modernization | Maintenance (Clauses 1-22 & Annexures A-J)',
     supportsLineItems: true,
     supportsTax: true,
     customerFacing: true,
@@ -119,13 +119,19 @@ export const DOCUMENT_STUDIO_CATALOG: readonly DocumentStudioCatalogEntry[] = [
     requiredReadPermission: 'projects.read',
     requiredWritePermission: 'projects.write',
     optionalFields: [
-      { key: 'quotationRef', label: 'Linked Quotation No.', type: 'text' },
-      { key: 'completionDays', label: 'Estimated Execution Days', type: 'number' },
-      { key: 'warrantyMonths', label: 'Warranty Period (Months)', type: 'number' },
+      { key: 'quotationRef', label: 'Quotation Number', type: 'text' },
+      { key: 'workOrderRef', label: 'Work Order Number', type: 'text' },
+      { key: 'salesRepresentative', label: 'Sales Representative', type: 'text' },
+      { key: 'elevatorCategory', label: 'Elevator Category', type: 'select', options: ['Passenger Lift', 'Goods Lift', 'Home Lift', 'Hospital Lift', 'Capsule Lift', 'Car Lift', 'Dumbwaiter Lift'] },
+      { key: 'completionDays', label: 'Expected Installation Duration (Days)', type: 'number' },
+      { key: 'warrantyMonths', label: 'Warranty Duration (Months)', type: 'number' },
+      { key: 'jurisdictionLocation', label: 'Disputes Jurisdiction (District / City)', type: 'text' },
     ],
     defaultTerms: [
-      'Execution begins upon receipt of agreed advance payment and approved GA drawings.',
-      'Both parties bind to milestone payment schedule and site readiness terms.',
+      'Execution begins upon receipt of agreed advance payment, final technical approval, and site readiness confirmation.',
+      'Only items included in the approved quotation and technical specifications (Annexures A-J) shall form part of the contract.',
+      'Civil shaft, pit, headroom, waterproofing, and dedicated electrical supply remain in Customer scope unless expressly quoted.',
+      'Any scope variations require an approved written Variation Order (Annexure F).',
     ],
   },
   {
@@ -992,16 +998,40 @@ export function resolveDefaultDocumentTemplate(
 ): DocumentTemplateEffectiveConfig {
   const entry =
     getCatalogEntryByType(templateType) || DOCUMENT_STUDIO_CATALOG[0];
+  let heading = entry.label.toUpperCase();
+  let subheading = division
+    ? `${entry.subtitle} • ${division.replace(/_/g, ' ')}`
+    : entry.subtitle;
+  let defaultTerms = [...entry.defaultTerms];
+
+  if (templateType === PdfTemplateType.AGREEMENT) {
+    if (division === BusinessDivision.CCTV_SECURITY) {
+      heading = 'CCTV & SECURITY SYSTEMS WORKS CONTRACT AGREEMENT';
+      subheading = 'Department: CCTV & Security Systems • Clauses 1-18 & CCTV Annexures A-J';
+      defaultTerms = [
+        'Customer provides premises access, stable power, internet/network credentials, and lawful camera placement approval.',
+        'Recording retention depends on HDD storage capacity, resolution, and recording mode configuration.',
+        'Additional cameras, cabling beyond scope, civil work, and internet subscriptions are excluded unless quoted.',
+      ];
+    } else if (division === BusinessDivision.ELECTRICAL) {
+      heading = 'ELECTRICAL SERVICES WORKS CONTRACT AGREEMENT';
+      subheading = 'Department: Electrical Services • Clauses 1-20 & Electrical Annexures A-J';
+      defaultTerms = [
+        'All electrical work follows applicable Indian electrical safety regulations, protection, and earthing standards.',
+        'Energization proceeds only after continuity, insulation resistance, polarity, and earth resistance tests.',
+        'Transformers, utility connection fees, civil/RCC work, solar, and unquoted circuits require written variation.',
+      ];
+    }
+  }
+
   return {
     templateKey: buildTemplateKey(entry.templateType, division),
     templateType: entry.templateType,
     group: entry.group,
     ...(division ? { division } : {}),
-    heading: entry.label.toUpperCase(),
-    subheading: division
-      ? `${entry.subtitle} • ${division.replace(/_/g, ' ')}`
-      : entry.subtitle,
-    defaultTerms: [...entry.defaultTerms],
+    heading,
+    subheading,
+    defaultTerms,
     optionalFields: [...entry.optionalFields],
     showBankDetails: entry.supportsTax,
     showUpiQr: entry.customerFacing && entry.supportsTax,

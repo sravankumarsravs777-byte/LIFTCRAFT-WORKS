@@ -165,4 +165,83 @@ describe('NestJS Premium Quotation A4 PDF Generator', () => {
     expect(text).toContain('Page 2 of');
     expect(text).toContain('IGST');
   });
+
+  it('generates department-specific CCTV and Electrical quotations with technical specs', async () => {
+    const cctvPricing = computeDocumentPricing({
+      items: [
+        {
+          itemType: QuotationItemType.MATERIAL,
+          description: '8-Channel 4MP IP CCTV Camera & NVR Package',
+          hsnSac: '85258900',
+          quantity: 1,
+          unit: 'System',
+          unitPrice: 68000,
+        },
+      ],
+      gstRatePercent: 18,
+      supplyType: GstSupplyType.INTRA_STATE,
+    });
+
+    const cctvBuf = await generatePremiumQuotationPdf({
+      quotationNumber: 'LCW-QUO-CCTV-001',
+      isDraft: false,
+      status: 'SENT',
+      version: 1,
+      issueDate: new Date('2026-12-21'),
+      title: 'Office IP CCTV Surveillance Setup',
+      division: BusinessDivision.CCTV_SECURITY,
+      customer: { name: 'Orbit Offices', billingAddress: 'Hyderabad' },
+      pricing: cctvPricing,
+      cctvSpecs: {
+        systemType: 'IP CCTV',
+        cameraQuantity: '8 Cameras',
+        cameraResolution: '4 MP',
+        dvrNvr: 'Hikvision 8-Ch NVR',
+        hardDisk: '2 TB Surveillance HDD',
+      },
+      termsAndConditions: ['Valid for 30 days.'],
+    });
+    const cctvTxt = extractPdfReadableText(cctvBuf);
+    expect(cctvTxt).toContain('CCTV & SECURITY SYSTEMS');
+    expect(cctvTxt).toContain('8 Cameras');
+    expect(cctvTxt).toContain('Hikvision 8-Ch NVR');
+
+    const elecPricing = computeDocumentPricing({
+      items: [
+        {
+          itemType: QuotationItemType.SERVICE,
+          description: 'Three Phase LT Distribution Panel & FRLS Wiring',
+          hsnSac: '85371000',
+          quantity: 1,
+          unit: 'Lot',
+          unitPrice: 145000,
+        },
+      ],
+      gstRatePercent: 18,
+      supplyType: GstSupplyType.INTRA_STATE,
+    });
+
+    const elecBuf = await generatePremiumQuotationPdf({
+      quotationNumber: 'LCW-QUO-ELEC-001',
+      isDraft: false,
+      status: 'SENT',
+      version: 1,
+      issueDate: new Date('2026-12-21'),
+      title: 'Commercial Three-Phase Electrical Works',
+      division: BusinessDivision.ELECTRICAL,
+      customer: { name: 'Orbit Offices', billingAddress: 'Hyderabad' },
+      pricing: elecPricing,
+      electricalSpecs: {
+        supplyType: 'Three Phase',
+        connectedLoad: '25 kW',
+        cableMaterial: 'FRLS Copper',
+        distributionPanel: 'MDP / SDP Panel',
+      },
+      termsAndConditions: ['Valid for 30 days.'],
+    });
+    const elecTxt = extractPdfReadableText(elecBuf);
+    expect(elecTxt).toContain('ELECTRICAL SERVICES');
+    expect(elecTxt).toContain('25 kW');
+    expect(elecTxt).toContain('FRLS Copper');
+  });
 });

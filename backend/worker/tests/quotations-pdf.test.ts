@@ -604,4 +604,197 @@ describe('@lcw/worker Quotation PDF preview, save, issue & security suite', () =
     );
     expect(unknownCustomerRes.status).toBe(404);
   });
+
+  it('previews CCTV_SECURITY and ELECTRICAL quotation PDFs with department specs and pricing', async () => {
+    const pool = new QuotationTestMongoPool();
+    const { adminToken, customerId } = await seedActors(pool);
+    const app = createApp();
+    const env = makeEnv(pool);
+
+    const cctvRes = await app.fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/quotations/preview-pdf', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          customerId,
+          division: BusinessDivision.CCTV_SECURITY,
+          title: '16-Channel 4K IP Surveillance Package',
+          supplyType: GstSupplyType.INTRA_STATE,
+          cctvSpecs: {
+            systemType: 'IP Surveillance',
+            cameraTechnology: 'IP PoE',
+            cameraQuantity: '16 Cameras (10 Dome / 6 Bullet)',
+            cameraResolution: '4K (8MP) ColorVu',
+            dvrNvr: '16-Ch 2-Bay 4K PoE NVR',
+            hardDisk: '8 TB Surveillance HDD',
+            networkCable: 'Cat6 Shielded Armoured',
+            powerSupply: '1 KVA Online UPS',
+            remoteViewing: 'Enabled (P2P Cloud + Static IP)',
+            retentionRequirement: '30 Days',
+          },
+          items: [
+            {
+              itemType: QuotationItemType.EQUIPMENT,
+              description: '8MP IP Dome & Bullet Cameras (16 Nos) + 16-Ch PoE NVR',
+              quantity: 1,
+              unitPrice: 125000,
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(cctvRes.status).toBe(200);
+    const cctvBytes = new Uint8Array(await cctvRes.arrayBuffer());
+    const cctvText = extractWorkerPdfText(cctvBytes);
+    expect(cctvText).toContain('CCTV');
+    expect(cctvText).toContain('16-Ch 2-Bay 4K PoE NVR');
+    expect(cctvText).toContain('8 TB Surveillance HDD');
+
+    const elecRes = await app.fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/quotations/preview-pdf', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          customerId,
+          division: BusinessDivision.ELECTRICAL,
+          title: '250 KVA Commercial LT Panel & Distribution Upgrade',
+          supplyType: GstSupplyType.INTRA_STATE,
+          electricalSpecs: {
+            workCategory: 'LT Panel & Commercial Power Distribution',
+            supplyType: '3-Phase',
+            supplyVoltage: '415V 50Hz',
+            connectedLoad: '180 KW',
+            distributionPanel: 'CPRI Approved 400A MCCB Main LT Panel',
+            cableMaterial: 'XLPE Armoured Aluminium 3.5 Core',
+            earthingSystem: '4x Chemical Copper Pipe Earthing (< 1 Ohm)',
+            rccbRcbo: '100mA / 30mA Industrial RCBO + SPD Type 1+2',
+            generatorConnection: 'Yes - Auto Mains Failure (AMF)',
+          },
+          items: [
+            {
+              itemType: QuotationItemType.EQUIPMENT,
+              description: 'Main LT Distribution Panel & Busbar Chamber',
+              quantity: 1,
+              unitPrice: 240000,
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(elecRes.status).toBe(200);
+    const elecBytes = new Uint8Array(await elecRes.arrayBuffer());
+    const elecText = extractWorkerPdfText(elecBytes);
+    expect(elecText).toContain('ELECTRICAL');
+    expect(elecText).toContain('CPRI Approved 400A MCCB Main LT Panel');
+    expect(elecText).toContain('180 KW');
+  });
+
+  it('enforces department data isolation on quotations for restricted division staff', async () => {
+    const pool = new QuotationTestMongoPool();
+    const { customerId } = await seedActors(pool);
+    const cctvRoleId = new ObjectId();
+    const cctvStaffId = new ObjectId();
+    const roles = pool.collections.get('roles') || [];
+    roles.push({
+      _id: cctvRoleId,
+      name: UserRole.EMPLOYEE,
+      permissionKeys: ['quotations.read', 'quotations.create'],
+    });
+    const users = pool.collections.get('users') || [];
+    users.push({
+      _id: cctvStaffId,
+      fullName: 'CCTV Dept Lead',
+      mobile: '9876500099',
+      email: 'cctv.lead@liftcraftworks.in',
+      userType: UserType.CRM_STAFF,
+      status: UserStatus.ACTIVE,
+      roleId: cctvRoleId,
+      department: 'CCTV & Security',
+      allowedDepartments: ['CCTV_SECURITY'],
+      permissionOverrides: [],
+      tokenVersion: 1,
+    });
+    pool.collections.set('quotations', [
+      {
+        _id: new ObjectId(),
+        quotationNumber: 'LCW-QT-2026-0001',
+        customerId: new ObjectId(customerId),
+        division: BusinessDivision.LIFTS_ELEVATORS,
+        title: 'Lift Quote',
+        status: QuotationStatus.SENT,
+        grandTotal: 900000,
+        createdAt: new Date(),
+      },
+      {
+        _id: new ObjectId(),
+        quotationNumber: 'LCW-QT-2026-0002',
+        customerId: new ObjectId(customerId),
+        division: BusinessDivision.CCTV_SECURITY,
+        title: 'CCTV Quote',
+        status: QuotationStatus.SENT,
+        grandTotal: 150000,
+        createdAt: new Date(),
+      },
+    ]);
+
+    const cctvToken = await signJwtHs256(
+      {
+        sub: String(cctvStaffId),
+        userType: UserType.CRM_STAFF,
+        roleName: UserRole.EMPLOYEE,
+        permissionKeys: ['quotations.read', 'quotations.create'],
+        tokenVersion: 1,
+      },
+      'a'.repeat(64),
+      3600,
+    );
+
+    const app = createApp();
+    const env = makeEnv(pool);
+
+    const listRes = await app.fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/quotations', {
+        headers: { Authorization: `Bearer ${cctvToken}` },
+      }),
+      env,
+    );
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as { data: { items: Array<{ division: string }> } };
+    expect(listBody.data.items).toHaveLength(1);
+    expect(listBody.data.items[0]?.division).toBe(BusinessDivision.CCTV_SECURITY);
+
+    const crossListRes = await app.fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/quotations?division=ELECTRICAL', {
+        headers: { Authorization: `Bearer ${cctvToken}` },
+      }),
+      env,
+    );
+    expect(crossListRes.status).toBe(403);
+
+    const crossCreateRes = await app.fetch(
+      new Request('https://api.liftcraftworks.in/api/v1/quotations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cctvToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          customerId,
+          division: BusinessDivision.ELECTRICAL,
+          title: 'Unauthorized Electrical Quote',
+          items: [{ description: 'Cable', quantity: 1, unitPrice: 10000 }],
+        }),
+      }),
+      env,
+    );
+    expect(crossCreateRes.status).toBe(403);
+  });
 });

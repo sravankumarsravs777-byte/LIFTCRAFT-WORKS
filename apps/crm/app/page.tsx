@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   BusinessDivision,
   DEPARTMENT_WORKSPACES,
+  DepartmentWorkspace,
   InvoiceStatus,
   LeadStatus,
   QuotationStatus,
@@ -692,31 +693,109 @@ export default function CrmDashboardPage() {
         />
       ) : (
         <div className="space-y-5">
-          {/* Authorized Department Workspaces Switcher */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-lcw-navy">
-                Department Workspaces
-              </p>
+          {/* 3 Primary LCW Business Departments */}
+          <section
+            aria-label="LCW Business Departments"
+            className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-5"
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-lcw-blue" />
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-lcw-navy sm:text-sm">
+                  LCW Business Departments
+                </h2>
+              </div>
               <Link
                 href="/workspaces"
                 className="text-xs font-bold text-lcw-blue hover:underline"
               >
-                View All Authorized →
+                All Workspaces →
               </Link>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {DEPARTMENT_WORKSPACES.filter((w) =>
-                user ? resolveUserDepartmentWorkspaces(user).includes(w.id) : false,
-              ).map((ws) => (
-                <Link
-                  key={ws.id}
-                  href={ws.defaultRoute}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-lcw-navy transition hover:border-lcw-blue hover:bg-lcw-blue hover:text-white"
-                >
-                  {ws.shortLabel}
-                </Link>
-              ))}
+            <div className="grid gap-3 md:grid-cols-3">
+              {(
+                [
+                  {
+                    id: DepartmentWorkspace.ELEVATORS,
+                    title: '1. Lift Department',
+                    badge: 'LIFTS & ELEVATORS',
+                    subtitle:
+                      'Passenger, Goods, Home, Hospital & Capsule Elevators — Quotations, WCA Contracts, Projects, AMC & Service.',
+                    href: '/workspaces/elevators',
+                    icon: 'projects' as CrmIconName,
+                    quoteHref: '/quotations?new=1&division=LIFTS_ELEVATORS',
+                    agreementHref: '/documents?new=1&template=AGREEMENT&division=LIFTS_ELEVATORS',
+                  },
+                  {
+                    id: DepartmentWorkspace.CCTV_SECURITY,
+                    title: '2. CCTV & Security Systems',
+                    badge: 'CCTV & SURVEILLANCE',
+                    subtitle:
+                      'IP/HD Cameras, NVR/DVR, Networking, Access Control — Separate Quotations, WCA Agreements, Projects & AMC.',
+                    href: '/workspaces/cctv',
+                    icon: 'sites' as CrmIconName,
+                    quoteHref: '/quotations?new=1&division=CCTV_SECURITY',
+                    agreementHref: '/documents?new=1&template=AGREEMENT&division=CCTV_SECURITY',
+                  },
+                  {
+                    id: DepartmentWorkspace.ELECTRICAL,
+                    title: '3. Electrical Services',
+                    badge: 'ELECTRICAL ENGINEERING',
+                    subtitle:
+                      'Wiring, DB/MDP/LT Panels, Earthing, Testing & Maintenance — Separate Quotations, WCA Agreements & Jobs.',
+                    href: '/workspaces/electrical',
+                    icon: 'services' as CrmIconName,
+                    quoteHref: '/quotations?new=1&division=ELECTRICAL',
+                    agreementHref: '/documents?new=1&template=AGREEMENT&division=ELECTRICAL',
+                  },
+                ] as const
+              )
+                .filter((dept) =>
+                  user ? resolveUserDepartmentWorkspaces(user).includes(dept.id) : false,
+                )
+                .map((dept) => (
+                  <div
+                    key={dept.id}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-4 transition hover:border-lcw-blue hover:bg-blue-50/20"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="rounded-md bg-lcw-navy px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-white">
+                          {dept.badge}
+                        </span>
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-lcw-blue/10 text-lcw-blue">
+                          <CrmIcon name={dept.icon} className="h-4 w-4" />
+                        </div>
+                      </div>
+                      <h3 className="mt-2.5 text-base font-extrabold text-lcw-navy">
+                        {dept.title}
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                        {dept.subtitle}
+                      </p>
+                    </div>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <Link
+                        href={dept.href}
+                        className="inline-flex flex-1 items-center justify-center rounded-xl bg-lcw-navy px-3 py-2 text-xs font-bold text-white transition hover:bg-lcw-blue"
+                      >
+                        Open Department →
+                      </Link>
+                      <Link
+                        href={dept.quoteHref}
+                        className="rounded-xl border border-lcw-blue bg-white px-2.5 py-2 text-[11px] font-bold text-lcw-blue transition hover:bg-lcw-blue hover:text-white"
+                      >
+                        + Quote
+                      </Link>
+                      <Link
+                        href={dept.agreementHref}
+                        className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-[11px] font-bold text-lcw-navy transition hover:border-lcw-blue"
+                      >
+                        + Agreement
+                      </Link>
+                    </div>
+                  </div>
+                ))}
             </div>
           </section>
 

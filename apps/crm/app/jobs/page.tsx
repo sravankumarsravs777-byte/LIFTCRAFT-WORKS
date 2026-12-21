@@ -62,10 +62,13 @@ export default function JobsPage() {
   const [createOpen, setCreateOpen] = useState(false);
 
   useEffect(() => {
-    if (
-      new URLSearchParams(window.location.search).get('new') === '1' &&
-      hasPermission('jobs.write')
-    ) {
+    const sp = new URLSearchParams(window.location.search);
+    const divParam = sp.get('division') as BusinessDivision | null;
+    if (divParam && Object.values(BusinessDivision).includes(divParam)) {
+      jobsTable.setFilter('division', divParam);
+      setForm((f) => ({ ...f, division: divParam }));
+    }
+    if (sp.get('new') === '1' && hasPermission('jobs.write')) {
       setCreateOpen(true);
     }
   }, [hasPermission]);

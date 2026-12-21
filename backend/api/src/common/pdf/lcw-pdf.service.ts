@@ -13,6 +13,7 @@ import {
   SettingsService,
 } from '../../settings/settings.service';
 import { UploadsService } from '../../uploads/uploads.service';
+import { renderWorksContractAgreementPdf } from './works-contract-pdf.util';
 
 export interface LcwPdfLineItem {
   itemType?: string;
@@ -85,6 +86,7 @@ export interface LcwPdfRenderPayload {
   checkedBy?: string;
   customerSignatureName?: string;
   showCustomerSignature?: boolean;
+  contractData?: Record<string, unknown>;
   paymentSnapshot?: ResolvedPdfPaymentSnapshot;
 }
 
@@ -426,6 +428,24 @@ export class LcwPdfService {
       this.safeReadAsset(snapshot.signatureStorageKey),
       this.safeReadAsset(snapshot.sealStorageKey),
     ]);
+
+    if (payload.templateType === PdfTemplateType.AGREEMENT) {
+      return renderWorksContractAgreementPdf({
+        division: payload.project?.division,
+        documentNumber: payload.documentNumber,
+        documentBadge: payload.documentBadge,
+        issueDate: payload.issueDate,
+        customer: payload.customer,
+        project: payload.project,
+        sections: payload.sections,
+        financialSummary: payload.financialSummary,
+        contractData: payload.contractData,
+        paymentSnapshot: snapshot,
+        signatureBuf,
+        sealBuf,
+        symbolLogoBuf: this.getSymbolLogoBuffer(),
+      });
+    }
 
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({

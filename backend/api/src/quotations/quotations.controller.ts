@@ -214,6 +214,14 @@ class PreviewQuotationPdfDto {
 
   @IsOptional()
   @IsObject()
+  cctvSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  electricalSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
   cabinDesign?: Record<string, unknown>;
 
   @IsOptional()
@@ -346,6 +354,14 @@ class CreateQuotationDto {
 
   @IsOptional()
   @IsObject()
+  cctvSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  electricalSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
   cabinDesign?: Record<string, unknown>;
 
   @IsOptional()
@@ -470,6 +486,14 @@ class UpdateQuotationDto {
 
   @IsOptional()
   @IsObject()
+  cctvSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  electricalSpecs?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
   cabinDesign?: Record<string, unknown>;
 
   @IsOptional()
@@ -533,6 +557,7 @@ export class QuotationsController {
   @Get()
   @RequirePermissions('quotations.read')
   findAll(
+    @CurrentUser() user: AuthenticatedUser,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('status') status?: QuotationStatus,
@@ -549,7 +574,7 @@ export class QuotationsController {
       projectId,
       division,
       search,
-    });
+    }, user);
   }
 
   @Post('preview-pdf')
@@ -570,8 +595,8 @@ export class QuotationsController {
 
   @Get(':id')
   @RequirePermissions('quotations.read')
-  findOne(@Param('id') id: string) {
-    return this.quotationsService.findById(id);
+  findOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.quotationsService.findById(id, user);
   }
 
   @Get(':id/pdf')

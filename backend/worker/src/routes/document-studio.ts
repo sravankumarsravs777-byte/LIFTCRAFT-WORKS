@@ -4,6 +4,9 @@ import {
   computeDocumentPricing,
   DOCUMENT_STUDIO_CATALOG,
   DocumentGroup,
+  formatCctvWorksContractNumber,
+  formatElectricalWorksContractNumber,
+  formatWorksContractNumber,
   getCatalogEntryByType,
   GstSupplyType,
   PdfTemplateType,
@@ -107,6 +110,7 @@ const createStudioDocumentSchema = z.object({
     })
     .optional(),
   fieldValues: z.record(z.string().max(1000)).optional().default({}),
+  contractData: z.record(z.unknown()).optional(),
   items: z.array(lineItemSchema).max(100).optional().default([]),
   discountPercent: z.number().min(0).max(100).optional().default(0),
   gstRatePercent: z.number().min(0).max(28).optional().default(18),
@@ -436,6 +440,10 @@ documentStudioRoutes.post('/document-studio/preview-pdf', requireAuth, async (c)
       projectLocation: typeof body.projectLocation === 'string' ? body.projectLocation : undefined,
     },
     customFields,
+    contractData:
+      body.contractData && typeof body.contractData === 'object'
+        ? (body.contractData as Record<string, unknown>)
+        : undefined,
     items,
     discountPercent: Number(body.discountPercent ?? 0) || 0,
     gstRatePercent: Number(body.gstRatePercent ?? (entry.supportsTax ? 18 : 0)) || 0,
@@ -610,8 +618,30 @@ documentStudioRoutes.post('/document-studio/documents', requireAuth, async (c) =
   });
 
   const templateConfig = await resolveEffectiveTemplate(db, data.templateType, resolvedDivision);
-  const documentNumber = await db.nextCode(`STUDIO_${entry.typeCode}`, entry.idPrefix);
   const now = new Date();
+  let documentNumber: string;
+  if (data.templateType === PdfTemplateType.AGREEMENT) {
+    const year = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+    }).format(now);
+    const deptKey =
+      resolvedDivision === BusinessDivision.CCTV_SECURITY
+        ? 'CCTV_WCA'
+        : resolvedDivision === BusinessDivision.ELECTRICAL
+          ? 'ELEC_WCA'
+          : 'WCA';
+    const rawCode = await db.nextCode(`STUDIO_${deptKey}_${year}`, deptKey);
+    const seq = Number(rawCode.split('-').pop() || '1') || 1;
+    documentNumber =
+      resolvedDivision === BusinessDivision.CCTV_SECURITY
+        ? formatCctvWorksContractNumber(seq, now)
+        : resolvedDivision === BusinessDivision.ELECTRICAL
+          ? formatElectricalWorksContractNumber(seq, now)
+          : formatWorksContractNumber(seq, now);
+  } else {
+    documentNumber = await db.nextCode(`STUDIO_${entry.typeCode}`, entry.idPrefix);
+  }
   const status = data.issueImmediately ? 'ISSUED' : 'DRAFT';
 
   const doc = {
@@ -631,6 +661,7 @@ documentStudioRoutes.post('/document-studio/documents', requireAuth, async (c) =
     partySnapshot,
     ...(projectSnapshot ? { projectSnapshot } : {}),
     fieldValues: data.fieldValues,
+    ...(data.contractData ? { contractData: data.contractData } : {}),
     items: pricing.items,
     discountPercent: pricing.discountPercent,
     gstRatePercent: pricing.gstRatePercent,
@@ -748,6 +779,7 @@ documentStudioRoutes.patch('/document-studio/documents/:id', requireAuth, async 
         ...(data.referenceCode !== undefined ? { referenceCode: data.referenceCode.trim() } : {}),
         ...(data.partySnapshot ? { partySnapshot: data.partySnapshot } : {}),
         ...(data.fieldValues ? { fieldValues: data.fieldValues } : {}),
+        ...(data.contractData ? { contractData: data.contractData } : {}),
         items: pricing.items,
         discountPercent: pricing.discountPercent,
         gstRatePercent: pricing.gstRatePercent,
@@ -1133,6 +1165,10 @@ documentStudioRoutes.get('/document-studio/documents/:id/pdf', requireAuth, asyn
       projectLocation: typeof proj.projectLocation === 'string' ? proj.projectLocation : undefined,
     },
     customFields,
+    contractData:
+      doc.contractData && typeof doc.contractData === 'object'
+        ? (doc.contractData as Record<string, unknown>)
+        : undefined,
     items: Array.isArray(doc.items) ? (doc.items as Array<Record<string, unknown>>).map((i) => ({
       description: String(i.description || 'Item'),
       hsnSac: typeof i.hsnSac === 'string' ? i.hsnSac : undefined,

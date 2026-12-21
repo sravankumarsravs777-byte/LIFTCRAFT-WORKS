@@ -3,7 +3,9 @@ import {
   GstSupplyType,
   QuotationAmcDetails,
   QuotationCabinDesign,
+  QuotationCctvSpecs,
   QuotationDeliverySchedule,
+  QuotationElectricalSpecs,
   QuotationElevatorSpecs,
   QuotationItemType,
   QuotationPaymentMilestone,
@@ -81,6 +83,8 @@ export interface QuotationRecord {
   items: QuotationLineItem[];
   elevatorSpecs?: QuotationElevatorSpecs;
   elevatorUnits?: QuotationElevatorSpecs[];
+  cctvSpecs?: QuotationCctvSpecs;
+  electricalSpecs?: QuotationElectricalSpecs;
   cabinDesign?: QuotationCabinDesign;
   safetyFeatures?: string[];
   scopeOfSupply?: string[];
@@ -133,6 +137,42 @@ export const DEFAULT_SCOPE_OF_SUPPLY = [
   'Warranty Support from Commissioning',
 ];
 
+export const DEFAULT_CCTV_SAFETY_FEATURES = [
+  '24x7 HD / IP Video Recording',
+  'Mobile Application Remote Viewing Setup',
+  'Night Vision IR / ColorVu Surveillance',
+  'Motion Detection & Alert Configuration',
+  'User Access & Password Protection',
+  'Surge & Power Supply Protection',
+];
+
+export const DEFAULT_CCTV_SCOPE_OF_SUPPLY = [
+  'Supply of CCTV Cameras, DVR / NVR & Surveillance HDD',
+  'Supply of PoE Switch, Cat6 / Coaxial Cabling & Connectors',
+  'Camera Mounting, Conduit & Cable Laying',
+  'DVR / NVR, IP & Recording Configuration',
+  'Mobile App Viewing & User Access Setup',
+  'Live Feed Testing, Demonstration & Handover',
+];
+
+export const DEFAULT_ELECTRICAL_SAFETY_FEATURES = [
+  'MCB / MCCB Overload & Short-Circuit Protection',
+  'RCCB / RCBO Earth Leakage Protection',
+  'Dedicated Copper / GI Earthing & Grounding',
+  'Megger Insulation & Polarity Testing',
+  'Phase Sequence & Load Balancing Verification',
+  'Indian Electrical Safety Standards Compliance',
+];
+
+export const DEFAULT_ELECTRICAL_SCOPE_OF_SUPPLY = [
+  'Electrical Wiring, FRLS Cables & Conduit / Tray Installation',
+  'Distribution Board (DB) & Main/Sub Panel (MDP/SDP/LT) Installation',
+  'Switches, Sockets & Lighting Fixtures Installation',
+  'MCB / MCCB / RCCB & Earthing Termination',
+  'Continuity, Insulation Resistance & Earth Testing',
+  'Commissioning & Handover Documentation',
+];
+
 export interface QuotationFormState {
   customerMode: 'existing' | 'new';
   customerId: string;
@@ -160,6 +200,8 @@ export interface QuotationFormState {
   notes: string;
   items: DraftLine[];
   elevatorSpecs: QuotationElevatorSpecs;
+  cctvSpecs: QuotationCctvSpecs;
+  electricalSpecs: QuotationElectricalSpecs;
   cabinDesign: QuotationCabinDesign;
   safetyFeatures: string[];
   scopeOfSupply: string[];
@@ -172,8 +214,9 @@ export interface QuotationFormState {
 
 export function createInitialQuotationFormState(
   defaultCustomerId = '',
+  division: BusinessDivision = BusinessDivision.LIFTS_ELEVATORS,
 ): QuotationFormState {
-  return {
+  const base: QuotationFormState = {
     customerMode: 'existing',
     customerId: defaultCustomerId,
     projectId: '',
@@ -243,6 +286,43 @@ export function createInitialQuotationFormState(
       powerSupply: '3 Phase, 415 V, 50 Hz',
       controller: 'Microprocessor Based (VVVF)',
     },
+    cctvSpecs: {
+      systemType: 'IP CCTV',
+      cameraTechnology: 'IP Network',
+      cameraQuantity: '8 Cameras',
+      cameraResolution: '4 MP',
+      cameraType: 'Dome & Bullet',
+      cameraBrand: 'Hikvision / CP Plus',
+      cameraModel: '4MP ColorVu / IR Series',
+      dvrNvr: '8-Channel NVR',
+      recordingChannels: '8 Channels',
+      hardDisk: '2 TB Surveillance HDD',
+      poeSwitch: '8-Port Gigabit PoE Switch',
+      networkCable: 'Cat6 Pure Copper UTP',
+      powerSupply: '12V DC / PoE + Rack SMPS',
+      installationLocation: 'Indoor & Outdoor',
+      remoteViewing: 'Yes (Mobile App & Desktop)',
+      retentionRequirement: '30 Days Estimated',
+    },
+    electricalSpecs: {
+      workCategory: 'New Installation',
+      supplyType: 'Three Phase',
+      supplyVoltage: '415 V AC, 50 Hz',
+      connectedLoad: '25 kW',
+      wiringType: 'Concealed & Surface Conduit',
+      cableMaterial: 'FRLS Copper',
+      cableSize: '1.5 / 2.5 / 4 / 6 / 16 mm2',
+      conduitType: 'Heavy-Duty PVC / GI Conduit',
+      distributionPanel: 'DB / MDP / SDP Panel',
+      mcb: 'Schneider / Legrand 6A-63A SP/TP',
+      mccb: 'Schneider / ABB 100A 4-Pole',
+      rccbRcbo: '40A / 63A 30mA RCCB',
+      earthingSystem: 'Copper / GI Chemical Earthing Pit',
+      lighting: 'LED Panel, Batten & Outdoor Floodlights',
+      switchesAndSockets: 'Modular Switches & 6A/16A Sockets',
+      generatorConnection: 'Yes (Changeover / AMF Ready)',
+      upsInverter: 'Yes',
+    },
     cabinDesign: {
       ceilingDesign: 'SS 304 Hairline False Ceiling with Diffused LED Panel',
       cabinLighting: 'Warm / Cool Recessed LED Downlights',
@@ -282,6 +362,119 @@ export function createInitialQuotationFormState(
       customerDesignation: '',
     },
   };
+
+  return division === BusinessDivision.LIFTS_ELEVATORS
+    ? base
+    : applyDivisionPresetToForm(base, division);
+}
+
+export function applyDivisionPresetToForm(
+  form: QuotationFormState,
+  division: BusinessDivision,
+): QuotationFormState {
+  if (division === BusinessDivision.CCTV_SECURITY) {
+    return {
+      ...form,
+      division,
+      title: form.title || 'Supply, Installation & Commissioning of CCTV & Security System',
+      items: [
+        {
+          itemType: QuotationItemType.MATERIAL,
+          description: 'Supply of 4MP IP CCTV Cameras, 8-Ch NVR, 2TB HDD & PoE Switch',
+          hsnSac: '85258900',
+          quantity: 1,
+          unit: 'System',
+          unitPrice: 68000,
+          discountPercent: 0,
+        },
+        {
+          itemType: QuotationItemType.SERVICE,
+          description: 'Cat6 Cabling, Camera Mounting, NVR & Mobile Viewing Configuration',
+          hsnSac: '995469',
+          quantity: 1,
+          unit: 'Job',
+          unitPrice: 14000,
+          discountPercent: 0,
+        },
+      ],
+      safetyFeatures: [...DEFAULT_CCTV_SAFETY_FEATURES],
+      scopeOfSupply: [...DEFAULT_CCTV_SCOPE_OF_SUPPLY],
+      paymentMilestones: [
+        { label: 'Advance at Order Confirmation', percentage: 40, description: 'On PO / confirmation' },
+        { label: 'Before Material Dispatch', percentage: 50, description: 'Equipment readiness' },
+        { label: 'Installation Completion & Handover', percentage: 10, description: 'Testing & demo' },
+      ],
+      deliverySchedule: {
+        estimatedDelivery: '3 - 5 Working Days from Order Confirmation',
+        installationDuration: '2 - 4 Working Days (subject to site readiness)',
+        siteReadinessConditions: 'Premises access, mains power supply, and internet port for remote viewing',
+      },
+      termsAndConditions: [
+        'Customer shall provide premises access, stable electrical supply, and internet connection for remote viewing.',
+        'Recording retention depends on hard disk capacity, camera resolution, and recording mode.',
+        'Civil work, additional cabling beyond quoted length, and cloud subscriptions are excluded unless specified.',
+        'Validity: 30 days from quotation date.',
+      ].join('\n'),
+    };
+  }
+
+  if (division === BusinessDivision.ELECTRICAL) {
+    return {
+      ...form,
+      division,
+      title: form.title || 'Supply, Installation & Testing of Electrical Services Package',
+      items: [
+        {
+          itemType: QuotationItemType.MATERIAL,
+          description: 'Supply of FRLS Copper Wiring, Conduits, DB / LT Panel & MCB/MCCB/RCCB Switchgear',
+          hsnSac: '85371000',
+          quantity: 1,
+          unit: 'Lot',
+          unitPrice: 145000,
+          discountPercent: 0,
+        },
+        {
+          itemType: QuotationItemType.SERVICE,
+          description: 'Electrical Wiring, Panel Erection, Earthing, Megger Testing & Commissioning',
+          hsnSac: '995461',
+          quantity: 1,
+          unit: 'Job',
+          unitPrice: 45000,
+          discountPercent: 0,
+        },
+      ],
+      safetyFeatures: [...DEFAULT_ELECTRICAL_SAFETY_FEATURES],
+      scopeOfSupply: [...DEFAULT_ELECTRICAL_SCOPE_OF_SUPPLY],
+      paymentMilestones: [
+        { label: 'Advance', percentage: 40, description: 'On order confirmation' },
+        { label: 'Material Readiness / Before Dispatch', percentage: 50, description: 'Pre-dispatch' },
+        { label: 'Completion & Handover Milestone', percentage: 10, description: 'Testing & sign-off' },
+      ],
+      deliverySchedule: {
+        estimatedDelivery: '1 - 2 Weeks from Approved Layout & Advance',
+        installationDuration: '2 - 3 Weeks (subject to civil readiness)',
+        siteReadinessConditions: 'Approved electrical drawings, wall/ceiling access, and utility supply point',
+      },
+      termsAndConditions: [
+        'All work executes as per approved electrical drawings and Indian electrical safety standards.',
+        'Transformer supply, utility charges, major RCC/civil work, and solar systems are excluded unless quoted.',
+        'Energization occurs only after continuity, insulation resistance, and earth resistance tests.',
+        'Validity: 30 days from quotation date.',
+      ].join('\n'),
+    };
+  }
+
+  const liftBase = createInitialQuotationFormState(form.customerId, BusinessDivision.LIFTS_ELEVATORS);
+  return {
+    ...form,
+    division: BusinessDivision.LIFTS_ELEVATORS,
+    items: liftBase.items,
+    safetyFeatures: liftBase.safetyFeatures,
+    scopeOfSupply: liftBase.scopeOfSupply,
+    paymentMilestones: liftBase.paymentMilestones,
+    deliverySchedule: liftBase.deliverySchedule,
+    termsAndConditions: liftBase.termsAndConditions,
+  };
 }
 
 export function populateFormFromQuotation(doc: QuotationRecord): QuotationFormState {
@@ -316,6 +509,8 @@ export function populateFormFromQuotation(doc: QuotationRecord): QuotationFormSt
       discountPercent: Number(i.discountPercent || 0),
     })),
     elevatorSpecs: { ...base.elevatorSpecs, ...(doc.elevatorSpecs || {}) },
+    cctvSpecs: { ...base.cctvSpecs, ...(doc.cctvSpecs || {}) },
+    electricalSpecs: { ...base.electricalSpecs, ...(doc.electricalSpecs || {}) },
     cabinDesign: { ...base.cabinDesign, ...(doc.cabinDesign || {}) },
     safetyFeatures:
       doc.safetyFeatures && doc.safetyFeatures.length > 0
@@ -456,24 +651,30 @@ export function buildQuotationRequestPayload(
       ? { termsAndConditions: form.termsAndConditions.trim() }
       : {}),
     items: cleanedItems,
-    elevatorSpecs: cleanSpecs(form.elevatorSpecs),
-    cabinDesign: {
-      ...(form.cabinDesign.heroImageBase64
-        ? { heroImageBase64: form.cabinDesign.heroImageBase64 }
-        : {}),
-      ...(form.cabinDesign.ceilingDesign?.trim()
-        ? { ceilingDesign: form.cabinDesign.ceilingDesign.trim() }
-        : {}),
-      ...(form.cabinDesign.cabinLighting?.trim()
-        ? { cabinLighting: form.cabinDesign.cabinLighting.trim() }
-        : {}),
-      ...(form.cabinDesign.copAndLop?.trim()
-        ? { copAndLop: form.cabinDesign.copAndLop.trim() }
-        : {}),
-      ...(form.cabinDesign.swatches && form.cabinDesign.swatches.length > 0
-        ? { swatches: form.cabinDesign.swatches }
-        : {}),
-    },
+    ...(form.division === BusinessDivision.LIFTS_ELEVATORS
+      ? {
+          elevatorSpecs: cleanSpecs(form.elevatorSpecs),
+          cabinDesign: {
+            ...(form.cabinDesign.heroImageBase64
+              ? { heroImageBase64: form.cabinDesign.heroImageBase64 }
+              : {}),
+            ...(form.cabinDesign.ceilingDesign?.trim()
+              ? { ceilingDesign: form.cabinDesign.ceilingDesign.trim() }
+              : {}),
+            ...(form.cabinDesign.cabinLighting?.trim()
+              ? { cabinLighting: form.cabinDesign.cabinLighting.trim() }
+              : {}),
+            ...(form.cabinDesign.copAndLop?.trim()
+              ? { copAndLop: form.cabinDesign.copAndLop.trim() }
+              : {}),
+            ...(form.cabinDesign.swatches && form.cabinDesign.swatches.length > 0
+              ? { swatches: form.cabinDesign.swatches }
+              : {}),
+          },
+        }
+      : form.division === BusinessDivision.CCTV_SECURITY
+        ? { cctvSpecs: form.cctvSpecs }
+        : { electricalSpecs: form.electricalSpecs }),
     safetyFeatures: form.safetyFeatures.filter((f) => f.trim()),
     scopeOfSupply: form.scopeOfSupply.filter((s) => s.trim()),
     ...(milestones.length > 0 ? { paymentMilestones: milestones } : {}),

@@ -55,6 +55,9 @@ export class StudioDocument {
   @Prop({ type: Object, default: {} })
   fieldValues!: Record<string, string>;
 
+  @Prop({ type: Object })
+  contractData?: Record<string, unknown>;
+
   @Prop({ type: [Object], default: [] })
   items!: Array<Record<string, unknown>>;
 

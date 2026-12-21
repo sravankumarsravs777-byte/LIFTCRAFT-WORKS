@@ -82,6 +82,15 @@ export default function AmcPage() {
   });
 
   useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const divParam = sp.get('division') as BusinessDivision | null;
+    if (divParam && Object.values(BusinessDivision).includes(divParam)) {
+      amcTable.setFilter('division', divParam);
+      setForm((prev) => ({ ...prev, division: divParam }));
+    }
+  }, []);
+
+  useEffect(() => {
     Promise.all([
       apiFetch<unknown>('/amc/expiring?days=45').catch(() => []),
       fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 }),
