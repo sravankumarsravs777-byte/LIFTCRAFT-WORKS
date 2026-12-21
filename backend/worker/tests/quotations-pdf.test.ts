@@ -403,7 +403,9 @@ describe('@lcw/worker Quotation PDF preview, save, issue & security suite', () =
     const text = extractWorkerPdfText(bytes);
     expect(text.startsWith('%PDF-')).toBe(true);
     expect(text).toContain('/MediaBox [0 0 595 842]');
-    expect(text).toContain('LIFTCRAFTWORKS');
+    expect(text).toContain('LIFTCRAFT WORKS');
+    expect(text).toContain('AMC SERVICE | 24/7 RESPONSE');
+    expect(text).toContain('liftcraftworks.in');
     expect(text).toContain('Ramesh Kumar');
     expect(text).toContain('G + 3');
     expect(text).toContain('6 Persons');

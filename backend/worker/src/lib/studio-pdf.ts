@@ -1,3 +1,4 @@
+import { brandHeader, brandFooter } from './pdf-brand';
 import {
   amountInWordsInr,
   type ComputedPricingTotals,
@@ -96,12 +97,12 @@ const PAGE_H = 842;
 const MARGIN_X = 32;
 const CONTENT_W = PAGE_W - MARGIN_X * 2;
 const HEADER_BOTTOM_Y = PAGE_H - 82; // 760
-const FOOTER_TOP_Y = 62;
+const FOOTER_TOP_Y = 70;
 const MIN_CONTENT_Y = FOOTER_TOP_Y + 12; // 74
 
-const NAVY_FILL = '0.027 0.102 0.196 rg';
+const NAVY_FILL = '0.035 0.19 0.35 rg';
 const BLUE_FILL = '0.027 0.545 0.816 rg';
-const LIGHT_BLUE_FILL = '0.918 0.957 0.988 rg';
+const LIGHT_BLUE_FILL = '0.86 0.93 0.97 rg';
 const SOFT_BG_FILL = '0.957 0.973 0.988 rg';
 const ROW_ALT_FILL = '0.973 0.984 0.996 rg';
 const WATERMARK_FILL = '0.910 0.945 0.975 rg';
@@ -167,7 +168,7 @@ function drawSectionBanner(
   w: number,
 ): number {
   const h = 18;
-  ops.push(`${LIGHT_BLUE_FILL} ${x} ${topY - h} ${w} ${h} re f`);
+  ops.push(`${LIGHT_BLUE_FILL} ${x} ${topY - h} ${w} ${h} re f`, `${NAVY_FILL} ${x} ${topY - h} 3 ${h} re f`);
   drawText(ops, title, x + 8, topY - 12.5, 9, 'F2', NAVY_FILL);
   return topY - 22;
 }
@@ -193,7 +194,7 @@ export async function buildStudioDocumentPdfBytes(
   const companyName =
     input.templateConfig?.companyNameOverride ||
     input.company?.companyName ||
-    'LIFTCRAFTWORKS';
+    'LIFTCRAFT WORKS (LCW)';
   const companyAddress =
     input.templateConfig?.companyAddressOverride ||
     input.company?.companyAddress ||
@@ -239,64 +240,13 @@ export async function buildStudioDocumentPdfBytes(
     });
 
   const statusText = String(input.status || 'DRAFT').toUpperCase();
-  const watermarkText =
-    statusText === 'CANCELLED'
-      ? 'CANCELLED'
-      : statusText === 'DRAFT'
-        ? 'LIFTCRAFTWORKS DRAFT'
-        : 'LIFTCRAFTWORKS';
+  // Status stays in the badge/reference; the watermark uses the same LCW logo as all documents.
 
   const pages: PdfPageAssemblyPlan[] = [];
   let imgCounter = 0;
 
   const createPage = (): { page: PdfPageAssemblyPlan; y: number } => {
-    const ops: string[] = [
-      // Subtle watermark across mid-page
-      `BT /F2 36 Tf ${WATERMARK_FILL} 0.866 0.5 -0.5 0.866 140 335 Tm (${escapePdfText(watermarkText)}) Tj ET`,
-      // White header surface + blue top stripe
-      `${WHITE_FILL} 0 ${HEADER_BOTTOM_Y} ${PAGE_W} ${PAGE_H - HEADER_BOTTOM_Y} re f`,
-      `${BLUE_FILL} 0 ${PAGE_H - 5} ${PAGE_W} 5 re f`,
-      // Navy + blue angled header badge on right
-      `${NAVY_FILL} ${PAGE_W - 245} ${PAGE_H - 5} m ${PAGE_W} ${PAGE_H - 5} l ${PAGE_W} ${PAGE_H - 68} l ${PAGE_W - 275} ${PAGE_H - 68} l f`,
-      `${BLUE_FILL} ${PAGE_W - 256} ${PAGE_H - 5} m ${PAGE_W - 246} ${PAGE_H - 5} l ${PAGE_W - 276} ${PAGE_H - 68} l ${PAGE_W - 286} ${PAGE_H - 68} l f`,
-      // LCW emblem
-      `${BLUE_FILL} ${MARGIN_X} ${PAGE_H - 42} 28 24 re f`,
-    ];
-    drawText(ops, 'LCW', MARGIN_X + 4, PAGE_H - 34, 9.5, 'F2', WHITE_FILL);
-    drawText(ops, companyName, MARGIN_X + 34, PAGE_H - 29, 13, 'F2', NAVY_FILL);
-    drawText(ops, 'ELEVATOR, CCTV & ELECTRICAL SOLUTIONS', MARGIN_X + 34, PAGE_H - 41, 7.2, 'F2', GREY_TEXT);
-    drawText(
-      ops,
-      'Sales | Installation | Modernization | Service & AMC',
-      MARGIN_X,
-      PAGE_H - 58,
-      7.5,
-      'F1',
-      BODY_TEXT,
-    );
-
-    const trimmedHead = heading.length > 28 ? `${heading.slice(0, 26)}..` : heading;
-    drawRightText(ops, trimmedHead, PAGE_W - MARGIN_X, PAGE_H - 31, 13, 'F2', WHITE_FILL);
-    drawRightText(
-      ops,
-      subheading.slice(0, 42),
-      PAGE_W - MARGIN_X,
-      PAGE_H - 46,
-      7.8,
-      'F1',
-      '0.820 0.910 0.973 rg',
-    );
-    drawRightText(
-      ops,
-      `Doc: ${input.documentNumber}  •  ${statusText}`,
-      PAGE_W - MARGIN_X,
-      PAGE_H - 58,
-      7.2,
-      'F2',
-      '0.890 0.945 0.992 rg',
-    );
-
-    ops.push(`0.8 w ${BLUE_STROKE} ${MARGIN_X} ${HEADER_BOTTOM_Y} m ${PAGE_W - MARGIN_X} ${HEADER_BOTTOM_Y} l S`);
+    const ops = brandHeader(statusText === 'CANCELLED' ? 'CANCELLED - ' + heading : heading, subheading, 'Doc: ' + input.documentNumber + ' | ' + statusText, input.division);
     const page: PdfPageAssemblyPlan = { ops, images: [] };
     pages.push(page);
     return { page, y: HEADER_BOTTOM_Y - 12 };
@@ -603,33 +553,16 @@ export async function buildStudioDocumentPdfBytes(
     cur.y -= sigBoxH + 8;
   }
 
-  // Footers with Page X of Y on every page
-  const totalPages = pages.length;
   pages.forEach((p, idx) => {
-    const fOps = p.ops;
-    fOps.push(
-      `${NAVY_FILL} 0 0 ${PAGE_W} 44 re f`,
-      `${BLUE_FILL} 0 44 ${PAGE_W} 3 re f`,
-    );
-    drawText(fOps, companyAddress.slice(0, 72), MARGIN_X, 28, 7.5, 'F1', WHITE_FILL);
-    const contactLine = [
-      input.company?.phone ? `Ph: ${input.company.phone}` : '',
-      input.company?.email ? `Email: ${input.company.email}` : '',
-      input.company?.website || 'www.liftcraftworks.in',
-    ]
-      .filter(Boolean)
-      .join('  |  ');
-    drawText(fOps, contactLine.slice(0, 82), MARGIN_X, 16, 7.5, 'F1', '0.820 0.910 0.973 rg');
-    drawText(fOps, footerText.slice(0, 62), MARGIN_X, 6, 6.8, 'F1', '0.678 0.784 0.875 rg');
-    drawRightText(
-      fOps,
-      `Page ${idx + 1} of ${totalPages}`,
-      PAGE_W - MARGIN_X,
-      16,
-      8,
-      'F2',
-      WHITE_FILL,
-    );
+    p.ops.push(...brandFooter(idx + 1, pages.length, {
+      name: companyName,
+      state: companyAddress,
+      phone: input.company?.phone,
+      email: input.company?.email,
+      website: input.company?.website,
+    }));
+    // Preserve custom template footer separately from the fixed LCW contact strip.
+    if (footerText) drawText(p.ops, footerText.slice(0, 94), MARGIN_X, 68, 6.8, 'F1', GREY_TEXT);
   });
 
   return assemblePdfDocument(pages, PAGE_W, PAGE_H);

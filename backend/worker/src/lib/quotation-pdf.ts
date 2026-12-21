@@ -1,3 +1,4 @@
+import { brandHeader, brandFooter } from './pdf-brand';
 import {
   amountInWordsInr,
   type ComputedPricingTotals,
@@ -70,11 +71,11 @@ const FOOTER_TOP_Y = 66;
 const MIN_CONTENT_Y = FOOTER_TOP_Y + 12; // 78
 
 // Strictly LCW palette RGB (0..1)
-const NAVY_FILL = '0.027 0.102 0.196 rg';
+const NAVY_FILL = '0.035 0.19 0.35 rg';
 const NAVY_STROKE = '0.027 0.102 0.196 RG';
 const BLUE_FILL = '0.027 0.545 0.816 rg';
 const BLUE_STROKE = '0.027 0.545 0.816 RG';
-const LIGHT_BLUE_FILL = '0.918 0.957 0.988 rg';
+const LIGHT_BLUE_FILL = '0.86 0.93 0.97 rg';
 const SOFT_BG_FILL = '0.957 0.973 0.988 rg';
 const ROW_ALT_FILL = '0.973 0.984 0.996 rg';
 const WHITE_FILL = '1 1 1 rg';
@@ -160,6 +161,7 @@ function drawSectionBanner(
   const h = 19;
   ops.push(
     `${LIGHT_BLUE_FILL} ${x} ${topY - h} ${w} ${h} re f`,
+    `${NAVY_FILL} ${x} ${topY-h} 3 ${h} re f`,
     `${NAVY_FILL}`,
   );
   drawText(ops, title, x + 8, topY - 13.5, 9.5, 'F2', NAVY_FILL);
@@ -185,62 +187,7 @@ export async function buildQuotationPdfBytes(
   let imgCounter = 0;
 
   const createPage = (): { page: PdfPageAssemblyPlan; y: number } => {
-    const ops: string[] = [
-      // White header surface + top blue accent
-      `${WHITE_FILL} 0 ${HEADER_BOTTOM_Y} ${PAGE_W} ${PAGE_H - HEADER_BOTTOM_Y} re f`,
-      `${BLUE_FILL} 0 ${PAGE_H - 5} ${PAGE_W} 5 re f`,
-      // Angled navy/blue quotation badge on right
-      `${NAVY_FILL} ${PAGE_W - 235} ${PAGE_H - 5} m ${PAGE_W} ${PAGE_H - 5} l ${PAGE_W} ${PAGE_H - 68} l ${PAGE_W - 265} ${PAGE_H - 68} l f`,
-      `${BLUE_FILL} ${PAGE_W - 246} ${PAGE_H - 5} m ${PAGE_W - 236} ${PAGE_H - 5} l ${PAGE_W - 266} ${PAGE_H - 68} l ${PAGE_W - 276} ${PAGE_H - 68} l f`,
-      // LCW Emblem + Brand Header
-      `${BLUE_FILL} ${MARGIN_X} ${PAGE_H - 42} 28 24 re f`,
-      `${WHITE_FILL}`,
-    ];
-    drawText(ops, 'LCW', MARGIN_X + 4, PAGE_H - 34, 9.5, 'F2', WHITE_FILL);
-    drawText(ops, 'LIFTCRAFTWORKS', MARGIN_X + 34, PAGE_H - 29, 13.5, 'F2', NAVY_FILL);
-    drawText(ops, 'ELEVATOR SOLUTIONS', MARGIN_X + 34, PAGE_H - 41, 8, 'F2', BLUE_FILL);
-    drawText(
-      ops,
-      'Sales  |  Installation  |  Modernization  |  Service & AMC',
-      MARGIN_X,
-      PAGE_H - 58,
-      7.5,
-      'F1',
-      GREY_TEXT,
-    );
-
-    drawRightText(
-      ops,
-      input.isDraft ? 'DRAFT QUOTATION' : 'QUOTATION',
-      PAGE_W - 18,
-      PAGE_H - 28,
-      15,
-      'F2',
-      WHITE_FILL,
-    );
-    drawRightText(
-      ops,
-      'Elevator Supply & Installation',
-      PAGE_W - 18,
-      PAGE_H - 43,
-      8.2,
-      'F1',
-      '0.918 0.957 0.988 rg',
-    );
-    drawRightText(
-      ops,
-      `${input.quotationNumber}  (v${input.version})`,
-      PAGE_W - 18,
-      PAGE_H - 56,
-      7.5,
-      'F2',
-      '0.796 0.847 0.902 rg',
-    );
-
-    ops.push(
-      `${BORDER_STROKE} 0.8 w ${MARGIN_X} ${HEADER_BOTTOM_Y + 2} m ${PAGE_W - MARGIN_X} ${HEADER_BOTTOM_Y + 2} l S`,
-    );
-
+    const ops = brandHeader(input.isDraft ? 'DRAFT QUOTATION' : 'QUOTATION', 'Technical & commercial proposal', input.quotationNumber + ' (v' + input.version + ')', input.division);
     const page: PdfPageAssemblyPlan = { ops, images: [] };
     pages.push(page);
     return { page, y: HEADER_BOTTOM_Y - 10 };
@@ -1002,50 +949,8 @@ export async function buildQuotationPdfBytes(
     GREY_TEXT,
   );
 
-  // Add repeating Navy branded Footer with dynamic Page X of Y on EVERY page
-  const totalPages = pages.length;
   pages.forEach((p, idx) => {
-    p.ops.push(`${NAVY_FILL} 0 0 ${PAGE_W} ${FOOTER_TOP_Y} re f`);
-    drawText(p.ops, 'LIFTCRAFTWORKS', MARGIN_X, 42, 10, 'F2', WHITE_FILL);
-    drawText(p.ops, 'ELEVATOR SOLUTIONS', MARGIN_X, 30, 7.2, 'F1', '0.918 0.957 0.988 rg');
-    drawText(
-      p.ops,
-      wrapLine(input.companyAddress || 'Hyderabad, Telangana, India', 34)[0] || '',
-      MARGIN_X + 140,
-      43,
-      7.4,
-      'F1',
-      WHITE_FILL,
-    );
-    drawText(p.ops, LCW_BRAND.CONTACT.EMAIL, MARGIN_X + 140, 32, 7.4, 'F1', WHITE_FILL);
-    drawText(p.ops, LCW_BRAND.CONTACT.MOBILE, MARGIN_X + 140, 21, 7.4, 'F1', WHITE_FILL);
-    drawText(
-      p.ops,
-      `www.${LCW_BRAND.CONTACT.WEBSITE}`,
-      MARGIN_X + 325,
-      36,
-      7.5,
-      'F1',
-      '0.918 0.957 0.988 rg',
-    );
-    drawRightText(
-      p.ops,
-      `Page ${idx + 1} of ${totalPages}`,
-      PAGE_W - MARGIN_X,
-      41,
-      8,
-      'F2',
-      '0.918 0.957 0.988 rg',
-    );
-    drawRightText(
-      p.ops,
-      'Confidential Commercial Proposal',
-      PAGE_W - MARGIN_X,
-      26,
-      6.8,
-      'F1',
-      '0.796 0.847 0.902 rg',
-    );
+    p.ops.push(...brandFooter(idx + 1, pages.length, { state: input.companyAddress }));
   });
 
   return assemblePdfDocument(pages, PAGE_W, PAGE_H);
