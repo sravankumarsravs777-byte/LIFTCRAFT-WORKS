@@ -1,0 +1,96 @@
+name: LCW v2 validation (no deployment)
+
+on:
+  push:
+    branches: ['feat/lcw-business-management-v2']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lcw-v2-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/feat/lcw-business-management-v2'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard against tracked environment or secret files
+        shell: bash
+        run: |
+          set -euo pipefail
+          TRACKED_SECRETS=$(git ls-files | grep -Ei '(^|/)(\.dev\.vars(\..+)?|\.env(\..+)?|.*\.pem|.*\.p12|.*\.jks|.*\.keystore|keystore\.properties)$' | grep -vE '\.(example|sample|template)$' || true)
+          if [ -n "$TRACKED_SECRETS" ]; then
+            echo "ERROR: Tracked secret/environment file paths:"
+            echo "$TRACKED_SECRETS"
+            exit 1
+          fi
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: pnpm --filter @lcw/worker run build
+      - run: pnpm run typecheck
+      - run: pnpm -r --workspace-concurrency=1 --if-present run test
+
+  staging_apk:
+    needs: verify
+    if: github.ref == 'refs/heads/feat/lcw-business-management-v2'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:shared
+      - name: Install pinned Android SDK packages using runner SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDK_MANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
+      - name: Generate temporary staging-only debug signing key
+        working-directory: apps/technician-android/android
+        run: |
+          keytool -genkeypair -keystore app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=LCW Staging QA,O=LiftCraft Works,C=IN"
+      - name: Build self-contained staging APK (not production)
+        working-directory: apps/technician-android/android
+        run: bash gradlew :app:assembleStagingRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+      - name: Validate signed APK and staging package
+        working-directory: apps/technician-android/android
+        run: |
+          APK=$(find app/build/outputs/apk/staging/release -name '*.apk' -print -quit)
+          test -n "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.liftcraftworks.technician.staging'"
+          mkdir -p qa-artifacts
+          cp "$APK" qa-artifacts/LCW-Technician-V2-Staging-arm64.apk
+          sha256sum qa-artifacts/LCW-Technician-V2-Staging-arm64.apk > qa-artifacts/LCW-Technician-V2-Staging-arm64.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lcw-technician-v2-staging-arm64
+          path: apps/technician-android/android/qa-artifacts/
+          if-no-files-found: error
+          retention-days: 14
