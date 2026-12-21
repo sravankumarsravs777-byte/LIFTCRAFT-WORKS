@@ -167,7 +167,7 @@ export default function FinancePage() {
   const canFinanceEnabled = !loading && Boolean(user) && canFinanceRead;
   const invoicesTable = useServerTable<InvoiceRecord, { status: string }>({
     endpoint: '/finance/invoices',
-    enabled: canFinanceEnabled,
+    enabled: canFinanceEnabled && tab === 'invoices',
     urlPrefix: 'inv',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -175,7 +175,7 @@ export default function FinancePage() {
   });
   const advancesTable = useServerTable<AdvanceRecord, { status: string }>({
     endpoint: '/finance/advances',
-    enabled: canFinanceEnabled,
+    enabled: canFinanceEnabled && tab === 'advances',
     urlPrefix: 'adv',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -183,7 +183,7 @@ export default function FinancePage() {
   });
   const paymentsTable = useServerTable<PaymentRecord, { paymentMethod: string }>({
     endpoint: '/finance/payments',
-    enabled: canFinanceEnabled,
+    enabled: canFinanceEnabled && tab === 'payments',
     urlPrefix: 'pay',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -191,7 +191,7 @@ export default function FinancePage() {
   });
   const expensesTable = useServerTable<ExpenseRecord, { category: string }>({
     endpoint: '/finance/expenses',
-    enabled: canFinanceEnabled,
+    enabled: canFinanceEnabled && tab === 'expenses',
     urlPrefix: 'exp',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -283,30 +283,30 @@ export default function FinancePage() {
   const loadFinance = useCallback(async () => {
     if (loading || !user || !canFinanceRead) return;
     setError(null);
-    invoicesTable.reload();
-    advancesTable.reload();
-    paymentsTable.reload();
-    expensesTable.reload();
     try {
       const [sum, gstRes, custRes, projRes, quoRes] = await Promise.all([
         apiFetch<FinanceSummary>('/finance/summary'),
-        apiFetch<{ monthlySummary?: GstMonthRow[]; items?: GstMonthRow[] }>('/finance/gst-report'),
+        tab === 'gst'
+          ? apiFetch<{ monthlySummary?: GstMonthRow[]; items?: GstMonthRow[] }>('/finance/gst-report')
+          : Promise.resolve({ monthlySummary: [] as GstMonthRow[] }),
         canCustomersRead
           ? fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 }).catch(() => ({ data: [] as CustomerOption[] }))
           : Promise.resolve({ data: [] as CustomerOption[] }),
-        canProjectsRead
+        canProjectsRead && (tab === 'invoices' || tab === 'advances' || tab === 'expenses')
           ? fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 }).catch(() => ({ data: [] as ProjectOption[] }))
           : Promise.resolve({ data: [] as ProjectOption[] }),
-        canQuotationsRead
+        canQuotationsRead && (tab === 'invoices' || tab === 'advances')
           ? fetchPaginated<QuotationOption>('/quotations', { page: 1, limit: 100 }).catch(() => ({ data: [] as QuotationOption[] }))
           : Promise.resolve({ data: [] as QuotationOption[] }),
       ]);
       setSummary(sum);
-      setGstMonths(
-        Array.isArray(gstRes.monthlySummary)
-          ? gstRes.monthlySummary
-          : normalizePaginatedPayload<GstMonthRow>(gstRes).data,
-      );
+      if (tab === 'gst') {
+        setGstMonths(
+          Array.isArray(gstRes.monthlySummary)
+            ? gstRes.monthlySummary
+            : normalizePaginatedPayload<GstMonthRow>(gstRes).data,
+        );
+      }
       setCustomers(custRes.data);
       setProjects(projRes.data);
       setApprovedQuotes(
@@ -318,20 +318,18 @@ export default function FinancePage() {
         ),
       );
       if (custRes.data.length > 0) {
-        if (!invCustomerId) setInvCustomerId(custRes.data[0]._id);
-        if (!advCustomerId) setAdvCustomerId(custRes.data[0]._id);
-        if (!stmtCustomerId) setStmtCustomerId(custRes.data[0]._id);
+        const firstId = custRes.data[0]._id;
+        setInvCustomerId((prev) => prev || firstId);
+        setAdvCustomerId((prev) => prev || firstId);
+        setStmtCustomerId((prev) => prev || firstId);
       }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to load finance module',
       );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    invCustomerId,
-    advCustomerId,
-    stmtCustomerId,
+    tab,
     loading,
     user,
     canFinanceRead,

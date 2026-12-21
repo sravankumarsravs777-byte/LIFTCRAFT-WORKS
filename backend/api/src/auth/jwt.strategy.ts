@@ -63,6 +63,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       permissions,
       fullName: user.fullName,
       mobile: user.mobile,
+      department: user.department,
+      allowedDepartments: Array.isArray(
+        (user as { allowedDepartments?: string[] }).allowedDepartments,
+      )
+        ? (user as { allowedDepartments?: string[] }).allowedDepartments
+        : [],
     };
 
     if (user.userType === UserType.TECHNICIAN) {

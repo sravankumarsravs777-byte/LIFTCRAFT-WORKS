@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -63,6 +64,15 @@ export class CustomersService {
     if (!mobile) throw new BadRequestException('Valid mobile number required');
     if (!isValidOptionalEmail(dto.email)) {
       throw new BadRequestException('Invalid email format');
+    }
+
+    const existingCustomer = await this.customerModel.exists({
+      primaryMobile: mobile,
+    });
+    if (existingCustomer) {
+      throw new ConflictException(
+        'A customer with this primary mobile number already exists',
+      );
     }
 
     const customerCode = await this.counterService.nextCode(

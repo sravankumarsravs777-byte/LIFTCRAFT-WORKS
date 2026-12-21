@@ -63,7 +63,7 @@ export default function EmployeesPage() {
     { status: string }
   >({
     endpoint: '/employees',
-    enabled: !loading && Boolean(user) && canReadEmployees,
+    enabled: !loading && Boolean(user) && canReadEmployees && tab === 'staff',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
     initialFilters: { status: '' },
@@ -106,22 +106,35 @@ export default function EmployeesPage() {
 
   const canWrite = hasPermission('employees.write');
 
+  const reloadStaff = staffTable.reload;
   const loadData = useCallback(async () => {
-    staffTable.reload();
     if (loading || !user || !canReadEmployees) return;
+    if (tab === 'staff') reloadStaff();
     try {
       const [permRes, attRes, leaveRes] = await Promise.all([
-        apiFetch<unknown>('/permissions'),
-        apiFetch<unknown>('/employees/attendance?limit=100'),
-        apiFetch<unknown>('/employees/leaves?limit=100'),
+        tab === 'staff'
+          ? apiFetch<unknown>('/permissions')
+          : Promise.resolve(null),
+        tab === 'attendance'
+          ? apiFetch<unknown>('/employees/attendance?limit=100')
+          : Promise.resolve(null),
+        tab === 'leaves'
+          ? apiFetch<unknown>('/employees/leaves?limit=100')
+          : Promise.resolve(null),
       ]);
-      setPermissionsCatalog(normalizePaginatedPayload<PermissionCatalogItem>(permRes).data);
-      setAttendanceRows(normalizePaginatedPayload<AttendanceEntry>(attRes).data);
-      setLeaveRows(normalizePaginatedPayload<LeaveEntry>(leaveRes).data);
+      if (permRes) {
+        setPermissionsCatalog(normalizePaginatedPayload<PermissionCatalogItem>(permRes).data);
+      }
+      if (attRes) {
+        setAttendanceRows(normalizePaginatedPayload<AttendanceEntry>(attRes).data);
+      }
+      if (leaveRes) {
+        setLeaveRows(normalizePaginatedPayload<LeaveEntry>(leaveRes).data);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load employees');
     }
-  }, [canReadEmployees, loading, setError, staffTable, user]);
+  }, [canReadEmployees, loading, reloadStaff, setError, tab, user]);
 
   useEffect(() => {
     if (!attUserId && rows[0]) {

@@ -652,10 +652,11 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     );
     expect(approveRes.status).toBe(201);
     const approveJson = (await approveRes.json()) as {
-      data: { technicianId: string; technicianCode: string; loginPin: string };
+      data: { technicianId: string; technicianCode: string; pinConfigured?: boolean; loginPin?: string };
     };
     const techId = approveJson.data.technicianId;
-    expect(approveJson.data.loginPin).toBe('246810');
+    expect(approveJson.data.loginPin).toBeUndefined();
+    expect(approveJson.data.pinConfigured).toBe(true);
 
     // 3. Deprecated setup-password returns 400
     const deprecatedSetup = await app.request(

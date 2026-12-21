@@ -17,6 +17,8 @@ export interface AuthenticatedUser {
   permissions: string[];
   fullName: string;
   mobile: string;
+  department?: string;
+  allowedDepartments?: string[];
   technicianId?: string;
   technicianCode?: string;
   verificationStatus?: string;

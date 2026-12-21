@@ -37,6 +37,7 @@ export interface AuthenticatedWorkerUser {
   mobile: string;
   email?: string;
   department?: string;
+  allowedDepartments?: string[];
   technicianId?: string;
   technicianCode?: string;
   verificationStatus?: string;

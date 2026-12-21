@@ -119,15 +119,51 @@ async function populateJobsForMobile(
       : Promise.resolve([]),
   ]);
 
-  const siteMap = new Map(sites.map((s) => [String(s._id), serializeDoc(s)]));
-  const projectMap = new Map(projects.map((p) => [String(p._id), serializeDoc(p)]));
+  const siteMap = new Map(
+    sites.map((s) => {
+      const doc = serializeDoc(s);
+      return [
+        String(s._id),
+        {
+          _id: doc._id,
+          siteCode: doc.siteCode,
+          siteName: doc.siteName,
+          registeredAddress: doc.registeredAddress,
+          registeredCoordinates: doc.registeredCoordinates,
+          contactPersonName: doc.contactPersonName,
+          contactPersonMobile: doc.contactPersonMobile,
+          progressPercent: doc.progressPercent,
+          status: doc.status,
+        },
+      ];
+    }),
+  );
+  const projectMap = new Map(
+    projects.map((p) => {
+      const doc = serializeDoc(p);
+      return [
+        String(p._id),
+        {
+          _id: doc._id,
+          projectCode: doc.projectCode,
+          title: doc.title,
+          division: doc.division,
+          status: doc.status,
+        },
+      ];
+    }),
+  );
 
   return jobs.map((job) => {
-    const serialized = serializeDoc(job);
+    const {
+      activeTechnicianIds: _activeTechs,
+      ...serialized
+    } = serializeDoc(job) as Record<string, unknown>;
     const site = siteMap.get(String(job.siteId));
     const project = projectMap.get(String(job.projectId));
     return {
       ...serialized,
+      assignedToSelf: true,
       siteId: site || serialized.siteId,
       projectId: project || serialized.projectId,
     };
@@ -1110,10 +1146,24 @@ syncRoutes.get('/sync/pull', async (c) => {
   ]);
 
   const populatedJobs = await populateJobsForMobile(db, jobs);
+  let safeTechnician: Record<string, unknown> | undefined;
+  if (technician) {
+    const {
+      pinEncrypted: _pinEncrypted,
+      passwordHash: _passwordHash,
+      resetTokenHash: _resetTokenHash,
+      mfaSecretEncrypted: _mfaSecret,
+      mfaPendingSecretEncrypted: _mfaPending,
+      mfaRecoveryCodeHashes: _mfaRecovery,
+      refreshTokenHashes: _refreshHashes,
+      ...restTech
+    } = serializeDoc(technician) as Record<string, unknown>;
+    safeTechnician = restTech;
+  }
 
   return ok(c, {
     serverTimestamp: new Date().toISOString(),
-    technician: technician ? serializeDoc(technician) : undefined,
+    technician: safeTechnician,
     jobs: populatedJobs,
     materialRequests: materialRequests.map(serializeDoc),
     notifications: notifications.map(serializeDoc),

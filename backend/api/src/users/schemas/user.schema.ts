@@ -39,6 +39,9 @@ export class User {
   @Prop({ type: String, default: 'General' })
   department: string;
 
+  @Prop({ type: [String], default: [] })
+  allowedDepartments: string[];
+
   @Prop({ type: String, required: true, trim: true })
   fullName: string;
 

@@ -154,11 +154,11 @@ describe('CRM Technician Registration & Approval helpers', () => {
             technicianId: 'tech-oid-1',
             technicianCode: 'LCW-TECH-0002',
             mobile: '9502326793',
-            loginPin: '654321',
+            pinConfigured: true,
             request: {
               _id: 'reg-oid-1',
               requestCode: 'LCW-REG-0001',
-              loginPin: '654321',
+              pinConfigured: true,
               status: TechnicianRegistrationStatus.APPROVED,
             },
           },
@@ -169,7 +169,7 @@ describe('CRM Technician Registration & Approval helpers', () => {
 
     const approved = await approveTechnicianRegistrationRequest('reg-oid-1');
     expect(approved.technicianCode).toBe('LCW-TECH-0002');
-    expect(approved.loginPin).toBe('654321');
+    expect(approved.pinConfigured).toBe(true);
     expect(calls[0]).toEqual({
       url: 'http://localhost:4000/api/v1/technician-registration-requests/reg-oid-1/approve',
       method: 'POST',
@@ -193,7 +193,7 @@ describe('CRM Technician Registration & Approval helpers', () => {
     );
 
     const resetRes = await resetTechnicianPin('tech-oid-1', '654321');
-    expect(resetRes.loginPin).toBe('654321');
+    expect(resetRes.pinConfigured).toBe(true);
     expect(calls[3]).toEqual({
       url: 'http://localhost:4000/api/v1/technicians/tech-oid-1/reset-pin',
       method: 'POST',

@@ -1,4 +1,10 @@
-﻿import { UserRole, UserStatus, UserType } from '@lcw/shared';
+import {
+  BusinessDivision,
+  resolveAllowedDivisionsForUser,
+  UserRole,
+  UserStatus,
+  UserType,
+} from '@lcw/shared';
 import type { MiddlewareHandler } from 'hono';
 import { verifyJwtHs256 } from '../lib/crypto';
 import { COLLECTIONS, toObjectId, WorkerDb } from '../lib/db';
@@ -36,6 +42,7 @@ export const requireAuth: MiddlewareHandler<{
     mobile: string;
     email?: string;
     department?: string;
+    allowedDepartments?: string[];
     userType: string;
     status: string;
     roleId?: unknown;
@@ -75,6 +82,9 @@ export const requireAuth: MiddlewareHandler<{
     mobile: user.mobile,
     email: user.email,
     department: user.department,
+    allowedDepartments: Array.isArray(user.allowedDepartments)
+      ? user.allowedDepartments
+      : [],
   };
 
   if (user.userType === UserType.TECHNICIAN) {
@@ -95,6 +105,44 @@ export const requireAuth: MiddlewareHandler<{
   c.set('user', authUser);
   await next();
 };
+
+export function getWorkerAllowedDivisions(
+  user?: AuthenticatedWorkerUser,
+): BusinessDivision[] | null {
+  if (!user) return null;
+  return resolveAllowedDivisionsForUser(user);
+}
+
+export function assertWorkerDivisionAccess(
+  user: AuthenticatedWorkerUser | undefined,
+  division?: string | BusinessDivision,
+): string | null {
+  if (!user || !division) return null;
+  const allowed = getWorkerAllowedDivisions(user);
+  if (!allowed) return null;
+  if (!allowed.includes(division as BusinessDivision)) {
+    return `Access denied: division ${division} is outside your assigned department workspace`;
+  }
+  return null;
+}
+
+export function applyWorkerDivisionFilter(
+  filter: Record<string, unknown>,
+  user?: AuthenticatedWorkerUser,
+  requestedDivision?: string,
+): { ok: true } | { ok: false; message: string } {
+  const allowed = getWorkerAllowedDivisions(user);
+  if (requestedDivision) {
+    const err = assertWorkerDivisionAccess(user, requestedDivision);
+    if (err) return { ok: false, message: err };
+    filter.division = requestedDivision;
+    return { ok: true };
+  }
+  if (allowed && allowed.length > 0) {
+    filter.division = allowed.length === 1 ? allowed[0] : { $in: allowed };
+  }
+  return { ok: true };
+}
 
 export function requirePermissions(
   ...required: string[]

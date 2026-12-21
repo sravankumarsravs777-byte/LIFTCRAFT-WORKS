@@ -64,13 +64,14 @@ interface AmcExpiryReportRow {
 
 export default function ReportsPage() {
   const [tab, setTab] = useState<'sites' | 'technicians' | 'jobs' | 'materials' | 'amc'>('sites');
-  const siteTable = useServerTable<SiteReportRow>({ endpoint: '/reports/sites', urlPrefix: 'rs' });
-  const techTable = useServerTable<TechReportRow>({ endpoint: '/reports/technicians', urlPrefix: 'rt' });
-  const jobTable = useServerTable<JobReportRow>({ endpoint: '/reports/jobs', urlPrefix: 'rj' });
-  const matTable = useServerTable<MaterialReportRow>({ endpoint: '/reports/materials', urlPrefix: 'rm' });
+  const siteTable = useServerTable<SiteReportRow>({ endpoint: '/reports/sites', urlPrefix: 'rs', enabled: tab === 'sites' });
+  const techTable = useServerTable<TechReportRow>({ endpoint: '/reports/technicians', urlPrefix: 'rt', enabled: tab === 'technicians' });
+  const jobTable = useServerTable<JobReportRow>({ endpoint: '/reports/jobs', urlPrefix: 'rj', enabled: tab === 'jobs' });
+  const matTable = useServerTable<MaterialReportRow>({ endpoint: '/reports/materials', urlPrefix: 'rm', enabled: tab === 'materials' });
   const amcTable = useServerTable<AmcExpiryReportRow>({
     endpoint: '/reports/amc-expiry',
     urlPrefix: 'ra',
+    enabled: tab === 'amc',
     initialFilters: { days: '60' },
   });
   const error =

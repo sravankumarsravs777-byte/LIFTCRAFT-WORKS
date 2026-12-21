@@ -16,6 +16,7 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor'
 import { getAppConfig, validateEnv } from './config/env.config';
 import { CustomersModule } from './customers/customers.module';
 import { DatabaseModule } from './database/database.module';
+import { DocumentsModule } from './documents/documents.module';
 import { EnquiriesModule } from './enquiries/enquiries.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { FinanceModule } from './finance/finance.module';
@@ -87,6 +88,7 @@ import { WebsiteCmsModule } from './website-cms/website-cms.module';
     MaterialsModule,
     MediaModule,
     ReportsModule,
+    DocumentsModule,
     SyncModule,
     WebsiteCmsModule,
   ],

@@ -22,7 +22,7 @@ export interface TechnicianDossierPdfInput {
   generatedAt: Date;
   fullName: string;
   mobile: string;
-  loginPin?: string | null;
+  pinConfigured?: boolean;
   email?: string;
   address?: string;
   emergencyContact?: string;
@@ -255,7 +255,11 @@ export async function buildTechnicianDossierPdf(
       .fontSize(11)
       .fillColor(C.ink)
       .text(input.mobile || '-', MARGIN_X + 20, y + 86)
-      .text(input.loginPin || 'Not Set', MARGIN_X + 185, y + 86)
+      .text(
+        input.pinConfigured !== false ? 'Secured (Hashed)' : 'Not Set',
+        MARGIN_X + 185,
+        y + 86,
+      )
       .fontSize(9.5)
       .text(input.statusLabel, MARGIN_X + 305, y + 87, {
         width: leftSummaryW - 320,
@@ -358,7 +362,12 @@ export async function buildTechnicianDossierPdf(
       ['Technician / Request ID', input.referenceCode],
       ['Full Name', input.fullName],
       ['Registered Mobile', input.mobile],
-      ['6-Digit App Login PIN', input.loginPin || 'Not Set (Reset in CRM)'],
+      [
+        '6-Digit App Login PIN',
+        input.pinConfigured !== false
+          ? 'Secured (One-Way Hash Configured - Reset via CRM if forgotten)'
+          : 'Not Set (Reset in CRM)',
+      ],
       ['Email Address', input.email || '-'],
       ['Emergency Contact', input.emergencyContact || '-'],
       ['Residential Address', input.address || '-'],

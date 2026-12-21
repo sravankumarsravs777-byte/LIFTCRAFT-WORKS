@@ -21,7 +21,7 @@ export interface TechnicianRegistrationRequestRecord {
   fullName: string;
   mobile: string;
   email?: string;
-  loginPin?: string | null;
+  pinConfigured?: boolean;
   address: string;
   emergencyContact?: string;
   experienceYears: number;
@@ -43,7 +43,7 @@ export interface RegistrationApprovalResult {
   technicianId?: string;
   technicianCode?: string;
   mobile?: string;
-  loginPin?: string | null;
+  pinConfigured?: boolean;
   setupUrl?: string;
   setupExpiresAt?: string;
   alreadyApproved?: boolean;
@@ -53,7 +53,8 @@ export interface ResetTechnicianPinResult {
   technicianId: string;
   technicianCode: string;
   mobile: string;
-  loginPin: string;
+  pinConfigured: boolean;
+  sessionsRevoked?: boolean;
 }
 
 export interface UpdateTechnicianProfileInput {

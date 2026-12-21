@@ -1,5 +1,6 @@
 import {
   normalizeIndianMobile,
+  resolveUserDepartmentWorkspaces,
   UserRole,
   UserStatus,
   UserType,
@@ -34,6 +35,7 @@ interface UserRecord {
   mobile: string;
   email?: string;
   department?: string;
+  allowedDepartments?: string[];
   passwordHash: string;
   userType: string;
   status: string;
@@ -182,6 +184,15 @@ async function issueTokens(
 }
 
 function buildCrmUserPayload(user: UserRecord, roleDoc: RoleRecord | null) {
+  const permissions = Array.from(
+    new Set([
+      ...(roleDoc?.permissionKeys || []),
+      ...(user.extraPermissions || []),
+    ]),
+  );
+  const allowedDepartments = Array.isArray(user.allowedDepartments)
+    ? user.allowedDepartments
+    : [];
   return {
     id: String(user._id),
     fullName: user.fullName,
@@ -189,13 +200,15 @@ function buildCrmUserPayload(user: UserRecord, roleDoc: RoleRecord | null) {
     email: user.email,
     role: roleDoc?.name,
     department: user.department,
+    allowedDepartments,
+    workspaces: resolveUserDepartmentWorkspaces({
+      role: roleDoc?.name,
+      permissions,
+      department: user.department,
+      allowedDepartments,
+    }),
     mfaEnabled: Boolean(user.mfaEnabled),
-    permissions: Array.from(
-      new Set([
-        ...(roleDoc?.permissionKeys || []),
-        ...(user.extraPermissions || []),
-      ]),
-    ),
+    permissions,
   };
 }
 
@@ -452,7 +465,11 @@ authRoutes.post('/logout', requireAuth, async (c) => {
 });
 
 authRoutes.get('/me', requireAuth, (c) => {
-  return ok(c, c.get('user')!);
+  const actor = c.get('user')!;
+  return ok(c, {
+    ...actor,
+    workspaces: resolveUserDepartmentWorkspaces(actor),
+  });
 });
 
 authRoutes.post('/technician/login', rateLimit('auth-tech-login', 20, 60_000), async (c) => {

@@ -1,5 +1,6 @@
 import {
   buildPaginationQueryString,
+  DepartmentWorkspace,
   normalizePaginatedPayload,
   type PaginatedResponseData,
   type PaginationQueryParams,
@@ -39,6 +40,8 @@ export interface CrmUserProfile {
   avatarUrl?: string;
   role: string;
   department: string;
+  allowedDepartments?: string[];
+  workspaces?: DepartmentWorkspace[];
   permissions: string[];
 }
 
@@ -221,23 +224,47 @@ export async function authorizedFetch(
   return res;
 }
 
+const inflightGetRequests = new Map<string, Promise<unknown>>();
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const res = await authorizedFetch(path, options);
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json.success === false) {
-    const message =
-      (Array.isArray(json.message)
-        ? json.message.join(', ')
-        : json.message) ||
-      (res.status >= 500
-        ? 'The LCW API is temporarily unavailable. Please try again later.'
-        : `Request failed (${res.status})`);
-    throw new ApiError(message, res.status);
+  const method = (options.method || 'GET').toUpperCase();
+  const useSingleFlight = method === 'GET' && !options.signal;
+  if (useSingleFlight) {
+    const existing = inflightGetRequests.get(path);
+    if (existing) {
+      return existing as Promise<T>;
+    }
   }
-  return json.data as T;
+
+  const exec = (async () => {
+    const res = await authorizedFetch(path, options);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json.success === false) {
+      const message =
+        (Array.isArray(json.message)
+          ? json.message.join(', ')
+          : json.message) ||
+        (res.status >= 500
+          ? 'The LCW API is temporarily unavailable. Please try again later.'
+          : `Request failed (${res.status})`);
+      throw new ApiError(message, res.status);
+    }
+    return json.data as T;
+  })();
+
+  if (!useSingleFlight) {
+    return exec;
+  }
+
+  inflightGetRequests.set(path, exec);
+  try {
+    return await exec;
+  } finally {
+    inflightGetRequests.delete(path);
+  }
 }
 
 export async function fetchPaginated<T>(

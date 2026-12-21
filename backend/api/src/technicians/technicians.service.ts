@@ -24,7 +24,6 @@ import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { EncryptionService } from '../common/crypto/encryption.service';
 import { AuthenticatedUser } from '../common/decorators/auth.decorators';
 import {
   formatNestPaginated,
@@ -85,7 +84,6 @@ function publicRegistrationRequest(
   request:
     | TechnicianRegistrationRequestDocument
     | (TechnicianRegistrationRequest & { _id: unknown }),
-  options?: { loginPin?: string | null },
 ) {
   const plain =
     typeof (request as { toObject?: () => Record<string, unknown> })
@@ -95,13 +93,13 @@ function publicRegistrationRequest(
         ).toObject()
       : { ...(request as unknown as Record<string, unknown>) };
 
+  const pinConfigured = Boolean(plain.pinHash || plain.pinEncrypted);
   delete plain.activeRegistrationKey;
   delete plain.approvalAttemptStartedAt;
   delete plain.pinEncrypted;
+  delete plain.pinHash;
 
-  if (options && options.loginPin !== undefined) {
-    plain.loginPin = options.loginPin;
-  }
+  plain.pinConfigured = pinConfigured;
 
   const rawDocs = Array.isArray(plain.documents)
     ? (plain.documents as Array<Record<string, unknown>>)
@@ -134,18 +132,7 @@ export class TechniciansService {
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
     private readonly uploadsService: UploadsService,
-    private readonly encryptionService: EncryptionService,
   ) {}
-
-  private decryptPinSafe(pinEncrypted?: string | null): string | null {
-    if (!pinEncrypted) return null;
-    try {
-      const decrypted = this.encryptionService.decryptText(pinEncrypted);
-      return isValidTechnicianPin(decrypted) ? decrypted : null;
-    } catch {
-      return null;
-    }
-  }
 
   private generateSixDigitPin(): string {
     return String(crypto.randomInt(100000, 1000000));
@@ -182,7 +169,7 @@ export class TechniciansService {
     mobile: string;
     email?: string;
     pin?: string;
-    pinEncrypted?: string;
+    pinHash?: string;
     address: string;
     emergencyContact?: string;
     joiningDate?: string;
@@ -199,7 +186,7 @@ export class TechniciansService {
     userId: Types.ObjectId;
     technicianId: Types.ObjectId;
     technicianCode: string;
-    loginPin: string;
+    pinConfigured: boolean;
   }> {
     const identityClauses: Array<Record<string, unknown>> = [
       { mobile: input.mobile },
@@ -222,13 +209,14 @@ export class TechniciansService {
     const split = splitFullName(input.fullName);
     const firstName = (input.firstName || split.firstName).trim();
     const lastName = (input.lastName || split.lastName).trim();
-    const loginPin =
-      input.pin && isValidTechnicianPin(input.pin)
-        ? input.pin.trim()
-        : this.generateSixDigitPin();
-    const pinEncrypted =
-      input.pinEncrypted || this.encryptionService.encryptText(loginPin);
-    const passwordHash = await bcrypt.hash(loginPin, 12);
+    const passwordHash = input.pinHash
+      ? input.pinHash
+      : await bcrypt.hash(
+          input.pin && isValidTechnicianPin(input.pin)
+            ? input.pin.trim()
+            : this.generateSixDigitPin(),
+          12,
+        );
 
     const user = await this.userModel.create({
       fullName: input.fullName,
@@ -277,7 +265,7 @@ export class TechniciansService {
       ...(input.registrationRequestId
         ? { registrationRequestId: input.registrationRequestId }
         : {}),
-      pinEncrypted,
+      pinHash: passwordHash,
       verificationStatus: VerificationStatus.VERIFIED,
       consentAccepted: true,
       consentAcceptedAt: now,
@@ -290,7 +278,7 @@ export class TechniciansService {
       userId: user._id,
       technicianId: technician._id,
       technicianCode: technician.technicianCode,
-      loginPin,
+      pinConfigured: true,
     };
   }
 
@@ -379,7 +367,7 @@ export class TechniciansService {
     if (dto.confirmPin !== undefined && dto.confirmPin.trim() !== pin) {
       throw new BadRequestException('Entered 6-digit PINs do not match');
     }
-    const pinEncrypted = this.encryptionService.encryptText(pin);
+    const pinHash = await bcrypt.hash(pin, 12);
 
     const existingRequest = await this.registrationRequestModel
       .findOne({ $or: [{ mobile }, { email: rawEmail }] })
@@ -422,7 +410,7 @@ export class TechniciansService {
       experienceYears,
       skills,
       preferredDepartment,
-      pinEncrypted,
+      pinHash,
       status: TechnicianRegistrationStatus.PENDING_APPROVAL,
       activeRegistrationKey: `${mobile}:${rawEmail}`,
       consentAccepted: true,
@@ -624,7 +612,7 @@ export class TechniciansService {
     const [items, total] = await Promise.all([
       this.registrationRequestModel
         .find(filter)
-        .select('+pinEncrypted')
+        .select('+pinHash +pinEncrypted')
         .sort(sort)
         .skip(skip)
         .limit(limit)
@@ -636,11 +624,6 @@ export class TechniciansService {
       items.map((item) =>
         publicRegistrationRequest(
           item as unknown as TechnicianRegistrationRequestDocument,
-          {
-            loginPin: this.decryptPinSafe(
-              (item as { pinEncrypted?: string }).pinEncrypted,
-            ),
-          },
         ),
       ),
       total,
@@ -655,7 +638,7 @@ export class TechniciansService {
     }
     const request = await this.registrationRequestModel
       .findById(id)
-      .select('+pinEncrypted')
+      .select('+pinHash +pinEncrypted')
       .lean();
     if (!request) {
       throw new NotFoundException('Registration request not found');
@@ -663,11 +646,6 @@ export class TechniciansService {
     return {
       request: publicRegistrationRequest(
         request as unknown as TechnicianRegistrationRequestDocument,
-        {
-          loginPin: this.decryptPinSafe(
-            (request as { pinEncrypted?: string }).pinEncrypted,
-          ),
-        },
       ),
     };
   }
@@ -713,7 +691,7 @@ export class TechniciansService {
     const reqObjId = new Types.ObjectId(id);
     const request = await this.registrationRequestModel
       .findById(reqObjId)
-      .select('+pinEncrypted');
+      .select('+pinHash +pinEncrypted');
     if (!request) {
       throw new NotFoundException('Registration request not found');
     }
@@ -724,18 +702,20 @@ export class TechniciansService {
     ) {
       const existingTech = await this.technicianModel
         .findById(request.technicianId)
-        .select('+pinEncrypted')
+        .select('+pinHash +pinEncrypted')
         .lean();
-      const loginPin =
-        this.decryptPinSafe(existingTech?.pinEncrypted) ||
-        this.decryptPinSafe(request.pinEncrypted);
       return {
-        request: publicRegistrationRequest(request, { loginPin }),
+        request: publicRegistrationRequest(request),
         alreadyApproved: true,
         technicianId: request.technicianId.toString(),
         technicianCode: existingTech?.technicianCode,
         mobile: request.mobile,
-        loginPin,
+        pinConfigured: Boolean(
+          existingTech?.pinHash ||
+            existingTech?.pinEncrypted ||
+            request.pinHash ||
+            request.pinEncrypted,
+        ),
       };
     }
 
@@ -808,36 +788,30 @@ export class TechniciansService {
     ];
     if (request.email) identityClauses.push({ email: request.email });
 
-    const requestedPin = this.decryptPinSafe(request.pinEncrypted);
-    const resolvedPin = requestedPin || this.generateSixDigitPin();
-    const resolvedPinEncrypted =
-      requestedPin && request.pinEncrypted
-        ? request.pinEncrypted
-        : this.encryptionService.encryptText(resolvedPin);
+    const resolvedPinHash =
+      request.pinHash ||
+      (await bcrypt.hash(this.generateSixDigitPin(), 12));
 
     const existingTech = await this.technicianModel
       .findOne({ $or: identityClauses })
-      .select('+pinEncrypted');
+      .select('+pinHash +pinEncrypted');
     let created: {
       userId: Types.ObjectId;
       technicianId: Types.ObjectId;
       technicianCode: string;
-      loginPin: string;
+      pinConfigured: boolean;
     };
 
     if (existingTech) {
-      let existingPin = this.decryptPinSafe(existingTech.pinEncrypted);
-      if (!existingPin) {
-        existingPin = resolvedPin;
-        const passwordHash = await bcrypt.hash(existingPin, 12);
+      if (!existingTech.pinHash) {
         await Promise.all([
           this.userModel.updateOne(
             { _id: existingTech.userId },
-            { $set: { passwordHash, status: UserStatus.ACTIVE } },
+            { $set: { passwordHash: resolvedPinHash, status: UserStatus.ACTIVE } },
           ),
           this.technicianModel.updateOne(
             { _id: existingTech._id },
-            { $set: { pinEncrypted: resolvedPinEncrypted } },
+            { $set: { pinHash: resolvedPinHash }, $unset: { pinEncrypted: '' } },
           ),
         ]);
       }
@@ -845,7 +819,7 @@ export class TechniciansService {
         userId: existingTech.userId,
         technicianId: existingTech._id,
         technicianCode: existingTech.technicianCode,
-        loginPin: existingPin,
+        pinConfigured: true,
       };
     } else {
       const existingUser = await this.userModel.exists({
@@ -872,8 +846,7 @@ export class TechniciansService {
         fullName: request.fullName,
         mobile: request.mobile,
         email: request.email,
-        pin: resolvedPin,
-        pinEncrypted: resolvedPinEncrypted,
+        pinHash: resolvedPinHash,
         address: request.address,
         emergencyContact: request.emergencyContact,
         department: request.preferredDepartment,
@@ -894,12 +867,12 @@ export class TechniciansService {
             technicianId: created.technicianId,
             userId: created.userId,
             status: TechnicianRegistrationStatus.APPROVED,
-            pinEncrypted: resolvedPinEncrypted,
+            pinHash: resolvedPinHash,
           },
+          $unset: { pinEncrypted: '' },
         },
         { new: true },
-      )
-      .select('+pinEncrypted');
+      );
 
     await this.auditLogsService.log({
       actorUserId: actor.userId,
@@ -915,13 +888,11 @@ export class TechniciansService {
     });
 
     return {
-      request: publicRegistrationRequest(updatedRequest || lock, {
-        loginPin: created.loginPin,
-      }),
+      request: publicRegistrationRequest(updatedRequest || lock),
       technicianId: created.technicianId.toString(),
       technicianCode: created.technicianCode,
       mobile: request.mobile,
-      loginPin: created.loginPin,
+      pinConfigured: true,
     };
   }
 
@@ -1128,7 +1099,7 @@ export class TechniciansService {
       technicianId: created.technicianId.toString(),
       technicianCode: created.technicianCode,
       mobile,
-      loginPin: created.loginPin,
+      pinConfigured: true,
     };
   }
 
@@ -1325,18 +1296,17 @@ export class TechniciansService {
       throw new BadRequestException('PIN must be exactly 6 digits');
     }
     const newPin = customPin || this.generateSixDigitPin();
-    const pinEncrypted = this.encryptionService.encryptText(newPin);
     const passwordHash = await bcrypt.hash(newPin, 12);
 
     await Promise.all([
       this.technicianModel.updateOne(
         { _id: tech._id },
-        { $set: { pinEncrypted } },
+        { $set: { pinHash: passwordHash }, $unset: { pinEncrypted: '' } },
       ),
       this.userModel.updateOne(
         { _id: tech.userId },
         {
-          $set: { passwordHash },
+          $set: { passwordHash, refreshTokenHashes: [] },
           $unset: { passwordSetupTokenHash: '', passwordSetupExpiresAt: '' },
         },
       ),
@@ -1345,7 +1315,7 @@ export class TechniciansService {
         ? [
             this.registrationRequestModel.updateOne(
               { _id: new Types.ObjectId(tech.registrationRequestId) },
-              { $set: { pinEncrypted } },
+              { $set: { pinHash: passwordHash }, $unset: { pinEncrypted: '' } },
             ),
           ]
         : []),
@@ -1360,6 +1330,7 @@ export class TechniciansService {
       afterState: {
         technicianCode: tech.technicianCode,
         mode: customPin ? 'CUSTOM' : 'GENERATED',
+        sessionsRevoked: true,
       },
     });
 
@@ -1367,7 +1338,8 @@ export class TechniciansService {
       technicianId: tech._id.toString(),
       technicianCode: tech.technicianCode,
       mobile: tech.mobile,
-      loginPin: newPin,
+      pinConfigured: true,
+      sessionsRevoked: true,
     };
   }
 
@@ -1419,11 +1391,10 @@ export class TechniciansService {
     kycDocs: Array<Record<string, unknown>>,
     regDocs: Array<Record<string, unknown>>,
   ) {
-    const loginPin = this.decryptPinSafe(
-      typeof tech.pinEncrypted === 'string' ? tech.pinEncrypted : undefined,
-    );
+    const pinConfigured = Boolean(tech.pinHash || tech.pinEncrypted);
     const plain: Record<string, unknown> = { ...tech };
     delete plain.pinEncrypted;
+    delete plain.pinHash;
 
     const mergedDocs = [
       ...kycDocs.map((d) => ({
@@ -1453,7 +1424,7 @@ export class TechniciansService {
 
     return {
       ...plain,
-      loginPin,
+      pinConfigured,
       hasProfilePhoto: Boolean(plain.profilePhotoStorageKey),
       documents: mergedDocs,
     };
@@ -1465,7 +1436,7 @@ export class TechniciansService {
     }
     const tech = await this.technicianModel
       .findById(id)
-      .select('+pinEncrypted')
+      .select('+pinHash +pinEncrypted')
       .lean();
     if (!tech) {
       throw new NotFoundException('Technician not found');
@@ -1550,11 +1521,6 @@ export class TechniciansService {
       });
     }
 
-    const loginPin = this.decryptPinSafe(
-      typeof (tech as { pinEncrypted?: string }).pinEncrypted === 'string'
-        ? (tech as { pinEncrypted?: string }).pinEncrypted
-        : undefined,
-    );
     const displayName =
       tech.fullName || `${tech.firstName} ${tech.lastName}`.trim();
 
@@ -1565,7 +1531,10 @@ export class TechniciansService {
       generatedAt: new Date(),
       fullName: displayName,
       mobile: tech.mobile,
-      loginPin,
+      pinConfigured: Boolean(
+        (tech as { pinHash?: string }).pinHash ||
+          (tech as { pinEncrypted?: string }).pinEncrypted,
+      ),
       email: tech.email,
       address: tech.address,
       emergencyContact: tech.emergencyContact,
@@ -1607,7 +1576,7 @@ export class TechniciansService {
     }
     const request = await this.registrationRequestModel
       .findById(id)
-      .select('+pinEncrypted')
+      .select('+pinHash +pinEncrypted')
       .lean();
     if (!request) {
       throw new NotFoundException('Registration request not found');
@@ -1637,10 +1606,6 @@ export class TechniciansService {
       });
     }
 
-    const loginPin = this.decryptPinSafe(
-      (request as { pinEncrypted?: string }).pinEncrypted,
-    );
-
     const buffer = await buildTechnicianDossierPdf({
       title: 'Technician Registration Request Dossier',
       subtitle: `Department: ${request.preferredDepartment} • Request Status: ${request.status}`,
@@ -1648,7 +1613,10 @@ export class TechniciansService {
       generatedAt: new Date(),
       fullName: request.fullName,
       mobile: request.mobile,
-      loginPin,
+      pinConfigured: Boolean(
+        (request as { pinHash?: string }).pinHash ||
+          (request as { pinEncrypted?: string }).pinEncrypted,
+      ),
       email: request.email,
       address: request.address,
       emergencyContact: request.emergencyContact,
@@ -1724,7 +1692,7 @@ export class TechniciansService {
     const [items, total] = await Promise.all([
       this.technicianModel
         .find(filter)
-        .select('+pinEncrypted')
+        .select('+pinHash +pinEncrypted')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -1789,6 +1757,16 @@ export class TechniciansService {
     tech.isActive =
       tech.verificationStatus === VerificationStatus.VERIFIED ? isActive : false;
     await tech.save();
+
+    await this.userModel.updateOne(
+      { _id: tech.userId },
+      {
+        $set: {
+          status: tech.isActive ? UserStatus.ACTIVE : UserStatus.INACTIVE,
+          ...(!tech.isActive ? { refreshTokenHashes: [] } : {}),
+        },
+      },
+    );
 
     await this.auditLogsService.log({
       actorUserId: actorId,

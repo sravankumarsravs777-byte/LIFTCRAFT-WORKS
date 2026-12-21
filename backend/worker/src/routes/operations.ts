@@ -38,6 +38,7 @@ import {
   uploadFileToSupabase,
 } from '../lib/supabase-storage';
 import {
+  applyWorkerDivisionFilter,
   requireAuth,
   requirePermissions,
   requireVerifiedTechnician,
@@ -530,6 +531,15 @@ operationsRoutes.get(
 );
 
 operationsRoutes.post('/employees/leaves', requireAuth, async (c) => {
+  const actor = c.get('user')!;
+  if (actor.userType === UserType.TECHNICIAN) {
+    return fail(
+      c,
+      403,
+      'Technicians cannot submit CRM employee leave requests',
+      'ForbiddenException',
+    );
+  }
   const parsed = leaveRequestSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
     return fail(c, 400, 'Start date, end date, and reason are required', 'BadRequestException');
@@ -540,7 +550,6 @@ operationsRoutes.post('/employees/leaves', requireAuth, async (c) => {
     return fail(c, 400, 'Invalid leave date range', 'BadRequestException');
   }
 
-  const actor = c.get('user')!;
   const now = new Date();
   const doc = {
     userId: toObjectId(actor.userId),
@@ -553,6 +562,14 @@ operationsRoutes.post('/employees/leaves', requireAuth, async (c) => {
   };
   const db = new WorkerDb(c.env);
   const inserted = await db.insertOne(COLLECTIONS.EMPLOYEE_LEAVES, doc);
+  await recordAuditLog(db, {
+    actorUserId: actor.userId,
+    actorRole: actor.role,
+    action: 'LEAVE_REQUESTED',
+    entityType: 'LeaveRequest',
+    entityId: String(inserted.insertedId),
+    afterState: { startDate: start, endDate: end },
+  });
   return ok(c, serializeDoc({ _id: inserted.insertedId, ...doc }), 201);
 });
 
@@ -621,6 +638,18 @@ operationsRoutes.post(
     }
 
     const db = new WorkerDb(c.env);
+    const existingCustomer = await db.findOne<Record<string, unknown>>(
+      COLLECTIONS.CUSTOMERS,
+      { primaryMobile: mobile },
+    );
+    if (existingCustomer) {
+      return fail(
+        c,
+        409,
+        'A customer with this primary mobile number already exists',
+        'ConflictException',
+      );
+    }
     const customerCode = await db.nextCode('CUS', LCW_ID_PREFIXES.CUSTOMER);
     const actor = c.get('user')!;
     const now = new Date();
@@ -821,7 +850,10 @@ operationsRoutes.get(
     const division = c.req.query('division')?.trim();
     const customerId = c.req.query('customerId')?.trim();
     if (status) filter.status = status;
-    if (division) filter.division = division;
+    const divCheck = applyWorkerDivisionFilter(filter, c.get('user'), division);
+    if (!divCheck.ok) {
+      return fail(c, 403, divCheck.message, 'ForbiddenException');
+    }
     if (customerId) {
       const cid = toObjectId(customerId);
       if (cid) filter.customerId = cid;

@@ -395,10 +395,12 @@ describe('technician onboarding routes', () => {
         technicianId: string;
         technicianCode: string;
         mobile: string;
-        loginPin: string;
+        pinConfigured: boolean;
+        loginPin?: string;
       };
     };
-    expect(approvedJson.data.loginPin).toBe('246810');
+    expect(approvedJson.data.loginPin).toBeUndefined();
+    expect(approvedJson.data.pinConfigured).toBe(true);
     expect(approvedJson.data.mobile).toBe('9876543210');
 
     // Technician signs in directly with 6-digit PIN created at registration
@@ -412,7 +414,7 @@ describe('technician onboarding routes', () => {
     );
     expect(pinLogin.status).toBe(201);
 
-    // CRM views technicians list with loginPin + downloads full technician PDF dossier
+    // CRM views technicians list without exposing raw loginPin + downloads full technician PDF dossier
     const techListRes = await app.fetch(
       new Request('https://api.example.com/api/v1/technicians', {
         headers: { Authorization: `Bearer ${token}` },
@@ -421,9 +423,10 @@ describe('technician onboarding routes', () => {
     );
     expect(techListRes.status).toBe(200);
     const techListJson = (await techListRes.json()) as {
-      data: { items: Array<{ _id: string; loginPin: string; mobile: string }> };
+      data: { items: Array<{ _id: string; loginPin?: string; pinConfigured?: boolean; mobile: string }> };
     };
-    expect(techListJson.data.items[0].loginPin).toBe('246810');
+    expect(techListJson.data.items[0].loginPin).toBeUndefined();
+    expect(techListJson.data.items[0].pinConfigured).toBe(true);
 
     const pdfRes = await app.fetch(
       new Request(`https://api.example.com/api/v1/technicians/${approvedJson.data.technicianId}/pdf`, {
@@ -434,9 +437,11 @@ describe('technician onboarding routes', () => {
     expect(pdfRes.status).toBe(200);
     expect(pdfRes.headers.get('Content-Type')).toBe('application/pdf');
     const pdfBytes = new Uint8Array(await pdfRes.arrayBuffer());
-    expect(new TextDecoder().decode(pdfBytes.subarray(0, 5))).toBe('%PDF-');
+    const pdfText = new TextDecoder().decode(pdfBytes);
+    expect(pdfText.slice(0, 5)).toBe('%PDF-');
+    expect(pdfText).not.toContain('246810');
 
-    // CRM resets forgotten PIN -> old PIN rejected, new PIN accepted
+    // CRM resets forgotten PIN -> old PIN rejected, new PIN accepted, raw PIN not returned
     const resetPinRes = await app.fetch(
       new Request(`https://api.example.com/api/v1/technicians/${approvedJson.data.technicianId}/reset-pin`, {
         method: 'POST',
@@ -449,8 +454,12 @@ describe('technician onboarding routes', () => {
       env,
     );
     expect(resetPinRes.status).toBe(201);
-    const resetPinJson = (await resetPinRes.json()) as { data: { loginPin: string } };
-    expect(resetPinJson.data.loginPin).toBe('654321');
+    const resetPinJson = (await resetPinRes.json()) as {
+      data: { loginPin?: string; pinConfigured: boolean; sessionsRevoked?: boolean };
+    };
+    expect(resetPinJson.data.loginPin).toBeUndefined();
+    expect(resetPinJson.data.pinConfigured).toBe(true);
+    expect(resetPinJson.data.sessionsRevoked).toBe(true);
 
     const newPinLogin = await app.fetch(
       new Request('https://api.example.com/api/v1/auth/technician/login', {
@@ -541,17 +550,20 @@ describe('technician onboarding routes', () => {
           department: 'Field Operations',
           designation: 'Senior Technician',
           serviceAreas: ['Bengaluru'],
+          pin: '778899',
         }),
       }),
       env,
     );
     expect(createResponse.status).toBe(201);
     const createJson = (await createResponse.json()) as {
-      data: { technicianCode: string; mobile: string; loginPin: string };
+      data: { technicianCode: string; mobile: string; pinConfigured: boolean; loginPin?: string };
     };
     expect(createJson.data.technicianCode).toMatch(/^LCW-TECH-\d{4}$/);
-    expect(createJson.data.loginPin).toMatch(/^\d{6}$/);
+    expect(createJson.data.loginPin).toBeUndefined();
+    expect(createJson.data.pinConfigured).toBe(true);
     expect(JSON.stringify(createJson)).not.toContain('passwordHash');
+    expect(JSON.stringify(createJson)).not.toContain('778899');
 
     const loginResponse = await app.fetch(
       new Request('https://api.example.com/api/v1/auth/technician/login', {
@@ -559,7 +571,7 @@ describe('technician onboarding routes', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mobile: '9876543212',
-          pin: createJson.data.loginPin,
+          pin: '778899',
         }),
       }),
       env,

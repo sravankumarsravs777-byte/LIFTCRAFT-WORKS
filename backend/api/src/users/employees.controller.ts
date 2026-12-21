@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -13,6 +14,7 @@ import {
   LeaveStatus,
   UserRole,
   UserStatus,
+  UserType,
 } from '@lcw/shared';
 import {
   IsArray,
@@ -182,6 +184,11 @@ export class EmployeesController {
     @Body() dto: RequestLeaveDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    if (user.userType === UserType.TECHNICIAN) {
+      throw new ForbiddenException(
+        'Technicians cannot submit CRM employee leave requests',
+      );
+    }
     return this.usersService.requestLeave(dto, user.userId);
   }
 

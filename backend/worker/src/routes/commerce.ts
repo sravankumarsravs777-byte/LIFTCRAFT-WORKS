@@ -41,6 +41,7 @@ import {
 } from '../lib/pagination';
 import { buildLcwPdfBytes, pdfBinaryResponse } from '../lib/pdf';
 import { buildQuotationPdfBytes } from '../lib/quotation-pdf';
+import { buildStudioDocumentPdfBytes } from '../lib/studio-pdf';
 import {
   deleteFromSupabase,
   downloadFromSupabase,
@@ -185,6 +186,12 @@ async function resolveOrCreateCustomer(
     const mobile = normalizeIndianMobile(String(newCustomer.primaryMobile || ''));
     if (!mobile) {
       throw new HttpApiError(400, 'Valid customer mobile number required', 'BadRequestException');
+    }
+    const duplicate = await db.findOne<Record<string, unknown>>(COLLECTIONS.CUSTOMERS, {
+      primaryMobile: mobile,
+    });
+    if (duplicate) {
+      return duplicate;
     }
     const customerCode = await db.nextCode('CUS', LCW_ID_PREFIXES.CUSTOMER);
     const now = new Date();
@@ -2740,14 +2747,46 @@ commerceRoutes.post(
   requirePermissions('projects.read'),
   async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const pdf = buildLcwPdfBytes({
-      title: String(body.documentType || 'DOCUMENT PREVIEW'),
-      documentCode: String(body.title || 'PREVIEW'),
-      subtitle: 'LCW Document Studio Preview',
-      lines: [
-        `Notes: ${String(body.notes || 'Preview generated successfully.')}`,
-        `GST Rate: ${String(body.gstRatePercent ?? 18)}%`,
-      ],
+    const rawItems = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [];
+    const pdf = await buildStudioDocumentPdfBytes({
+      templateType: String(body.templateType || body.documentType || 'FINAL_INVOICE'),
+      division: typeof body.division === 'string' ? body.division : undefined,
+      documentNumber: String(body.documentNumber || 'PREVIEW'),
+      documentTitle: typeof body.documentTitle === 'string' ? body.documentTitle : undefined,
+      documentBadge: typeof body.documentBadge === 'string' ? body.documentBadge : undefined,
+      status: String(body.status || 'DRAFT'),
+      issueDate: typeof body.issueDate === 'string' ? body.issueDate : new Date().toISOString(),
+      dueDate: typeof body.dueDate === 'string' ? body.dueDate : undefined,
+      customer: {
+        name: typeof body.customerName === 'string' ? body.customerName : 'Customer',
+        code: typeof body.customerCode === 'string' ? body.customerCode : undefined,
+        phone: typeof body.customerPhone === 'string' ? body.customerPhone : undefined,
+        email: typeof body.customerEmail === 'string' ? body.customerEmail : undefined,
+        billingAddress: typeof body.customerAddress === 'string' ? body.customerAddress : undefined,
+        gstin: typeof body.customerGstin === 'string' ? body.customerGstin : undefined,
+      },
+      project: {
+        projectCode: typeof body.projectCode === 'string' ? body.projectCode : undefined,
+        projectName: typeof body.projectName === 'string' ? body.projectName : undefined,
+      },
+      items: rawItems.map((it) => ({
+        itemType: String(it.itemType || 'SERVICE'),
+        description: String(it.description || 'Item'),
+        hsnSac: typeof it.hsnSac === 'string' ? it.hsnSac : undefined,
+        quantity: Number(it.quantity ?? 1) || 1,
+        unit: String(it.unit || 'unit'),
+        unitPrice: Number(it.unitPrice ?? 0) || 0,
+        discountPercent: Number(it.discountPercent ?? 0) || 0,
+      })),
+      discountPercent: Number(body.discountPercent ?? 0) || 0,
+      gstRatePercent: Number(body.gstRatePercent ?? 18) || 0,
+      supplyType: typeof body.supplyType === 'string' ? body.supplyType : GstSupplyType.INTRA_STATE,
+      placeOfSupply: typeof body.placeOfSupply === 'string' ? body.placeOfSupply : undefined,
+      otherCharges: Number(body.otherCharges ?? 0) || 0,
+      applyRoundOff: body.applyRoundOff !== false,
+      terms: Array.isArray(body.terms)
+        ? (body.terms as string[]).map((t) => String(t)).filter(Boolean)
+        : undefined,
     });
     return pdfBinaryResponse(c, pdf, 'document-preview.pdf', true);
   },

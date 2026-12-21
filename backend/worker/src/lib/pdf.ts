@@ -154,7 +154,7 @@ export interface WorkerTechnicianDossierPdfInput {
   generatedDate: string;
   fullName: string;
   mobile: string;
-  loginPin?: string | null;
+  pinConfigured?: boolean;
   email?: string;
   address?: string;
   emergencyContact?: string;
@@ -569,7 +569,7 @@ export async function buildTechnicianDossierPdfBytes(
     // Credential inner box
     `1 1 1 rg 0.749 0.839 0.925 RG 0.8 w ${MARGIN + 10} ${cardBottomY + 10} ${summaryW - 20} 54 re B`,
     `BT /F2 8 Tf 0.027 0.545 0.816 rg 1 0 0 1 ${MARGIN + 18} ${cardBottomY + 50} Tm (TECHNICIAN APP LOGIN CREDENTIALS) Tj ET`,
-    `BT /F1 8.5 Tf 0.400 0.439 0.522 rg 1 0 0 1 ${MARGIN + 18} ${cardBottomY + 35} Tm (Mobile: ${escapePdfText(input.mobile)}    |    6-Digit PIN: ${escapePdfText(input.loginPin || 'Not Set')}) Tj ET`,
+    `BT /F1 8.5 Tf 0.400 0.439 0.522 rg 1 0 0 1 ${MARGIN + 18} ${cardBottomY + 35} Tm (Mobile: ${escapePdfText(input.mobile)}    |    6-Digit PIN: ${escapePdfText(input.pinConfigured !== false ? 'Secured (Hashed)' : 'Not Set')}) Tj ET`,
     `BT /F2 9 Tf 0.059 0.090 0.165 rg 1 0 0 1 ${MARGIN + 18} ${cardBottomY + 19} Tm (Status: ${escapePdfText(input.statusLabel)}    |    KYC: ${escapePdfText(input.verificationLabel)}) Tj ET`,
   );
 
@@ -642,7 +642,12 @@ export async function buildTechnicianDossierPdfBytes(
     ['Technician / Request ID', input.referenceCode],
     ['Full Name', input.fullName],
     ['Registered Mobile', input.mobile],
-    ['6-Digit App Login PIN', input.loginPin || 'Not Set (Reset in CRM)'],
+    [
+      '6-Digit App Login PIN',
+      input.pinConfigured !== false
+        ? 'Secured (One-Way Hash Configured - Reset via CRM if forgotten)'
+        : 'Not Set (Reset in CRM)',
+    ],
     ['Email Address', input.email || '-'],
     ['Emergency Contact', input.emergencyContact || '-'],
     ['Residential Address', input.address || '-'],

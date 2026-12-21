@@ -89,7 +89,7 @@ export default function DocumentsRepositoryPage() {
     { category: string; customerId: string }
   >({
     endpoint: '/documents',
-    enabled: !loading && Boolean(user) && canReadProjects,
+    enabled: !loading && Boolean(user) && canReadProjects && tab === 'repository',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
     initialFilters: { category: '', customerId: '' },
@@ -173,7 +173,7 @@ export default function DocumentsRepositoryPage() {
   const loadData = useCallback(async () => {
     if (loading || !user || !canReadProjects) return;
     setError(null);
-    docsTable.reload();
+    if (tab === 'repository') docsTable.reload();
     try {
       const [cRes, pRes, tRes] = await Promise.all([
         canReadCustomers
@@ -187,17 +187,17 @@ export default function DocumentsRepositoryPage() {
       setCustomers(cRes.data);
       setProjects(pRes.data);
       setTermsTemplates(tRes);
-      if (!studioCustomerId && cRes.data.length > 0) {
-        setStudioCustomerId(cRes.data[0]._id);
+      if (cRes.data.length > 0) {
+        setStudioCustomerId((prev) => prev || cRes.data[0]._id);
       }
-      if (!termsText && tRes?.invoiceTerms) {
-        setTermsText(tRes.invoiceTerms.join('\n'));
+      if (tRes?.invoiceTerms) {
+        setTermsText((prev) => prev || tRes.invoiceTerms.join('\n'));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load documents');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [studioCustomerId, termsText, loading, user, canReadProjects, canReadCustomers, canReadDashboard]);
+  }, [tab, loading, user, canReadProjects, canReadCustomers, canReadDashboard]);
 
   useEffect(() => {
     loadData();

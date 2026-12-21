@@ -16,8 +16,6 @@ import { z } from 'zod';
 import { recordAuditLog } from '../lib/audit';
 import {
   decryptBufferCompat,
-  decryptTextCompat,
-  encryptTextCompat,
   hashPasswordPbkdf2,
 } from '../lib/crypto';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
@@ -86,6 +84,7 @@ interface TechnicianRecord {
   source?: string;
   registrationRequestId?: string;
   profilePhotoStorageKey?: string;
+  pinHash?: string;
   pinEncrypted?: string;
   verificationStatus: string;
   isActive: boolean;
@@ -107,6 +106,7 @@ interface RegistrationRequestRecord {
   experienceYears: number;
   skills: string[];
   preferredDepartment: string;
+  pinHash?: string;
   pinEncrypted?: string;
   status: RegistrationStatus;
   rejectionReason?: string;
@@ -135,7 +135,7 @@ interface CreatedTechnicianAccount {
   userId: unknown;
   technicianId: unknown;
   technicianCode: string;
-  loginPin: string;
+  pinConfigured: boolean;
 }
 
 const optionalEmergencyContactSchema = z.union([z.string().trim().max(15), z.null()]).optional();
@@ -246,19 +246,9 @@ function generateSixDigitPin(): string {
   return String(100000 + (random % 900000));
 }
 
-async function decryptPinSafe(
-  pinEncrypted: unknown,
-  kycSecret?: string,
-): Promise<string | null> {
-  if (typeof pinEncrypted !== 'string' || !pinEncrypted || !kycSecret) {
-    return null;
-  }
-  try {
-    const plain = await decryptTextCompat(pinEncrypted, kycSecret);
-    return isValidTechnicianPin(plain) ? plain : null;
-  } catch {
-    return null;
-  }
+function stripPinSecrets(record: Record<string, unknown>): Record<string, unknown> {
+  const { pinEncrypted: _pe, pinHash: _ph, ...rest } = record;
+  return rest;
 }
 
 async function readSupabaseObjectBytes(
@@ -306,13 +296,13 @@ function isDuplicateKeyError(err: unknown): boolean {
 
 function publicRegistrationRequest(
   request: RegistrationRequestRecord,
-  options?: { loginPin?: string | null },
 ) {
   const {
     documents: storedDocuments,
     activeRegistrationKey: _activeRegistrationKey,
     approvalAttemptStartedAt: _approvalAttemptStartedAt,
     pinEncrypted: _pinEncrypted,
+    pinHash: _pinHash,
     ...publicFields
   } = request;
   const documents = (storedDocuments || []).map((document) => ({
@@ -324,9 +314,7 @@ function publicRegistrationRequest(
   }));
   return {
     ...serializeDoc(publicFields as unknown as Record<string, unknown>),
-    ...(options && options.loginPin !== undefined
-      ? { loginPin: options.loginPin }
-      : {}),
+    pinConfigured: Boolean(request.pinHash || request.pinEncrypted),
     documents,
   };
 }
@@ -360,7 +348,7 @@ async function ensureNoDuplicateIdentity(
 
 async function createTechnicianAccount(
   db: WorkerDb,
-  env: WorkerEnv,
+  _env: WorkerEnv,
   input: {
     firstName?: string;
     lastName?: string;
@@ -368,7 +356,7 @@ async function createTechnicianAccount(
     mobile: string;
     email: string;
     pin?: string;
-    pinEncrypted?: string;
+    pinHash?: string;
     address: string;
     emergencyContact?: string;
     joiningDate?: string;
@@ -401,16 +389,13 @@ async function createTechnicianAccount(
   if (!role) throw new Error('TECHNICIAN_ROLE_MISSING');
 
   const now = new Date();
-  const loginPin =
-    input.pin && isValidTechnicianPin(input.pin)
-      ? input.pin.trim()
-      : generateSixDigitPin();
-  const pinEncrypted =
-    input.pinEncrypted ||
-    (env.KYC_ENCRYPTION_KEY
-      ? await encryptTextCompat(loginPin, env.KYC_ENCRYPTION_KEY)
-      : undefined);
-  const passwordHash = await hashPasswordPbkdf2(loginPin);
+  const passwordHash = input.pinHash
+    ? input.pinHash
+    : await hashPasswordPbkdf2(
+        input.pin && isValidTechnicianPin(input.pin)
+          ? input.pin.trim()
+          : generateSixDigitPin(),
+      );
   const userInsert = await db.insertOne(COLLECTIONS.USERS, {
     fullName: input.fullName,
     mobile: input.mobile,
@@ -451,7 +436,7 @@ async function createTechnicianAccount(
       input.specializations || [BusinessDivision.LIFTS_ELEVATORS],
     experienceYears: input.experienceYears,
     skills: input.skills || [],
-    ...(pinEncrypted ? { pinEncrypted } : {}),
+    pinHash: passwordHash,
     verificationStatus: VerificationStatus.VERIFIED,
     verifiedAt: now,
     consentAccepted: true,
@@ -468,7 +453,7 @@ async function createTechnicianAccount(
     userId: userInsert.insertedId,
     technicianId: technicianInsert.insertedId,
     technicianCode,
-    loginPin,
+    pinConfigured: true,
   };
 }
 
@@ -538,9 +523,7 @@ technicianOnboardingRoutes.post(
     }
 
     const now = new Date();
-    const pinEncrypted = c.env.KYC_ENCRYPTION_KEY
-      ? await encryptTextCompat(dto.pin, c.env.KYC_ENCRYPTION_KEY)
-      : undefined;
+    const pinHash = await hashPasswordPbkdf2(dto.pin);
     const requestCode = await db.nextCode(
       'TECHREG',
       LCW_ID_PREFIXES.TECHNICIAN_REGISTRATION,
@@ -559,7 +542,7 @@ technicianOnboardingRoutes.post(
         experienceYears,
         skills: dto.skills,
         preferredDepartment: dto.preferredDepartment,
-        ...(pinEncrypted ? { pinEncrypted } : {}),
+        pinHash,
         status: TechnicianRegistrationStatus.PENDING_APPROVAL,
         activeRegistrationKey: `${mobile}:${email}`,
         consentAccepted: true,
@@ -761,8 +744,7 @@ async function enrichTechniciansForCrm(
 
   return Promise.all(
     items.map(async (tech) => {
-      const loginPin = await decryptPinSafe(tech.pinEncrypted, env.KYC_ENCRYPTION_KEY);
-      const { pinEncrypted: _pinEncrypted, ...rest } = tech;
+      const rest = stripPinSecrets(tech as unknown as Record<string, unknown>);
       const kyc = kycByTech.get(String(tech._id)) || [];
       const reg = tech.registrationRequestId
         ? regById.get(String(tech.registrationRequestId))
@@ -794,8 +776,8 @@ async function enrichTechniciansForCrm(
       ];
 
       return {
-        ...serializeDoc(rest as unknown as Record<string, unknown>),
-        loginPin,
+        ...serializeDoc(rest),
+        pinConfigured: Boolean(tech.pinHash || tech.pinEncrypted),
         hasProfilePhoto: Boolean(tech.profilePhotoStorageKey),
         documents,
       };
@@ -937,7 +919,7 @@ technicianOnboardingRoutes.post(
         technicianId: String(created.technicianId),
         technicianCode: created.technicianCode,
         mobile,
-        loginPin: created.loginPin,
+        pinConfigured: true,
       }, 201);
     } catch (err) {
       if (err instanceof Error && err.message === 'DUPLICATE_TECHNICIAN') {
@@ -1060,21 +1042,18 @@ technicianOnboardingRoutes.patch(
       },
     );
     const actor = c.get('user')!;
+    const safeBefore = stripPinSecrets({ ...before } as unknown as Record<string, unknown>);
+    const safeUpdated = stripPinSecrets({ ...(updated || before) } as unknown as Record<string, unknown>);
     await recordAuditLog(db, {
       actorUserId: actor.userId,
       actorRole: actor.role,
       action: 'TECHNICIAN_UPDATED',
       entityType: 'Technician',
       entityId: String(id),
-      beforeState: { ...before },
-      afterState: { ...updated },
+      beforeState: safeBefore,
+      afterState: safeUpdated,
     });
-    return ok(
-      c,
-      serializeDoc(
-        (updated || before) as unknown as Record<string, unknown>,
-      ),
-    );
+    return ok(c, serializeDoc(safeUpdated));
   },
 );
 
@@ -1104,6 +1083,7 @@ technicianOnboardingRoutes.patch(
       {
         $set: {
           status: isActive ? UserStatus.ACTIVE : UserStatus.INACTIVE,
+          ...(!isActive ? { refreshTokenHashes: [] } : {}),
           updatedAt: new Date(),
         },
       },
@@ -1154,9 +1134,6 @@ technicianOnboardingRoutes.post(
     if (!technician) return fail(c, 404, 'Technician not found', 'NotFoundException');
 
     const newPin = customPin || generateSixDigitPin();
-    const pinEncrypted = c.env.KYC_ENCRYPTION_KEY
-      ? await encryptTextCompat(newPin, c.env.KYC_ENCRYPTION_KEY)
-      : undefined;
     const passwordHash = await hashPasswordPbkdf2(newPin);
     const now = new Date();
 
@@ -1164,13 +1141,16 @@ technicianOnboardingRoutes.post(
       db.updateOne(
         COLLECTIONS.TECHNICIANS,
         { _id: id },
-        { $set: { ...(pinEncrypted ? { pinEncrypted } : {}), updatedAt: now } },
+        {
+          $set: { pinHash: passwordHash, updatedAt: now },
+          $unset: { pinEncrypted: '' },
+        },
       ),
       db.updateOne(
         COLLECTIONS.USERS,
         { _id: technician.userId },
         {
-          $set: { passwordHash, updatedAt: now },
+          $set: { passwordHash, refreshTokenHashes: [], updatedAt: now },
           $unset: { passwordSetupTokenHash: '', passwordSetupExpiresAt: '' },
         },
       ),
@@ -1179,7 +1159,10 @@ technicianOnboardingRoutes.post(
             db.updateOne(
               COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
               { _id: toObjectId(String(technician.registrationRequestId)) },
-              { $set: { ...(pinEncrypted ? { pinEncrypted } : {}), updatedAt: now } },
+              {
+                $set: { pinHash: passwordHash, updatedAt: now },
+                $unset: { pinEncrypted: '' },
+              },
             ),
           ]
         : []),
@@ -1195,6 +1178,7 @@ technicianOnboardingRoutes.post(
       afterState: {
         technicianCode: technician.technicianCode,
         mode: customPin ? 'CUSTOM' : 'GENERATED',
+        sessionsRevoked: true,
       },
     });
 
@@ -1202,7 +1186,8 @@ technicianOnboardingRoutes.post(
       technicianId: String(technician._id),
       technicianCode: technician.technicianCode,
       mobile: technician.mobile,
-      loginPin: newPin,
+      pinConfigured: true,
+      sessionsRevoked: true,
     }, 201);
   },
 );
@@ -1294,7 +1279,6 @@ technicianOnboardingRoutes.get(
       });
     }
 
-    const loginPin = await decryptPinSafe(tech.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
     const displayName = tech.fullName || `${tech.firstName} ${tech.lastName}`.trim();
     const pdfBytes = await buildTechnicianDossierPdfBytes({
       title: 'Technician Profile & KYC Dossier',
@@ -1303,7 +1287,7 @@ technicianOnboardingRoutes.get(
       generatedDate: new Date().toISOString().slice(0, 10),
       fullName: displayName,
       mobile: tech.mobile,
-      loginPin,
+      pinConfigured: Boolean(tech.pinHash || tech.pinEncrypted),
       email: tech.email,
       address: tech.address,
       emergencyContact: tech.emergencyContact,
@@ -1404,12 +1388,7 @@ technicianOnboardingRoutes.get(
       ),
       db.count(COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS, filter),
     ]);
-    const serialized = await Promise.all(
-      items.map(async (item) => {
-        const loginPin = await decryptPinSafe(item.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
-        return publicRegistrationRequest(item, { loginPin });
-      }),
-    );
+    const serialized = items.map((item) => publicRegistrationRequest(item));
     return paginatedOk(c, serialized, total, page, limit);
   },
 );
@@ -1427,8 +1406,7 @@ technicianOnboardingRoutes.get(
       { _id: id },
     );
     if (!request) return fail(c, 404, 'Registration request not found', 'NotFoundException');
-    const loginPin = await decryptPinSafe(request.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
-    return ok(c, { request: publicRegistrationRequest(request, { loginPin }) });
+    return ok(c, { request: publicRegistrationRequest(request) });
   },
 );
 
@@ -1465,7 +1443,6 @@ technicianOnboardingRoutes.get(
       });
     }
 
-    const loginPin = await decryptPinSafe(request.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
     const pdfBytes = await buildTechnicianDossierPdfBytes({
       title: 'Technician Registration Request Dossier',
       subtitle: `Department: ${request.preferredDepartment} | Request Status: ${request.status}`,
@@ -1473,7 +1450,7 @@ technicianOnboardingRoutes.get(
       generatedDate: new Date().toISOString().slice(0, 10),
       fullName: request.fullName,
       mobile: request.mobile,
-      loginPin,
+      pinConfigured: Boolean(request.pinHash || request.pinEncrypted),
       email: request.email,
       address: request.address,
       emergencyContact: request.emergencyContact,
@@ -1560,16 +1537,13 @@ technicianOnboardingRoutes.post(
         COLLECTIONS.TECHNICIANS,
         { _id: request.technicianId },
       );
-      const loginPin =
-        (await decryptPinSafe(existingTech?.pinEncrypted, c.env.KYC_ENCRYPTION_KEY)) ||
-        (await decryptPinSafe(request.pinEncrypted, c.env.KYC_ENCRYPTION_KEY));
       return ok(c, {
-        request: publicRegistrationRequest(request, { loginPin }),
+        request: publicRegistrationRequest(request),
         alreadyApproved: true,
         technicianId: String(request.technicianId),
         technicianCode: existingTech?.technicianCode,
         mobile: request.mobile,
-        loginPin,
+        pinConfigured: Boolean(existingTech?.pinHash || request.pinHash || request.pinEncrypted),
       });
     }
     if (
@@ -1653,14 +1627,8 @@ technicianOnboardingRoutes.post(
       }
     }
 
-    const requestedPin = await decryptPinSafe(request.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
-    const resolvedPin = requestedPin || generateSixDigitPin();
-    const resolvedPinEncrypted =
-      requestedPin && request.pinEncrypted
-        ? request.pinEncrypted
-        : c.env.KYC_ENCRYPTION_KEY
-          ? await encryptTextCompat(resolvedPin, c.env.KYC_ENCRYPTION_KEY)
-          : undefined;
+    const resolvedPinHash =
+      request.pinHash || (await hashPasswordPbkdf2(generateSixDigitPin()));
 
     let created: CreatedTechnicianAccount;
     try {
@@ -1670,8 +1638,7 @@ technicianOnboardingRoutes.post(
         fullName: request.fullName,
         mobile: request.mobile,
         email: request.email || '',
-        pin: resolvedPin,
-        pinEncrypted: resolvedPinEncrypted,
+        pinHash: resolvedPinHash,
         address: request.address,
         emergencyContact: request.emergencyContact,
         department: request.preferredDepartment,
@@ -1689,24 +1656,19 @@ technicianOnboardingRoutes.post(
           { $or: [{ mobile: request.mobile }, { email: request.email }] },
         );
         if (!existing) throw err;
-        let existingPin = await decryptPinSafe(existing.pinEncrypted, c.env.KYC_ENCRYPTION_KEY);
-        if (!existingPin) {
-          existingPin = resolvedPin;
-          const passwordHash = await hashPasswordPbkdf2(existingPin);
+        if (!existing.pinHash) {
           await Promise.all([
             db.updateOne(
               COLLECTIONS.USERS,
               { _id: existing.userId },
-              { $set: { passwordHash, status: UserStatus.ACTIVE, updatedAt: new Date() } },
+              { $set: { passwordHash: resolvedPinHash, status: UserStatus.ACTIVE, updatedAt: new Date() } },
             ),
             db.updateOne(
               COLLECTIONS.TECHNICIANS,
               { _id: existing._id },
               {
-                $set: {
-                  ...(resolvedPinEncrypted ? { pinEncrypted: resolvedPinEncrypted } : {}),
-                  updatedAt: new Date(),
-                },
+                $set: { pinHash: resolvedPinHash, updatedAt: new Date() },
+                $unset: { pinEncrypted: '' },
               },
             ),
           ]);
@@ -1715,7 +1677,7 @@ technicianOnboardingRoutes.post(
           userId: existing.userId,
           technicianId: existing._id,
           technicianCode: existing.technicianCode,
-          loginPin: existingPin,
+          pinConfigured: true,
         };
       } else {
         throw err;
@@ -1730,9 +1692,10 @@ technicianOnboardingRoutes.post(
           technicianId: created.technicianId,
           userId: created.userId,
           status: TechnicianRegistrationStatus.APPROVED,
-          ...(resolvedPinEncrypted ? { pinEncrypted: resolvedPinEncrypted } : {}),
+          pinHash: resolvedPinHash,
           updatedAt: new Date(),
         },
+        $unset: { pinEncrypted: '' },
       },
     );
     await recordAuditLog(db, {
@@ -1748,13 +1711,11 @@ technicianOnboardingRoutes.post(
       },
     });
     return ok(c, {
-      request: publicRegistrationRequest(updatedRequest || request, {
-        loginPin: created.loginPin,
-      }),
+      request: publicRegistrationRequest(updatedRequest || request),
       technicianId: String(created.technicianId),
       technicianCode: created.technicianCode,
       mobile: request.mobile,
-      loginPin: created.loginPin,
+      pinConfigured: true,
     }, 201);
   },
 );

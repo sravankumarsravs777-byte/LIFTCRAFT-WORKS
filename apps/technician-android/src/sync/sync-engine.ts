@@ -63,26 +63,12 @@ class SyncEngine {
   async init(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
-
-    if (workManager?.schedulePeriodicSync) {
-      await workManager.schedulePeriodicSync(15).catch(() => {});
-    }
-
-    NetInfo.addEventListener((state) => {
-      if (state.isConnected && state.isInternetReachable !== false) {
-        this.syncNow().catch(() => {});
-      }
-    });
-
-    DeviceEventEmitter.addListener('lcw:backgroundSyncTick', () => {
-      this.syncNow().catch(() => {});
-    });
+    // Strict Section 11 API optimization: background periodic WorkManager sync
+    // and automatic NetInfo reconnect sync are disabled; sync runs only on explicit user action.
   }
 
   async scheduleBackgroundFallback(): Promise<void> {
-    if (workManager?.enqueueConnectedSync) {
-      await workManager.enqueueConnectedSync().catch(() => {});
-    }
+    // No background auto-upload fallback; pending offline items remain in SQLite until Manual Sync.
   }
 
   async syncNow(): Promise<{

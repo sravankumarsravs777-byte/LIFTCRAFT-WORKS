@@ -102,6 +102,9 @@ export class TechnicianRegistrationRequest {
   consentAccepted: boolean;
 
   @Prop({ type: String, select: false })
+  pinHash?: string;
+
+  @Prop({ type: String, select: false })
   pinEncrypted?: string;
 
   @Prop({ type: Date, required: true })

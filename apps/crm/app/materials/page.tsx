@@ -56,6 +56,7 @@ export default function MaterialsPage() {
   const [tab, setTab] = useState<'requests' | 'catalog' | 'transactions'>('requests');
   const requestsTable = useServerTable<MaterialRequestRecord, { status: string }>({
     endpoint: '/material-requests',
+    enabled: tab === 'requests',
     urlPrefix: 'req',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -63,6 +64,7 @@ export default function MaterialsPage() {
   });
   const catalogTable = useServerTable<MaterialCatalogItem, { category: string }>({
     endpoint: '/materials',
+    enabled: tab === 'catalog',
     urlPrefix: 'cat',
     initialSortBy: 'name',
     initialSortOrder: 'asc',
@@ -70,6 +72,7 @@ export default function MaterialsPage() {
   });
   const txTable = useServerTable<InventoryTx>({
     endpoint: '/inventory/transactions',
+    enabled: tab === 'transactions',
     urlPrefix: 'tx',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -102,9 +105,9 @@ export default function MaterialsPage() {
   const canApprove = hasPermission('materials.approve');
 
   const loadData = useCallback(async () => {
-    requestsTable.reload();
-    catalogTable.reload();
-    txTable.reload();
+    if (tab === 'requests') requestsTable.reload();
+    if (tab === 'catalog') catalogTable.reload();
+    if (tab === 'transactions') txTable.reload();
     try {
       const lowRes = await apiFetch<unknown>('/materials/low-stock?limit=50');
       setLowStockItems(normalizePaginatedPayload<MaterialCatalogItem>(lowRes).data);
@@ -112,7 +115,7 @@ export default function MaterialsPage() {
       setError(err instanceof Error ? err.message : 'Failed to load materials');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [tab]);
 
   async function handleRestock(e: React.FormEvent) {
     e.preventDefault();

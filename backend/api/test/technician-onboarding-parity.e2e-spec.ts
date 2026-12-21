@@ -157,7 +157,7 @@ describe('LCW Worker-to-NestJS Technician Onboarding, PBKDF2 Auth & Storage Pari
       .attach('file', VALID_JPEG_BUFFER, 'aadhaar.jpg')
       .expect(201);
 
-    // 6. CRM lists PENDING_APPROVAL registration requests (with PIN visible) & downloads document
+    // 6. CRM lists PENDING_APPROVAL registration requests (without exposing raw PIN) & downloads document
     const listPendingRes = await http
       .get('/api/v1/technician-registration-requests')
       .query({ status: TechnicianRegistrationStatus.PENDING_APPROVAL })
@@ -165,7 +165,8 @@ describe('LCW Worker-to-NestJS Technician Onboarding, PBKDF2 Auth & Storage Pari
       .expect(200);
     expect(listPendingRes.body.data.items).toHaveLength(1);
     expect(listPendingRes.body.data.items[0].requestCode).toBe('LCW-REG-0001');
-    expect(listPendingRes.body.data.items[0].loginPin).toBe('246810');
+    expect(listPendingRes.body.data.items[0].loginPin).toBeUndefined();
+    expect(listPendingRes.body.data.items[0].pinConfigured).toBe(true);
 
     const regDocRes = await http
       .get(`/api/v1/technician-registration-requests/${reqObj._id}/document`)
@@ -178,7 +179,8 @@ describe('LCW Worker-to-NestJS Technician Onboarding, PBKDF2 Auth & Storage Pari
       .post(`/api/v1/technician-registration-requests/${reqObj._id}/approve`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(201);
-    expect(approveRes.body.data.loginPin).toBe('246810');
+    expect(approveRes.body.data.loginPin).toBeUndefined();
+    expect(approveRes.body.data.pinConfigured).toBe(true);
     const techId = approveRes.body.data.technicianId as string;
 
     const techLoginRes = await http
@@ -192,7 +194,8 @@ describe('LCW Worker-to-NestJS Technician Onboarding, PBKDF2 Auth & Storage Pari
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ pin: '654321' })
       .expect(201);
-    expect(resetPinRes.body.data.loginPin).toBe('654321');
+    expect(resetPinRes.body.data.loginPin).toBeUndefined();
+    expect(resetPinRes.body.data.pinConfigured).toBe(true);
 
     const pdfRes = await http
       .get(`/api/v1/technicians/${techId}/pdf`)

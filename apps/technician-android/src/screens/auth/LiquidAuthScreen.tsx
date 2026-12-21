@@ -277,8 +277,7 @@ export function LiquidAuthScreen({
         }
       })
       .catch(() => {});
-    runConnectivityCheck().catch(() => {});
-  }, [runConnectivityCheck]);
+  }, []);
 
   useEffect(() => {
     let active = true;

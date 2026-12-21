@@ -142,21 +142,8 @@ export function CrmShell({
     }
   }, [loading, user, router]);
 
-  useEffect(() => {
-    if (loading || !user) return;
-    apiFetch<{ unreadCount: number }>('/notifications?limit=1')
-      .then((res) => setUnreadCount(res.unreadCount || 0))
-      .catch(() => {});
-
-    if (hasPermission('dashboard.read') && pathname !== '/') {
-      apiFetch<{ newEnquiries?: number; assignedJobs?: number }>('/dashboard/summary')
-        .then((res) => {
-          setNewLeadsCount(res.newEnquiries || 0);
-          setOpenJobsCount(res.assignedJobs || 0);
-        })
-        .catch(() => {});
-    }
-  }, [loading, user, pathname, hasPermission]);
+  // Strict Section 11 API optimization: do not fire /notifications or /dashboard/summary
+  // background requests on every route navigation; users view notifications or dashboard directly.
 
   const visibleGroups = useMemo(() => {
     return SIDEBAR_GROUPS.map((group) => ({

@@ -71,6 +71,9 @@ export class Technician {
   profilePhotoStorageKey?: string;
 
   @Prop({ type: String, select: false })
+  pinHash?: string;
+
+  @Prop({ type: String, select: false })
   pinEncrypted?: string;
 
   @Prop({

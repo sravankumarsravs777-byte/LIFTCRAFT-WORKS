@@ -59,6 +59,7 @@ export function ProjectsGalleryClient({
   }, [cmsProjects]);
 
   useEffect(() => {
+    if (cmsProjects.length > 0) return;
     getPublishedPortfolio()
       .then((rows) => {
         if (Array.isArray(rows) && rows.length > 0) {
@@ -66,7 +67,7 @@ export function ProjectsGalleryClient({
         }
       })
       .catch(() => {});
-  }, []);
+  }, [cmsProjects.length]);
 
   useEffect(() => {
     if (!activeProject) return;

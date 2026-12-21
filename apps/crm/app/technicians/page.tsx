@@ -54,7 +54,7 @@ interface TechnicianRecord {
   lastName: string;
   mobile: string;
   email?: string;
-  loginPin?: string | null;
+  pinConfigured?: boolean;
   hasProfilePhoto?: boolean;
   address?: string;
   emergencyContact?: string;
@@ -85,7 +85,7 @@ export default function TechniciansPage() {
     { status: string }
   >({
     endpoint: '/technician-registration-requests',
-    enabled: authReady && canVerify,
+    enabled: authReady && canVerify && tab === 'requests',
     urlPrefix: 'reg',
     initialSortBy: 'submittedAt',
     initialSortOrder: 'desc',
@@ -96,13 +96,12 @@ export default function TechniciansPage() {
     { verificationStatus: string }
   >({
     endpoint: '/technicians',
-    enabled: authReady && canRead,
+    enabled: authReady && canRead && tab === 'all',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
     initialFilters: { verificationStatus: '' },
   });
 
-  const [visiblePins, setVisiblePins] = useState<Record<string, boolean>>({});
   const [selectedRequest, setSelectedRequest] =
     useState<TechnicianRegistrationRequestRecord | null>(null);
   const [requestNote, setRequestNote] = useState('');
@@ -118,7 +117,7 @@ export default function TechniciansPage() {
     technicianId: string;
     technicianCode: string;
     mobile: string;
-    loginPin?: string | null;
+    pinStatusText: string;
   } | null>(null);
 
   const [selected, setSelected] = useState<TechnicianRecord | null>(null);
@@ -163,12 +162,11 @@ export default function TechniciansPage() {
     [allTechTable],
   );
 
-  const togglePinVisibility = (id: string) => {
-    setVisiblePins((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
+  const reloadRequests = requestsTable.reload;
+  const reloadAllTech = allTechTable.reload;
 
   const loadPending = useCallback(async () => {
-    if (!authReady || !canVerify) return;
+    if (!authReady || !canVerify || tab !== 'pending') return;
     try {
       const [regPendingCount, pendRes] = await Promise.all([
         fetchPendingRegistrationCount(),
@@ -183,13 +181,13 @@ export default function TechniciansPage() {
         err instanceof Error ? err.message : 'Failed to load pending technicians',
       );
     }
-  }, [authReady, canVerify]);
+  }, [authReady, canVerify, tab]);
 
   const loadData = useCallback(async () => {
-    if (canVerify) requestsTable.reload();
-    if (canRead) allTechTable.reload();
+    if (canVerify && tab === 'requests') reloadRequests();
+    if (canRead && tab === 'all') reloadAllTech();
     await loadPending();
-  }, [allTechTable, canRead, canVerify, loadPending, requestsTable]);
+  }, [canRead, canVerify, loadPending, reloadAllTech, reloadRequests, tab]);
 
   useEffect(() => {
     loadPending();
@@ -252,7 +250,7 @@ export default function TechniciansPage() {
           technicianId: res.technicianId,
           technicianCode: res.technicianCode,
           mobile: res.mobile || selectedRequest.mobile,
-          loginPin: res.loginPin ?? selectedRequest.loginPin ?? null,
+          pinStatusText: 'Hashed 6-digit PIN active',
         });
       }
       closeRequestModal();
@@ -375,15 +373,14 @@ export default function TechniciansPage() {
     e.preventDefault();
     if (!resetTarget || resetSubmitting) return;
     const trimmedPin = resetPinInput.trim();
-    if (trimmedPin && !isValidTechnicianPin(trimmedPin)) {
-      setError('Custom PIN must be exactly 6 numeric digits.');
+    if (!isValidTechnicianPin(trimmedPin)) {
+      setError('Enter a valid 6-digit numeric PIN to assign.');
       return;
     }
     setError(null);
     setResetSubmitting(true);
     try {
-      const res = await resetTechnicianPin(resetTarget._id, trimmedPin || undefined);
-      setVisiblePins((prev) => ({ ...prev, [resetTarget._id]: true }));
+      const res = await resetTechnicianPin(resetTarget._id, trimmedPin);
       setApprovalBanner({
         requestCode: res.technicianCode,
         applicantName:
@@ -391,7 +388,7 @@ export default function TechniciansPage() {
         technicianId: res.technicianId,
         technicianCode: res.technicianCode,
         mobile: res.mobile,
-        loginPin: res.loginPin,
+        pinStatusText: 'PIN updated (hashed) & active app sessions revoked',
       });
       setResetTarget(null);
       setResetPinInput('');
@@ -475,42 +472,30 @@ export default function TechniciansPage() {
     },
     {
       key: 'fullName',
-      header: 'Applicant & Login PIN',
+      header: 'Applicant & PIN Security',
       sortable: true,
       sortKey: 'fullName',
-      render: (r) => {
-        const revealed = Boolean(visiblePins[`req-${r._id}`]);
-        return (
-          <div>
-            <p className="font-semibold text-lcw-navy">
-              {formatRegistrationDisplayName(r)}
-            </p>
-            <p className="text-xs text-slate-600">
-              Login: <span className="font-semibold">{r.mobile}</span>
-              {r.email ? ` • ${r.email}` : ''}
-            </p>
-            <div className="mt-1 flex items-center gap-2 text-[11px]">
-              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-lcw-navy">
-                PIN: {r.loginPin ? (revealed ? r.loginPin : '••••••') : 'Not Set'}
+      render: (r) => (
+        <div>
+          <p className="font-semibold text-lcw-navy">
+            {formatRegistrationDisplayName(r)}
+          </p>
+          <p className="text-xs text-slate-600">
+            Login: <span className="font-semibold">{r.mobile}</span>
+            {r.email ? ` • ${r.email}` : ''}
+          </p>
+          <div className="mt-1 flex items-center gap-2 text-[11px]">
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-lcw-navy">
+              PIN: {r.pinConfigured !== false ? '•••••• (Hashed)' : 'Not Set'}
+            </span>
+            {r.documents && r.documents.length > 0 && (
+              <span className="text-slate-500">
+                • {r.documents.length} doc ({r.documents[0].documentType})
               </span>
-              {r.loginPin && (
-                <button
-                  type="button"
-                  onClick={() => togglePinVisibility(`req-${r._id}`)}
-                  className="font-semibold text-lcw-blue hover:underline"
-                >
-                  {revealed ? 'Hide' : 'Show'}
-                </button>
-              )}
-              {r.documents && r.documents.length > 0 && (
-                <span className="text-slate-500">
-                  • {r.documents.length} doc ({r.documents[0].documentType})
-                </span>
-              )}
-            </div>
+            )}
           </div>
-        );
-      },
+        </div>
+      ),
     },
     {
       key: 'preferredDepartment',
@@ -601,33 +586,21 @@ export default function TechniciansPage() {
     {
       key: 'name',
       header: 'Technician & Login',
-      render: (r) => {
-        const revealed = Boolean(visiblePins[r._id]);
-        return (
-          <div>
-            <p className="font-semibold text-lcw-navy">
-              {r.fullName || `${r.firstName} ${r.lastName}`}
-            </p>
-            <p className="text-xs text-slate-600">
-              Mobile: <span className="font-semibold">{r.mobile}</span>
-            </p>
-            <div className="mt-1 flex items-center gap-2 text-[11px]">
-              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-lcw-navy">
-                PIN: {r.loginPin ? (revealed ? r.loginPin : '••••••') : 'Not Set'}
-              </span>
-              {r.loginPin && (
-                <button
-                  type="button"
-                  onClick={() => togglePinVisibility(r._id)}
-                  className="font-semibold text-lcw-blue hover:underline"
-                >
-                  {revealed ? 'Hide' : 'Show'}
-                </button>
-              )}
-            </div>
+      render: (r) => (
+        <div>
+          <p className="font-semibold text-lcw-navy">
+            {r.fullName || `${r.firstName} ${r.lastName}`}
+          </p>
+          <p className="text-xs text-slate-600">
+            Mobile: <span className="font-semibold">{r.mobile}</span>
+          </p>
+          <div className="mt-1 flex items-center gap-2 text-[11px]">
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-lcw-navy">
+              PIN: {r.pinConfigured !== false ? '•••••• (Hashed)' : 'Not Set'}
+            </span>
           </div>
-        );
-      },
+        </div>
+      ),
     },
     {
       key: 'documents',
@@ -749,7 +722,7 @@ export default function TechniciansPage() {
                   Mobile: {approvalBanner.mobile}
                 </span>
                 <span className="rounded bg-lcw-white px-2.5 py-1 font-mono text-xs font-bold text-lcw-navy">
-                  6-Digit PIN: {approvalBanner.loginPin || 'Not Set'}
+                  6-Digit PIN: {approvalBanner.pinStatusText}
                 </span>
                 <button
                   type="button"
@@ -918,7 +891,9 @@ export default function TechniciansPage() {
               <div>
                 <p className="text-slate-500">Registered 6-Digit PIN</p>
                 <p className="font-mono font-bold text-lcw-blue">
-                  {selectedRequest.loginPin || 'Will auto-generate on approve'}
+                  {selectedRequest.pinConfigured !== false
+                    ? 'Secured (One-Way Hash)'
+                    : 'Not Set'}
                 </p>
               </div>
               <div>
@@ -1072,7 +1047,9 @@ export default function TechniciansPage() {
               <div>
                 <p className="text-slate-500">6-Digit Login PIN</p>
                 <p className="font-mono font-bold text-lcw-blue">
-                  {selected.loginPin || 'Not Set (Click Reset PIN)'}
+                  {selected.pinConfigured !== false
+                    ? 'Secured (Hashed — Reset if forgotten)'
+                    : 'Not Set (Click Reset PIN)'}
                 </p>
               </div>
               <div className="flex items-center sm:justify-end">
@@ -1234,26 +1211,26 @@ export default function TechniciansPage() {
               <p className="mt-0.5 text-slate-600">
                 Registered Mobile: <strong>{resetTarget.mobile}</strong>
               </p>
-              {resetTarget.loginPin && (
-                <p className="mt-0.5 text-slate-600">
-                  Current PIN: <strong className="font-mono">{resetTarget.loginPin}</strong>
-                </p>
-              )}
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                PINs are stored using one-way hashing and never displayed after saving. Resetting revokes active app sessions.
+              </p>
             </div>
 
             <div>
               <label className="mb-1 block font-bold text-lcw-navy">
-                New 6-Digit PIN (leave blank to auto-generate)
+                New 6-Digit PIN *
               </label>
               <input
                 type="text"
                 inputMode="numeric"
+                required
+                minLength={6}
                 maxLength={6}
                 value={resetPinInput}
                 onChange={(e) =>
                   setResetPinInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))
                 }
-                placeholder="e.g. 654321 or leave blank for auto 6-digit PIN"
+                placeholder="Enter new 6-digit PIN (e.g. 654321)"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
               />
             </div>
