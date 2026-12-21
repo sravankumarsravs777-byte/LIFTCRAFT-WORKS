@@ -50,7 +50,7 @@ const catalog: [string, string, [string, string][]][] = [
 ];
 const cctvCatalog: typeof catalog = [
  ['project','Project details',[['building','Building type'],['address','Site address'],['installation','Installation type'],['location','Installation location']]],
- ['cctv','CCTV & surveillance specifications',[['system','System type (IP / analogue)'],['cameraType','Camera type'],['resolution','Resolution'],['cameraCount','Camera quantity'],['lens','Lens / coverage'],['nightVision','Night vision'],['outdoor','Weather protection'],['locations','Camera locations']]],
+ ['cctv','CCTV & surveillance specifications',[['system','System type (IP / analogue)'],['cameraType','Camera type'],['cameraBrand','Camera brand'],['cameraModel','Camera model'],['resolution','Resolution'],['cameraCount','Camera quantity'],['lens','Lens / coverage'],['nightVision','Night vision'],['outdoor','Weather protection'],['locations','Camera locations']]],
  ['recording','Recorder & storage',[['recorder','DVR / NVR model'],['channels','Channels'],['storage','Storage capacity'],['retention','Recording retention'],['monitor','Monitor / display'],['remote','Remote access']]],
  ['network','Network & power',[['cabling','Cable type'],['poe','PoE switch'],['power','Power supply'],['ups','UPS / backup'],['conduit','Conduit / accessories']]],
  ['security','Access & security',[['access','Access control'],['alarm','Alarm system'],['intercom','Intercom'],['testing','Testing & handover']]],
@@ -58,8 +58,8 @@ const cctvCatalog: typeof catalog = [
 ];
 const electricalCatalog: typeof catalog = [
  ['project','Project details',[['building','Building type'],['address','Site address'],['installation','Installation type'],['location','Installation location']]],
- ['electrical','Electrical specifications',[['scope','Scope of work'],['supply','Supply / voltage'],['load','Connected load'],['wiring','Wiring specification'],['cables','Cable specification'],['conduit','Conduits'],['switches','Switches & sockets'],['lighting','Lighting & fixtures']]],
- ['distribution','Distribution & panels',[['db','Distribution boards'],['panel','Electrical panels'],['protection','MCB / MCCB / RCCB'],['metering','Metering'],['backup','Backup power']]],
+ ['electrical','Electrical specifications',[['scope','Scope of work'],['supply','Supply / voltage'],['load','Connected load'],['wiring','Wiring specification'],['cables','Cable specification'],['cableMaterial','Cable material'],['cableSize','Cable size'],['conduit','Conduits'],['switches','Switches & sockets'],['lighting','Lighting & fixtures']]],
+ ['distribution','Distribution & panels',[['db','Distribution boards'],['panel','Electrical panels'],['protection','MCB / MCCB / RCCB'],['mcb','MCB specification'],['mccb','MCCB specification'],['rccb','RCCB / RCBO specification'],['metering','Metering'],['backup','Backup power'],['generator','Generator connection'],['ups','UPS / inverter']]],
  ['protection','Earthing & safety',[['earthing','Earthing arrangement'],['surge','Surge protection'],['testing','Testing & inspection'],['handover','Handover documentation']]],
  catalog[catalog.length-1],
 ];

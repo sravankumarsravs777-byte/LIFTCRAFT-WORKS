@@ -9,6 +9,7 @@ import {
   BusinessDivision,
   PdfTemplateType,
   DOCUMENT_STUDIO_CATALOG,
+  editableContractData,
   resolveDefaultDocumentTemplate,
   GstSupplyType,
   QuotationItemType,
@@ -561,6 +562,25 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     expect((await call(path+'/pdf?mode=email')).status).toBe(409);
     expect(pool.collections.get('auditLogs')?.some(r=>r.action==='STUDIO_ISSUED')).toBe(true);
     expect(pool.collections.get('invoices')||[]).toHaveLength(0);
+  });
+
+  it('Works contracts: three department PDFs, canonical data, bounded fields, issued archive', async()=>{
+    const pool=new InMemoryMongoPool(),{token}=await seedAdminUser(pool),env=makeEnv(pool,{withSupabase:true});
+    const call=(path:string,method='GET',body?:unknown)=>app.request('https://api.test/api/v1/document-studio'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body!==undefined?{body:JSON.stringify(body)}:{})},env);
+    for(const division of [BusinessDivision.LIFTS_ELEVATORS,BusinessDivision.CCTV_SECURITY,BusinessDivision.ELECTRICAL]){
+      const contractData=editableContractData(division);
+      const payload={templateType:PdfTemplateType.AGREEMENT,division,title:'Department contract',referenceCode:'Quotation 001',partySnapshot:{name:'Contract Recipient'},projectSnapshot:{projectName:'Sample project',projectLocation:'Hyderabad'},items:[{description:'Supply',quantity:1,unitPrice:510000}],gstRatePercent:0,terms:['Project-specific term'],contractData};
+      const forged=await call('/documents','POST',{...payload,contractData:{...contractData,agreementCode:'FORGED'}});
+      expect(forged.status).toBe(400);
+      const created=await call('/documents','POST',payload);expect(created.status,await created.clone().text()).toBe(201);
+      const doc=(await created.json() as {data:{_id:string;documentNumber:string}}).data,path='/documents/'+doc._id;
+      expect(doc.documentNumber).toMatch(/^LCW\/(CCTV\/|ELEC\/)?WCA\/\d{4}\/\d+$/);
+      const draft=await call(path+'/pdf');expect(draft.status,await draft.clone().text()).toBe(200);
+      const text=await draft.text();expect(text).toContain('%PDF-1.4');expect(text).toContain(doc.documentNumber);expect(text).toContain('Contract Recipient');expect(text).toContain('5,10,000.00');expect(text).toContain('/GSWatermark');expect(text).toContain('Project-specific term');
+      const approved=await call(path+'/approve','POST',{});expect(approved.status,await approved.clone().text()).toBe(200);
+      const issued=await call(path+'/issue','POST',{});expect(issued.status,await issued.clone().text()).toBe(200);
+      const pdf=await call(path+'/pdf?mode=download');expect(pdf.status).toBe(200);expect(await pdf.text()).toContain('ISSUED');
+    }
   });
 
   it('Website public enquiry + Supabase upload -> CRM lead listing, signed attachment & customer conversion (with 503 when unconfigured)', async () => {

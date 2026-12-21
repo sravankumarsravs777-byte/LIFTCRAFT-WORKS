@@ -29,8 +29,10 @@ export const LCW_BRAND = {
   },
   CONTACT: {
     MOBILE: '+91 9440409484',
+    MOBILE_DISPLAY: '+91 94404 09484',
     EMAIL: 'contact@liftcraftworks.in',
     WEBSITE: 'liftcraftworks.in',
+    OFFICE_ADDRESS: 'H.No. 2-18/45, Road No. 5, Kukatpally, Hyderabad - 500072, Telangana.',
     DIVISIONS_TAGLINE: 'ELEVATORS | SECURITY | ELECTRICAL',
     ENGINEERING_TAGLINE: 'ENGINEERING \u2022 SERVICE \u2022 TRUST',
   },

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   BusinessDivision,
+  studioAllowedDivisions,
   InvoiceStatus,
   LeadStatus,
   QuotationStatus,
@@ -707,6 +708,15 @@ export default function CrmDashboardPage() {
 
   return (
     <CrmShell title="Operations Dashboard" hidePageHeader>
+      {user&&(hasPermission('quotations.read')||hasPermission('projects.read'))&&<section className="mb-5 grid gap-3 sm:grid-cols-3" aria-label="Department workspaces">
+        {studioAllowedDivisions(user).map(d=><article key={d} className="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="font-bold text-lcw-navy">{d===BusinessDivision.LIFTS_ELEVATORS?'Elevators':d===BusinessDivision.CCTV_SECURITY?'CCTV & Security':'Electrical'}</h2>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {hasPermission('quotations.read')&&<Link prefetch={false} href={'/quotations?division='+d} className="rounded-md border border-slate-200 px-3 py-2 text-xs font-semibold text-lcw-navy">Quotations</Link>}
+            {hasPermission('projects.read')&&<Link prefetch={false} href={'/documents/studio?division='+d+'&type=AGREEMENT'} className="rounded-md bg-lcw-blue px-3 py-2 text-xs font-semibold text-white">Works contracts</Link>}
+          </div>
+        </article>)}
+      </section>}
       {error && (
         <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
           {error}

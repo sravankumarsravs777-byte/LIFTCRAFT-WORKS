@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import {useSearchParams} from 'next/navigation';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import {
   BusinessDivision,
+  studioAllowedDivisions,
   QuotationItemType,
   QuotationStatus,
   freshQuoteLayout,
@@ -93,8 +95,11 @@ interface DraftLine {
   unitPrice: number;
 }
 
-export default function QuotationsPage() {
-  const { hasPermission } = useAuth();
+function QuotationsContent() {
+  const { user, hasPermission } = useAuth();
+  const params=useSearchParams(),requested=params.get('division') as BusinessDivision;
+  const allowed=user?studioAllowedDivisions(user):[];
+  const defaultDivision=allowed.includes(requested)?requested:allowed[0]||BusinessDivision.LIFTS_ELEVATORS;
   const quotationsTable = useServerTable<
     QuotationRecord,
     { status: string; division: string }
@@ -102,7 +107,7 @@ export default function QuotationsPage() {
     endpoint: '/quotations',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
-    initialFilters: { status: '', division: '' },
+    initialFilters: { status: '', division: Object.values(BusinessDivision).includes(requested)?requested:'' },
   });
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -140,7 +145,7 @@ export default function QuotationsPage() {
   const [title, setTitle] = useState('');
   const [projectDescription, setProjectDescription] = useState('');
   const [division, setDivision] = useState<BusinessDivision>(
-    BusinessDivision.LIFTS_ELEVATORS,
+    defaultDivision,
   );
   const [discountPercent, setDiscountPercent] = useState('0');
   const [gstRatePercent, setGstRatePercent] = useState('');
@@ -148,7 +153,7 @@ export default function QuotationsPage() {
   const [termsAndConditions, setTermsAndConditions] = useState(
     '',
   );
-  const [layout, setLayout] = useState<QuoteLayout>(freshQuoteLayout);
+  const [layout, setLayout] = useState<QuoteLayout>(()=>freshQuoteLayout(defaultDivision));
   const divisionDrafts=useRef<Partial<Record<BusinessDivision,QuoteLayout>>>({});
   function changeDivision(next:BusinessDivision){if(next===division)return;divisionDrafts.current[division]=layout;const target=divisionDrafts.current[next]||freshQuoteLayout(next);setLayout({...target,company:layout.company,pricingMode:layout.pricingMode,includeScope:layout.includeScope,includeTerms:layout.includeTerms,includeSignature:layout.includeSignature,includeCustomerContact:layout.includeCustomerContact,engineeringReviewed:false});setDivision(next);}
   const [editingId, setEditingId] = useState<string|null>(null);
@@ -189,8 +194,8 @@ export default function QuotationsPage() {
     items:layout.pricingMode==='technical'?items.filter(i=>i.description.trim()):items,
   });
   async function startNew(){
-    divisionDrafts.current={};setStep(0);setDivision(BusinessDivision.LIFTS_ELEVATORS);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
-    const next=freshQuoteLayout();setLayout(next);setCreateOpen(true);
+    divisionDrafts.current={};setStep(0);setDivision(defaultDivision);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
+    const next=freshQuoteLayout(defaultDivision);setLayout(next);setCreateOpen(true);
     try{const company=await apiFetch<QuoteCompany>('/quotations/company-profile');setLayout(prev=>({...prev,company}));}catch{/* shared brand defaults remain */}
   }
   function editQuote(q:QuotationRecord, duplicate=false){
@@ -414,7 +419,7 @@ export default function QuotationsPage() {
                     key: 'division',
                     label: 'Division',
                     value: quotationsTable.filters.division,
-                    options: Object.values(BusinessDivision).map((d) => ({
+                    options: allowed.map((d) => ({
                       value: d,
                       label: d.replace(/_/g, ' '),
                     })),
@@ -545,7 +550,7 @@ export default function QuotationsPage() {
               onChange={(e) => changeDivision(e.target.value as BusinessDivision)}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
-              {Object.values(BusinessDivision).map((d) => (
+              {allowed.map((d) => (
                 <option key={d} value={d}>
                   {d.replace(/_/g, ' ')}
                 </option>
@@ -919,3 +924,5 @@ export default function QuotationsPage() {
     </CrmShell>
   );
 }
+
+export default function QuotationsPage(){return <Suspense><QuotationsContent/></Suspense>;}

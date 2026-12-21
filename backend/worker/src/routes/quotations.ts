@@ -1,4 +1,4 @@
-import { BusinessDivision, LCW_ID_PREFIXES, QuotationItemType, computeQuotePrice, freshQuoteLayout, QUOTE_COMPANY, visibleQuoteSections, normalizeIndianMobile, type QuoteLayout } from '@lcw/shared';
+import { BusinessDivision, studioAllowedDivisions, UserType, LCW_ID_PREFIXES, QuotationItemType, computeQuotePrice, freshQuoteLayout, QUOTE_COMPANY, visibleQuoteSections, normalizeIndianMobile, type QuoteLayout } from '@lcw/shared';
 import { Hono } from 'hono';
 import { ObjectId } from 'bson';
 import { z } from 'zod';
@@ -54,13 +54,20 @@ function responseDoc(doc:Doc,customer?:Doc|null,project?:Doc|null){
   const { approvedSnapshot: _snapshot, pdfStorage: _storage, ...rest }=doc;
   return serializeDoc({...rest,...pricingOf(doc),layout:oldLayout(doc),version:Number(doc.version||1),quotationCode:String(doc.quotationCode||'Draft'),status:doc.status||'DRAFT',customerId:customer?{_id:customer._id,name:customer.name,customerCode:customer.customerCode,companyName:customer.companyName,billingAddress:customer.billingAddress,primaryMobile:customer.primaryMobile,email:customer.email}:undefined,projectId:project?{_id:project._id,projectCode:project.projectCode,title:project.title}:undefined});
 }
-async function getDoc(db:WorkerDb,id:string|undefined){const idValue=oid(id);if(!idValue)throw new HttpApiError(400,'Invalid quotation ID');const doc=await db.findOne(COLLECTIONS.QUOTATIONS,{_id:idValue});if(!doc)throw new HttpApiError(404,'Quotation not found');return doc;}
+function quoteDivisions(c:WorkerContext){
+ const user=c.get('user')!;
+ if(user.userType===UserType.TECHNICIAN)throw new HttpApiError(403,'CRM staff access required');
+ return studioAllowedDivisions(user);
+}
+function requireDivision(c:WorkerContext,division:unknown){if(!quoteDivisions(c).includes(division as BusinessDivision))throw new HttpApiError(403,'Division is outside your assigned department');}
+async function getDoc(c:WorkerContext,db:WorkerDb,id:string|undefined){const idValue=oid(id);if(!idValue)throw new HttpApiError(400,'Invalid quotation ID');const doc=await db.findOne(COLLECTIONS.QUOTATIONS,{_id:idValue});if(!doc)throw new HttpApiError(404,'Quotation not found');requireDivision(c,doc.division);return doc;}
 async function hydrated(db:WorkerDb,doc:Doc){const cid=customerRef(doc);const pid=oid(doc.projectId);const [c,p]=await Promise.all([cid?db.findOne(COLLECTIONS.CUSTOMERS,{_id:cid}):Promise.resolve(null),pid?db.findOne(COLLECTIONS.PROJECTS,{_id:pid}):Promise.resolve(null)]);return responseDoc(doc,c,p);}
 async function resolveCustomer(db:WorkerDb,p:Payload,actor:string,create:boolean){
   const projectId=p.projectId?oid(p.projectId):null;
   if(p.projectId&&!projectId)bad('Invalid project');
   const project=projectId?await db.findOne(COLLECTIONS.PROJECTS,{_id:projectId}):null;
   if(projectId&&!project)bad('Project not found');
+  if(project&&project.division!==p.division)bad('Project belongs to a different division');
   if(p.newCustomer){
     if(projectId)bad('Choose an existing customer when linking a project');
     const mobile=normalizeIndianMobile(p.newCustomer.primaryMobile);
@@ -97,7 +104,7 @@ async function nextUnusedCode(db:WorkerDb,collection:string,field:string,key:str
   for(let i=0;i<100;i++){const code=await db.nextCode(key,prefix);if(!await db.findOne(collection,{[field]:code}))return code;}
   throw new HttpApiError(409,'Unable to allocate unique reference');
 }
-async function parse(c:WorkerContext){const result=payloadSchema.safeParse(await c.req.json().catch(()=>null));if(!result.success){const issue=result.error.issues[0];throw new HttpApiError(400,issue?((issue.path.length?issue.path.join('.')+': ':'')+issue.message):'Invalid quotation');}return result.data;}
+async function parse(c:WorkerContext){const result=payloadSchema.safeParse(await c.req.json().catch(()=>null));if(!result.success){const issue=result.error.issues[0];throw new HttpApiError(400,issue?((issue.path.length?issue.path.join('.')+': ':'')+issue.message):'Invalid quotation');}requireDivision(c,result.data.division);return result.data;}
 async function log(c:WorkerContext,db:WorkerDb,action:string,doc:Doc){const actor=c.get('user');await recordAuditLog(db,{actorUserId:actor?.userId,actorRole:actor?.role,action,entityType:'quotations',entityId:String(doc._id),afterState:{quotationCode:doc.quotationCode,status:doc.status,version:doc.version,grandTotal:doc.grandTotal}});}
 function approvedChecks(doc:Doc){
   const layout=oldLayout(doc);
@@ -124,7 +131,7 @@ quotationRoutes.put('/quotations/company-profile',requireAuth,requirePermissions
 quotationRoutes.get('/quotations',...read,async c=>{
   const db=new WorkerDb(c.env);
   const {page,limit,skip,sort,searchRegex}=parseWorkerPagination(c,{defaultLimit:10,defaultSortBy:'createdAt',defaultSortOrder:'desc',allowedSortFields:['createdAt','updatedAt','quotationCode','title','grandTotal','status','validUntil']});
-  const filter:Doc={};for(const key of ['status','division']){const value=c.req.query(key)?.trim();if(value)filter[key]=value;}
+  const filter:Doc={division:{$in:quoteDivisions(c)}};for(const key of ['status','division']){const value=c.req.query(key)?.trim();if(value){if(key==='division')requireDivision(c,value);filter[key]=value;}}
   for(const key of ['customerId','projectId']){const value=c.req.query(key);if(value){const id=oid(value);if(!id)bad('Invalid filter');filter[key]=id;}}
   applySearchFilter(filter,searchRegex,['quotationCode','title','division','status']);
   const [rows,total]=await Promise.all([db.find(COLLECTIONS.QUOTATIONS,filter,{sort,skip,limit}),db.count(COLLECTIONS.QUOTATIONS,filter)]);
@@ -148,7 +155,7 @@ quotationRoutes.post('/quotations',...write,async c=>{
   return ok(c,responseDoc(doc,customer),201);
 });
 quotationRoutes.get('/quotations/:id/pdf',...read,async c=>{
-  const db=new WorkerDb(c.env),doc=await getDoc(db,c.req.param('id'));
+  const db=new WorkerDb(c.env),doc=await getDoc(c,db,c.req.param('id'));
   const storage=doc.pdfStorage as {bucket:string;storageKey:string}|undefined;
   if(storage){
     const stored=await downloadFromSupabase(c.env,'private',storage.storageKey);
@@ -160,9 +167,9 @@ quotationRoutes.get('/quotations/:id/pdf',...read,async c=>{
   const ref=customerRef(doc);const customer=ref?await db.findOne(COLLECTIONS.CUSTOMERS,{_id:ref}):null;
   return pdf(c,pdfData(doc,customer, !['APPROVED','SENT','VIEWED','ACCEPTED','CONVERTED'].includes(String(doc.status))));
 });
-quotationRoutes.get('/quotations/:id',...read,async c=>{const db=new WorkerDb(c.env);return ok(c,await hydrated(db,await getDoc(db,c.req.param('id'))));});
+quotationRoutes.get('/quotations/:id',...read,async c=>{const db=new WorkerDb(c.env);return ok(c,await hydrated(db,await getDoc(c,db,c.req.param('id'))));});
 quotationRoutes.patch('/quotations/:id',...write,async c=>{
-  const db=new WorkerDb(c.env),doc=await getDoc(db,c.req.param('id'));
+  const db=new WorkerDb(c.env),doc=await getDoc(c,db,c.req.param('id'));
   if((doc.status||'DRAFT')!=='DRAFT'||doc.approvedSnapshot)return fail(c,409,'Only a draft may be edited; duplicate an approved quotation');
   const p=await parse(c);if(p.newCustomer)return fail(c,400,'Select an existing customer when editing');
   const customer=await resolveCustomer(db,p,c.get('user')!.userId,false);
@@ -171,7 +178,7 @@ quotationRoutes.patch('/quotations/:id',...write,async c=>{
   await log(c,db,'QUOTATION_EDITED',next);return ok(c,await hydrated(db,next));
 });
 quotationRoutes.post('/quotations/:id/approve',...approve,async c=>{
-  const db=new WorkerDb(c.env),doc=await getDoc(db,c.req.param('id'));
+  const db=new WorkerDb(c.env),doc=await getDoc(c,db,c.req.param('id'));
   if(doc.status!=='DRAFT'||doc.approvedSnapshot)return fail(c,409,'Only a draft may be approved');
   approvedChecks(doc);
   const ref=customerRef(doc);const customer=ref?await db.findOne(COLLECTIONS.CUSTOMERS,{_id:ref}):null;
@@ -194,7 +201,7 @@ for(const [action,permission,from,to] of [
   ['expire','quotations.write',['APPROVED','SENT','VIEWED'],'EXPIRED'],
 ] as const){
   quotationRoutes.post('/quotations/:id/'+action,requireAuth,requirePermissions(permission),async c=>{
-    const db=new WorkerDb(c.env),doc=await getDoc(db,c.req.param('id'));
+    const db=new WorkerDb(c.env),doc=await getDoc(c,db,c.req.param('id'));
     if(!from.some(s=>s===doc.status))return fail(c,409,'Invalid quotation status for this action');
     const body=await c.req.json().catch(()=>({})) as Doc;
     if(action==='send'&&body.confirmed!==true)return fail(c,400,'Confirm PDF was actually sent to the customer');
@@ -205,7 +212,7 @@ for(const [action,permission,from,to] of [
   });
 }
 quotationRoutes.post('/quotations/:id/convert-to-project',requireAuth,requirePermissions('quotations.write','projects.write'),async c=>{
-  const db=new WorkerDb(c.env),doc=await getDoc(db,c.req.param('id'));
+  const db=new WorkerDb(c.env),doc=await getDoc(c,db,c.req.param('id'));
   if(!['ACCEPTED','CONVERTED'].includes(String(doc.status)))return fail(c,409,'Customer acceptance is required');
   const ref=customerRef(doc);if(!ref)return fail(c,400,'Customer required');
   // Persist a deterministic project reference first. Retries cannot create a second project.
