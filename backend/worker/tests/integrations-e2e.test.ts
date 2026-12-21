@@ -542,12 +542,12 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     expect((await call(path+'/pdf?mode=email')).status).toBe(409);
     expect((await call(path,'PATCH',{...payload,title:'Updated draft',editVersion:doc.editVersion})).status).toBe(200);
     expect((await call(path,'PATCH',{...payload,editVersion:doc.editVersion})).status).toBe(409);
-    expect((await call(path+'/approve','POST',{})).status).toBe(200);
+    const approved=await call(path+'/approve','POST',{});expect(approved.status,await approved.clone().text()).toBe(200);
     expect((await call(path+'/approve','POST',{})).status).toBe(409);
-    const issued=await call(path+'/issue','POST',{});expect(issued.status).toBe(200);
+    const issued=await call(path+'/issue','POST',{});expect(issued.status,await issued.clone().text()).toBe(200);
     const pdf=await call(path+'/pdf?mode=download');expect(pdf.status).toBe(200);const issuedBytes=await pdf.text();expect(issuedBytes).toContain(doc.documentNumber);expect(issuedBytes).toContain('Authorized signatory: Sravan Admin');
-    const duplicate=await call(path+'/duplicate','POST',{});expect(duplicate.status).toBe(201);
-    const rev=await call(path+'/revise','POST',{});expect(rev.status).toBe(201);const revision=(await rev.json() as {data:{revisionNumber:number;status:string;documentNumber:string}}).data;expect(revision.revisionNumber).toBe(2);expect(revision.status).toBe('DRAFT');expect(revision.documentNumber).not.toBe(doc.documentNumber);
+    const duplicate=await call(path+'/duplicate','POST',{});expect(duplicate.status,await duplicate.clone().text()).toBe(201);
+    const rev=await call(path+'/revise','POST',{});expect(rev.status,await rev.clone().text()).toBe(201);const revision=(await rev.json() as {data:{revisionNumber:number;status:string;documentNumber:string}}).data;expect(revision.revisionNumber).toBe(2);expect(revision.status).toBe('DRAFT');expect(revision.documentNumber).not.toBe(doc.documentNumber);
     expect(await (await call(path+'/pdf?mode=download')).text()).toBe(issuedBytes);
     const staffRole=new ObjectId(),staffId=new ObjectId();
     pool.collections.get('roles')!.push({_id:staffRole,name:'EMPLOYEE',permissionKeys:['quotations.read','quotations.write']});
