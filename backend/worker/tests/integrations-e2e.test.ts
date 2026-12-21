@@ -580,7 +580,7 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
       const doc=(await created.json() as {data:{_id:string;documentNumber:string}}).data,path='/documents/'+doc._id;
       expect(doc.documentNumber).toMatch(/^LCW\/(CCTV\/|ELEC\/)?WCA\/\d{4}\/\d+$/);
       const draft=await call(path+'/pdf');expect(draft.status,await draft.clone().text()).toBe(200);
-      const text=await draft.text();expect(text).toContain('%PDF-1.4');expect(text).toContain(doc.documentNumber);expect(text).toContain('Contract Recipient');expect(text).toContain('5,10,000.00');expect(text).toContain('/GSWatermark');expect(text).toContain('Project-specific term');
+      const text=await draft.text();expect(text).toContain('%PDF-1.4');expect(text).toContain(doc.documentNumber);expect(text).toContain('Contract Recipient');expect(text).toContain('5,10,000.00');expect(text).toContain('/GSWatermark');expect(text).toContain('Project-specific term');expect(text.indexOf('Project-specific term')).toBeLessThan(text.indexOf(division===BusinessDivision.LIFTS_ELEVATORS?'FINAL DECLARATION':'FINAL ACCEPTANCE'));
       const approved=await call(path+'/approve','POST',{});expect(approved.status,await approved.clone().text()).toBe(200);
       const issued=await call(path+'/issue','POST',{});expect(issued.status,await issued.clone().text()).toBe(200);
       const pdf=await call(path+'/pdf?mode=download');expect(pdf.status).toBe(200);expect(await pdf.text()).toContain('ISSUED');

@@ -525,6 +525,13 @@ export async function buildDepartmentWorksContractPdfBytes(
     drawClauseHeading('17. DISPUTES AND JURISDICTION');
     drawPara(`Disputes shall first be addressed through mutual discussion. If unresolved, remedies shall be pursued according to applicable Indian law. Agreed jurisdiction: ${data.jurisdictionLocation}, subject to applicable law.`);
 
+
+  if (input.referenceCode || input.extraTerms?.length) {
+    drawClauseHeading('Additional project-specific terms');
+    if (input.referenceCode) drawPara('Reference: ' + input.referenceCode);
+    for (const term of input.extraTerms || []) drawPara(term);
+  }
+
     drawClauseHeading('18. FINAL ACCEPTANCE');
     drawPara('Both parties confirm acceptance of the agreed scope, specifications, commercial conditions and responsibilities.');
     drawSignatureGrid(
@@ -701,6 +708,13 @@ export async function buildDepartmentWorksContractPdfBytes(
     drawClauseHeading('19. DISPUTES AND JURISDICTION');
     drawPara(`Disputes shall first be resolved through mutual discussion. If unresolved, applicable legal remedies shall be pursued. Agreed jurisdiction: ${data.jurisdictionLocation}, subject to applicable law.`);
 
+
+  if (input.referenceCode || input.extraTerms?.length) {
+    drawClauseHeading('Additional project-specific terms');
+    if (input.referenceCode) drawPara('Reference: ' + input.referenceCode);
+    for (const term of input.extraTerms || []) drawPara(term);
+  }
+
     drawClauseHeading('20. FINAL ACCEPTANCE');
     drawPara('Both parties confirm acceptance of the agreed technical specifications, project scope, price, payment schedule and contractual responsibilities.');
     drawSignatureGrid(
@@ -730,11 +744,6 @@ export async function buildDepartmentWorksContractPdfBytes(
     drawEndBanner();
   }
 
-  if (input.referenceCode || input.extraTerms?.length) {
-    drawClauseHeading('Additional project-specific terms');
-    if (input.referenceCode) drawPara('Reference: ' + input.referenceCode);
-    for (const term of input.extraTerms || []) drawPara(term);
-  }
   const totalPages = pages.length;
   pages.forEach((p, idx) => p.ops.push(...brandFooter(idx + 1, totalPages, {}, escapePdfText, MARGIN_X)));
   

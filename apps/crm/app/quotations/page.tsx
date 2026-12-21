@@ -155,7 +155,7 @@ function QuotationsContent() {
   );
   const [layout, setLayout] = useState<QuoteLayout>(()=>freshQuoteLayout(defaultDivision));
   const divisionDrafts=useRef<Partial<Record<BusinessDivision,QuoteLayout>>>({});
-  function changeDivision(next:BusinessDivision){if(next===division)return;divisionDrafts.current[division]=layout;const target=divisionDrafts.current[next]||freshQuoteLayout(next);setLayout({...target,company:layout.company,pricingMode:layout.pricingMode,includeScope:layout.includeScope,includeTerms:layout.includeTerms,includeSignature:layout.includeSignature,includeCustomerContact:layout.includeCustomerContact,engineeringReviewed:false});setDivision(next);}
+  function changeDivision(next:BusinessDivision){if(next===division)return;divisionDrafts.current[division]=layout;const target=divisionDrafts.current[next]||freshQuoteLayout(next);setLayout({...target,company:layout.company,pricingMode:layout.pricingMode,includeScope:layout.includeScope,includeTerms:layout.includeTerms,includeSignature:layout.includeSignature,includeCustomerContact:layout.includeCustomerContact,engineeringReviewed:false});setDivision(next);setProjects([]);setProjectId('');}
   const [editingId, setEditingId] = useState<string|null>(null);
   const [submitting,setSubmitting] = useState(false);
   const [draftPreview,setDraftPreview] = useState<Record<string,unknown>|null>(null);
@@ -171,22 +171,18 @@ function QuotationsContent() {
     },
   ]);
 
-  useEffect(() => {
-    if (!createOpen) return;
-    Promise.all([
-      fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 }),
-      fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 }),
-    ])
-      .then(([cRes, pRes]) => {
-        setCustomers(cRes.data);
-        setProjects(pRes.data);
+  const [lookupBusy,setLookupBusy]=useState(false);
+  async function loadCustomerOptions(){
+    if(lookupBusy)return;setLookupBusy(true);
+    try{const r=await fetchPaginated<CustomerOption>('/customers',{page:1,limit:100});setCustomers(old=>[...old.filter(v=>v._id===customerId&&!r.data.some(c=>c._id===v._id)),...r.data]);}
+    catch(err){setFormError(err instanceof Error?err.message:'Unable to load customers');}finally{setLookupBusy(false);}
+  }
+  async function loadProjectOptions(){
+    if(lookupBusy)return;setLookupBusy(true);
+    try{const r=await fetchPaginated<ProjectOption>('/projects',{page:1,limit:100,filters:{division}});setProjects(old=>[...old.filter(v=>v._id===projectId&&v.division===division&&!r.data.some(c=>c._id===v._id)),...r.data.filter(p=>p.division===division)]);}
+    catch(err){setFormError(err instanceof Error?err.message:'Unable to load projects');}finally{setLookupBusy(false);}
+  }
 
-      })
-      .catch((err)=>setError(err instanceof Error?err.message:'Unable to load customers and projects'));
-  }, [createOpen]);
-
-  const pricing = computeQuotePrice(items, Number(discountPercent)||0, Number(gstRatePercent)||0);
-  const draftSubtotal=pricing.subtotal, draftGst=pricing.gstAmount, draftTotal=pricing.grandTotal;
   const payload = () => ({
     ...(customerMode==='new'?{newCustomer:{name:newCustName.trim(),companyName:newCustCompany.trim()||undefined,primaryMobile:newCustMobile.trim(),gstNumber:newCustGst.trim()||undefined,email:newCustEmail.trim()||undefined,billingAddress:newCustAddress.trim()||undefined}}:{customerId:customerId||undefined,projectId:projectId||undefined}),
     title, division, projectDescription, discountPercent:Number(discountPercent)||0, gstRatePercent:Number(gstRatePercent)||0,
@@ -194,11 +190,12 @@ function QuotationsContent() {
     items:layout.pricingMode==='technical'?items.filter(i=>i.description.trim()):items,
   });
   async function startNew(){
-    divisionDrafts.current={};setStep(0);setDivision(defaultDivision);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
+    setCustomers([]);setProjects([]);divisionDrafts.current={};setStep(0);setDivision(defaultDivision);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
     const next=freshQuoteLayout(defaultDivision);setLayout(next);setCreateOpen(true);
     try{const company=await apiFetch<QuoteCompany>('/quotations/company-profile');setLayout(prev=>({...prev,company}));}catch{/* shared brand defaults remain */}
   }
   function editQuote(q:QuotationRecord, duplicate=false){
+    setCustomers(q.customerId?[q.customerId]:[]);setProjects(q.projectId?[{...q.projectId,division:q.division}]:[]);
     divisionDrafts.current={};setStep(0);setEditingId(duplicate?null:q._id);setCustomerMode('existing');setCustomerId(q.customerId?._id||'');setProjectId(q.projectId?._id||'');setTitle(q.title);setDivision(q.division);setProjectDescription(q.projectDescription||'');setNotes(q.notes||'');setTermsAndConditions(q.termsAndConditions||'');setValidUntil(q.validUntil?.slice(0,10)||'');setDiscountPercent(String(q.discountPercent));setGstRatePercent(String(q.gstRatePercent));setItems(q.items.length?q.items.map(({itemType,description,quantity,unit,unitPrice})=>({itemType,description,quantity,unit,unitPrice})): [{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);
     setLayout({... (q.layout||freshQuoteLayout(q.division)),engineeringReviewed:false});setSelected(null);setFormError('');setCreateOpen(true);
   }
@@ -510,7 +507,7 @@ function QuotationsContent() {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="text-xs font-bold text-lcw-navy">Customer *</label>
+                <label className="text-xs font-bold text-lcw-navy">Customer *</label> {hasPermission('customers.read')&&<button type="button" disabled={lookupBusy} className="ml-2 text-xs font-semibold text-lcw-blue" onClick={loadCustomerOptions}>Load customers</button>}
                 <select
                   required={!projectId}
                   value={customerId}
@@ -526,7 +523,7 @@ function QuotationsContent() {
                 </select>
               </div>
               <div>
-                <label className="text-xs font-bold text-lcw-navy">Link Project (Optional)</label>
+                <label className="text-xs font-bold text-lcw-navy">Link Project (Optional)</label> {hasPermission('projects.read')&&<button type="button" disabled={lookupBusy} className="ml-2 text-xs font-semibold text-lcw-blue" onClick={loadProjectOptions}>Load projects</button>}
                 <select
                   value={projectId}
                   onChange={(e) => setProjectId(e.target.value)}

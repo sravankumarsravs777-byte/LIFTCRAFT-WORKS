@@ -757,6 +757,12 @@ export async function buildWorksContractAgreementPdfBytes(
   drawParagraph('Amendments must be recorded in writing and signed by authorized representatives of both parties.');
 
   // 22. FINAL DECLARATION + SIGNATURES + WITNESSES
+  if (input.referenceCode || input.extraTerms?.length) {
+    drawClauseHeading('Additional project-specific terms');
+    if (input.referenceCode) drawParagraph('Reference: ' + input.referenceCode);
+    for (const term of input.extraTerms || []) drawParagraph(term);
+  }
+
   drawClauseHeading('22. FINAL DECLARATION');
   drawParagraph(
     'Both parties confirm that they have reviewed the contract, quotation, technical specifications, commercial terms, responsibilities and exclusions. Both parties agree to comply with the mutually accepted conditions. This agreement becomes effective on execution by both parties.',
@@ -1144,11 +1150,6 @@ export async function buildWorksContractAgreementPdfBytes(
   );
 
   // RUNNING FOOTER ON EVERY PAGE (matching reference Page X of Y)
-  if (input.referenceCode || input.extraTerms?.length) {
-    drawClauseHeading('Additional project-specific terms');
-    if (input.referenceCode) drawParagraph('Reference: ' + input.referenceCode);
-    for (const term of input.extraTerms || []) drawParagraph(term);
-  }
   const totalPages = pages.length;
   pages.forEach((p, idx) => p.ops.push(...brandFooter(idx + 1, totalPages, {}, escapePdfText, MARGIN_X)));
   
