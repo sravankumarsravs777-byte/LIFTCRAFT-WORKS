@@ -110,7 +110,7 @@ documentStudioRoutes.patch('/document-studio/documents/:id',requireAuth,async c=
  const updated=await db.findOneAndUpdate<Doc>(COLLECTIONS.STUDIO_DOCUMENTS,{_id:oid,status:'DRAFT',editVersion},{$set:{...content(values,e,t),updatedAt:new Date()},$inc:{editVersion:1},$push:{history:event(u,'EDITED_DRAFT')}});
  if(!updated)error(409,'Document changed; refresh before saving');await audit(db,u,'EDITED',String(oid),{documentNumber:d.documentNumber});return ok(c,serializeDoc(updated!));
 });
-for(const action of ['duplicate','revise'] as const)documentStudioRoutes.post('/document-studio/documents/:id/'+action,requireAuth,async c=>{
+for(const action of ['duplicate','revise'] as const)documentStudioRoutes.post(`/document-studio/documents/:id/${action}` as const,requireAuth,async c=>{
  const u=getUser(c),db=new WorkerDb(c.env),{oid,d,e}=await loadDoc(db,u,c.req.param('id'),true);if(action==='revise'&&d.status==='DRAFT')error(400,'Edit the draft instead of revising it.');
  const num=await db.nextCode('STUDIO_'+e.typeCode,'LCW-DOC-'+e.typeCode),now=new Date();
  const base=parse(form,Object.fromEntries(Object.keys(form.shape).filter(k=>k in d).map(k=>[k,d[k]])));
@@ -118,7 +118,7 @@ for(const action of ['duplicate','revise'] as const)documentStudioRoutes.post('/
  const out={...content(base,e,snap),documentNumber:num,rootDocumentNumber:action==='revise'?d.rootDocumentNumber:num,parentDocumentId:action==='revise'?String(oid):undefined,sourceDocumentNumber:d.documentNumber,status:'DRAFT',revisionNumber:action==='revise'?Number(d.revisionNumber||1)+1:1,editVersion:1,createdAt:now,updatedAt:now,createdBy:u.userId,history:[event(u,action==='revise'?'REVISED_FROM':'DUPLICATED_FROM',String(d.documentNumber))]};
  const ins=await db.insertOne(COLLECTIONS.STUDIO_DOCUMENTS,out);await audit(db,u,action.toUpperCase(),String(ins.insertedId),{sourceDocumentNumber:d.documentNumber,documentNumber:num});return ok(c,serializeDoc({_id:ins.insertedId,...out}),201);
 });
-for(const [action,target] of [['approve','APPROVED'],['issue','ISSUED'],['cancel','CANCELLED']] as const)documentStudioRoutes.post('/document-studio/documents/:id/'+action,requireAuth,async c=>{
+for(const [action,target] of [['approve','APPROVED'],['issue','ISSUED'],['cancel','CANCELLED']] as const)documentStudioRoutes.post(`/document-studio/documents/:id/${action}` as const,requireAuth,async c=>{
  const u=getUser(c),db=new WorkerDb(c.env),{oid,d,e}=await loadDoc(db,u,c.req.param('id'),true);if(!admin(u))error(403,'Authorized approval permission required');
  if(!canTransitionStudioStatus(String(d.status),target))error(409,'Invalid document status transition');
  const raw=await c.req.json().catch(()=>({}));const reason=action==='cancel'?parse(z.object({reason:text(500).min(3)}),raw).reason:undefined;
