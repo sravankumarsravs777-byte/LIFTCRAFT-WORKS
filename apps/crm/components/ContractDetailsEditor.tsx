@@ -17,6 +17,6 @@ function Field({name,value,change}:{name:string;value:unknown;change:(next:unkno
 }
 export function ContractDetailsEditor({value,onChange}:Props){
  return <section className="space-y-3"><h3 className={documentSectionHeading}>Works contract details</h3>
- <p className="text-sm text-slate-600">Review the department-specific scope, technical details, payment percentages, warranty and schedules. Recipient, totals, numbering and approval are taken from this document. Annexures for future handover and acceptance remain unsigned.</p>
+ <p className="text-sm text-slate-600">Complete project name and location, key department specifications, scope, payment percentages (100%), warranty and schedules. Recipient, totals, numbering and approval are taken from this document. Annexures for future handover and acceptance remain unsigned.</p>
  {Object.entries(value).map(([k,v])=><details key={k} className="rounded-lg border border-slate-300 bg-slate-50 p-3"><summary className="cursor-pointer font-semibold text-lcw-navy">{label(k)}</summary><div className="mt-3"><Field name={k} value={v} change={next=>onChange({...value,[k]:next})}/></div></details>)}</section>;
 }

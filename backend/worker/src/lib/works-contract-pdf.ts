@@ -22,7 +22,7 @@ import { buildDepartmentWorksContractPdfBytes } from './department-works-contrac
 import { escapePdfText, wrapLine } from './pdf';
 import { assemblePdfDocument, type PdfPageAssemblyPlan } from './contract-pdf-assembly';
 import { type PdfPreparedImage } from './pdf-image';
-import { brandFooter, brandFit, brandHeader, PDF_COLORS } from './pdf-brand';
+import { brandFooter, brandFit, brandHeader, brandTextWidth, PDF_COLORS } from './pdf-brand';
 
 export interface WorkerWorksContractPdfInput {
   division?: string;
@@ -480,7 +480,7 @@ export async function buildWorksContractAgreementPdfBytes(
     for (const row of wrapped) {
       if (row.boldPrefix) {
         drawText(cur.page.ops, row.boldPrefix, MARGIN_X + 10, ly, 8.6, 'F2', INK_TEXT);
-        const offsetX = row.boldPrefix.length * 4.7 + 4;
+        const offsetX = brandTextWidth(row.boldPrefix,8.6,true)+4;
         drawText(cur.page.ops, row.text, MARGIN_X + 10 + offsetX, ly, 8.6, 'F1', BODY_TEXT);
       } else {
         drawText(cur.page.ops, row.text, MARGIN_X + 10, ly, 8.6, 'F1', BODY_TEXT);

@@ -569,6 +569,10 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     const call=(path:string,method='GET',body?:unknown)=>app.request('https://api.test/api/v1/document-studio'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body!==undefined?{body:JSON.stringify(body)}:{})},env);
     for(const division of [BusinessDivision.LIFTS_ELEVATORS,BusinessDivision.CCTV_SECURITY,BusinessDivision.ELECTRICAL]){
       const contractData=editableContractData(division);
+      const project=contractData.projectDetails as Record<string,unknown>;
+      if(division===BusinessDivision.LIFTS_ELEVATORS){Object.assign(project,{elevatorCategory:'Passenger Lift',numberOfElevators:'1'});Object.assign(contractData.annexureA as object,{capacity:'408 kg'});}
+      else if(division===BusinessDivision.CCTV_SECURITY){Object.assign(project,{systemType:'IP CCTV'});Object.assign(contractData.technicalSpecs as object,{cameraQuantity:'8',cameraTechnology:'IP'});}
+      else {Object.assign(project,{workCategory:'New Installation'});Object.assign(contractData.technicalSpecs as object,{supplyType:'Three Phase',connectedLoad:'15 kW'});}
       const payload={templateType:PdfTemplateType.AGREEMENT,division,title:'Department contract',referenceCode:'Quotation 001',partySnapshot:{name:'Contract Recipient'},projectSnapshot:{projectName:'Sample project',projectLocation:'Hyderabad'},items:[{description:'Supply',quantity:1,unitPrice:510000}],gstRatePercent:0,terms:['Project-specific term'],contractData};
       const forged=await call('/documents','POST',{...payload,contractData:{...contractData,agreementCode:'FORGED'}});
       expect(forged.status).toBe(400);
@@ -1103,6 +1107,18 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     const quo = quoBody.data;
     expect(quo.grandTotal).toBe(1180000);
     expect(quo.status).toBe('DRAFT');
+
+    const restrictedRole=new ObjectId(),restrictedUser=new ObjectId();
+    pool.collections.get('roles')!.push({_id:restrictedRole,name:'EMPLOYEE',permissionKeys:['quotations.read','quotations.write']});
+    pool.collections.get('users')!.push({_id:restrictedUser,fullName:'CCTV sales',mobile:'9000000002',userType:UserType.CRM_STAFF,department:'CCTV',roleId:restrictedRole,status:UserStatus.ACTIVE});
+    const restrictedToken=await signJwtHs256({sub:String(restrictedUser),userType:UserType.CRM_STAFF},'a'.repeat(64),3600);
+    const restrictedHeaders={Authorization:'Bearer '+restrictedToken,'Content-Type':'application/json'};
+    expect((await app.request('https://api.test/api/v1/quotations/'+quo._id,{headers:restrictedHeaders},env)).status).toBe(403);
+    expect((await app.request('https://api.test/api/v1/quotations/'+quo._id+'/pdf',{headers:restrictedHeaders},env)).status).toBe(403);
+    expect((await app.request('https://api.test/api/v1/quotations?division=LIFTS_ELEVATORS',{headers:restrictedHeaders},env)).status).toBe(403);
+    const restrictedList=await app.request('https://api.test/api/v1/quotations',{headers:restrictedHeaders},env);
+    expect(restrictedList.status).toBe(200);expect((await restrictedList.json() as {data:{data:unknown[]}}).data.data).toHaveLength(0);
+    expect((await app.request('https://api.test/api/v1/quotations/preview-pdf',{method:'POST',headers:restrictedHeaders,body:JSON.stringify(payload)},env)).status).toBe(403);
 
     const approveUrl = `https://api.test/api/v1/quotations/${quo._id}/approve`;
     const premature = await app.request(approveUrl, { method: 'POST', headers }, env);

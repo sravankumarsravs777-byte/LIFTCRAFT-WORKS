@@ -211,7 +211,7 @@ export async function buildDepartmentWorksContractPdfBytes(
   };
 
   const drawClauseHeading = (title: string) => {
-    ensureSpace(32);
+    ensureSpace(70);
     const h = 16;
     cur.page.ops.push(`${ICE_FILL} ${MARGIN_X} ${cur.y - h} ${CONTENT_W} ${h} re f`);
     cur.page.ops.push(`${NAVY_FILL} ${MARGIN_X} ${cur.y - h} 3 ${h} re f`);
