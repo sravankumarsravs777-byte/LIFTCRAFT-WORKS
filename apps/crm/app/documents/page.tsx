@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AgreementType,
@@ -534,7 +535,7 @@ export default function DocumentsRepositoryPage() {
 
   return (
     <CrmShell
-      title="Document Studio & Central Repository"
+      title="Business Documents & PDF Vault"
       subtitle="Create branded A4 documents or manage uploaded PDFs."
       actions={
         hasPermission('projects.write') && (
@@ -548,6 +549,7 @@ export default function DocumentsRepositoryPage() {
         )
       }
     >
+      <Link prefetch={false} href="/documents/studio" className="mb-4 inline-block rounded-md bg-lcw-blue px-4 py-2 text-sm font-bold text-white">Open Document Studio</Link>
       {error && (
         <div className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-xs font-semibold text-red-800">
           {error}
@@ -586,7 +588,8 @@ export default function DocumentsRepositoryPage() {
 
       {tab === 'studio' && <button type="button" onClick={() => void loadFormOptions(true)} className="mb-4 rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load customer, project & terms options</button>}
       {tab === 'studio' ? (
-        <DocumentEditorFrame title={buildPreviewRequest().documentTitle} division={division} subtitle="Document Details"><div className="space-y-4">
+        <DocumentEditorFrame title={buildPreviewRequest().documentTitle} division={division} subtitle="Document Details">
+<div className="space-y-4">
           <h3 className={documentSectionHeading}>Document & Project Details</h3>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>

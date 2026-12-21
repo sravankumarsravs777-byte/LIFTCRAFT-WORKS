@@ -1,3 +1,4 @@
+import type { PdfPreparedImage } from './pdf-image';
 import type { Context } from 'hono';
 import { asciiPdfText, brandFooter, brandHeader, brandText, brandTextWidth, PDF_COLORS, PDF_LOGO_OBJECT, PDF_WATERMARK_OBJECT } from './pdf-brand';
 
@@ -60,6 +61,7 @@ export interface LcwPdfOptions {
   party?: string[];
   metadata?: [string,string][];
   sections?: LcwPdfSection[];
+  authorizedSignature?: { name: string; image?: PdfPreparedImage };
 }
 /** A4 document layout: reference-inspired header, ruled tables, terms and contact footer. */
 export function buildLcwPdfBytes(options: LcwPdfOptions): Uint8Array {
@@ -147,18 +149,25 @@ export function buildLcwPdfBytes(options: LcwPdfOptions): Uint8Array {
     return labeled?[raw.slice(0,split+1),raw.slice(split+1).trimStart()]:['',raw];
   })});
   for(const section of options.sections||[]){if(section.paragraphs?.length)paragraphs(section);else if(section.rows?.length||section.total!==undefined||section.summary?.length)table(section);}
+  let signaturePage=-1;
+  if(options.authorizedSignature){
+    ensure(94);banner('Authorization');const sig=options.authorizedSignature.image;
+    if(sig){const scale=Math.min(135/sig.width,38/sig.height);const w=sig.width*scale,h=sig.height*scale;ops.push(`q ${w} 0 0 ${h} ${left+10} ${y-42} cm /Signature Do Q`);signaturePage=pages.length-1;}
+    y-=46;text('Authorized signatory: '+options.authorizedSignature.name,left+8,y,10,true);y-=14;
+  }
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>', '',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
     PDF_LOGO_OBJECT, PDF_WATERMARK_OBJECT,
   ];
+  if(signaturePage>=0&&options.authorizedSignature?.image){const img=options.authorizedSignature.image;const hex=Array.from(img.streamBytes,b=>b.toString(16).padStart(2,'0')).join('')+'>';const dict=img.dictBody.replace(/\/Filter (\/\w+)/,'/Filter [/ASCIIHexDecode $1]').replace(/\/DecodeParms (<<[^>]+>>)/,'/DecodeParms [null $1]');objects.push(`<< ${dict} /Length ${hex.length} >>\nstream\n${hex}\nendstream`);}
   const kids: number[] = [];
   pages.forEach((page, index) => {
     const id = objects.length + 1;
     kids.push(id);
     const data = [...page, ...brandFooter(index + 1, pages.length, {}, asciiPdfText, left)].join('\n') + '\n';
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${id+1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /Logo 5 0 R >> /ExtGState << /GSWatermark 6 0 R >> >> >>`,
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${id+1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /Logo 5 0 R ${index===signaturePage?'/Signature 7 0 R':''} >> /ExtGState << /GSWatermark 6 0 R >> >> >>`,
       `<< /Length ${data.length} >>\nstream\n${data}endstream`);
   });
   objects[1] = `<< /Type /Pages /Kids [${kids.map((id) => id+' 0 R').join(' ')}] /Count ${kids.length} >>`;

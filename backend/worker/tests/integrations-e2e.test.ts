@@ -7,6 +7,9 @@ vi.mock('cloudflare:workers', () => ({
 
 import {
   BusinessDivision,
+  PdfTemplateType,
+  DOCUMENT_STUDIO_CATALOG,
+  resolveDefaultDocumentTemplate,
   GstSupplyType,
   QuotationItemType,
   freshQuoteLayout,
@@ -522,6 +525,42 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+
+  it('Document Studio: department templates, draft edit, authorization, archive, revisions, audit and PDF access', async () => {
+    const pool=new InMemoryMongoPool(),{token}=await seedAdminUser(pool),env=makeEnv(pool,{withSupabase:true});
+    const call=(path:string,method='GET',body?:unknown,access=token)=>app.request('https://api.test/api/v1/document-studio'+path,{method,headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},...(body!==undefined?{body:JSON.stringify(body)}:{})},env);
+    const div=BusinessDivision.LIFTS_ELEVATORS;
+    expect(DOCUMENT_STUDIO_CATALOG.length).toBeGreaterThanOrEqual(46);
+    for(const d of Object.values(BusinessDivision)){const fields=resolveDefaultDocumentTemplate(PdfTemplateType.QUOTATION,d).optionalFields.map(f=>f.key);expect(fields).toContain(d===div?'liftCapacity':d===BusinessDivision.CCTV_SECURITY?'cameraType':'electricalLoad');}
+    const payload={templateType:PdfTemplateType.QUOTATION,division:div,title:'Studio test quotation',referenceCode:'TEST',partySnapshot:{name:'Demo recipient'},projectSnapshot:{projectName:'Demo site'},fieldValues:{liftCapacity:'6 persons'},items:[{description:'Supply',quantity:1,unitPrice:10000}],gstRatePercent:18,terms:['Test terms']};
+    const preview=await call('/preview-pdf','POST',payload);expect(preview.status).toBe(200);expect(await preview.text()).toContain('DRAFT-PREVIEW');expect(pool.collections.get('studioDocuments')||[]).toHaveLength(0);
+    const created=await call('/documents','POST',payload);expect(created.status).toBe(201);const doc=(await created.json() as {data:{_id:string;documentNumber:string;editVersion:number}}).data, path='/documents/'+doc._id;
+    expect(doc.documentNumber).toMatch(/^LCW-DOC-QUO/);
+    expect((await call(path+'/issue','POST',{})).status).toBe(409);
+    expect((await call(path+'/pdf?mode=email')).status).toBe(409);
+    expect((await call(path,'PATCH',{...payload,title:'Updated draft',editVersion:doc.editVersion})).status).toBe(200);
+    expect((await call(path,'PATCH',{...payload,editVersion:doc.editVersion})).status).toBe(409);
+    expect((await call(path+'/approve','POST',{})).status).toBe(200);
+    expect((await call(path+'/approve','POST',{})).status).toBe(409);
+    const issued=await call(path+'/issue','POST',{});expect(issued.status).toBe(200);
+    const pdf=await call(path+'/pdf?mode=download');expect(pdf.status).toBe(200);const issuedBytes=await pdf.text();expect(issuedBytes).toContain(doc.documentNumber);expect(issuedBytes).toContain('Authorized signatory: Sravan Admin');
+    const duplicate=await call(path+'/duplicate','POST',{});expect(duplicate.status).toBe(201);
+    const rev=await call(path+'/revise','POST',{});expect(rev.status).toBe(201);const revision=(await rev.json() as {data:{revisionNumber:number;status:string;documentNumber:string}}).data;expect(revision.revisionNumber).toBe(2);expect(revision.status).toBe('DRAFT');expect(revision.documentNumber).not.toBe(doc.documentNumber);
+    expect(await (await call(path+'/pdf?mode=download')).text()).toBe(issuedBytes);
+    const staffRole=new ObjectId(),staffId=new ObjectId();
+    pool.collections.get('roles')!.push({_id:staffRole,name:'EMPLOYEE',permissionKeys:['quotations.read','quotations.write']});
+    pool.collections.get('users')!.push({_id:staffId,fullName:'CCTV staff',mobile:'9000000001',userType:UserType.CRM_STAFF,department:'CCTV',roleId:staffRole,status:UserStatus.ACTIVE});
+    const scoped=await signJwtHs256({sub:String(staffId),userType:UserType.CRM_STAFF},'a'.repeat(64),3600);
+    expect((await call(path,'GET',undefined,scoped)).status).toBe(403);
+    expect((await call(path+'/pdf','GET',undefined,scoped)).status).toBe(403);
+    expect((await call(path+'/cancel','POST',{reason:'Unauthorized'},scoped)).status).toBe(403);
+    const list=await call('/documents','GET',undefined,scoped);expect(list.status).toBe(200);expect((await list.json() as {data:{data:unknown[]}}).data.data).toHaveLength(0);
+    expect((await call(path+'/cancel','POST',{reason:'Test cancelled'})).status).toBe(200);
+    expect((await call(path+'/pdf?mode=email')).status).toBe(409);
+    expect(pool.collections.get('auditLogs')?.some(r=>r.action==='STUDIO_ISSUED')).toBe(true);
+    expect(pool.collections.get('invoices')||[]).toHaveLength(0);
   });
 
   it('Website public enquiry + Supabase upload -> CRM lead listing, signed attachment & customer conversion (with 503 when unconfigured)', async () => {

@@ -11,3 +11,6 @@ export * from './utils/cms-media';
 
 
 export * from './utils/quotation-builder';
+
+export * from './documents/registry';
+export * from './finance';

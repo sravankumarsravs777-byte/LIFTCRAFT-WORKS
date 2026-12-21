@@ -1,13 +1,15 @@
+import { DOCUMENT_STUDIO_CATALOG } from '@lcw/shared';
 import { isSuperAdminUser, isTechnicianOnlyUser } from './rbac';
 
-export type Workspace = 'overview' | 'sales' | 'operations' | 'finance' | 'people' | 'inventory' | 'reports' | 'website' | 'administration';
+export type Workspace = 'overview' | 'sales' | 'operations' | 'finance' | 'people' | 'inventory' | 'reports' | 'website' | 'administration' | 'documents';
 export const WORKSPACES: ReadonlyArray<{ id: Workspace; label: string }> = [
-  { id: 'overview', label: 'Executive overview' },
+  { id: 'overview', label: 'Dashboard' },
   { id: 'sales', label: 'Sales & customers' },
-  { id: 'operations', label: 'Projects & services' },
+  { id: 'operations', label: 'Projects & service' },
   { id: 'finance', label: 'Finance & billing' },
-  { id: 'people', label: 'Employees & technicians' },
+  { id: 'people', label: 'Technicians & employees' },
   { id: 'inventory', label: 'Inventory & stock' },
+  { id: 'documents', label: 'Documents' },
   { id: 'reports', label: 'Reports & analytics' },
   { id: 'website', label: 'Website CMS' },
   { id: 'administration', label: 'Administration' },
@@ -26,7 +28,6 @@ const MODULES: Record<Workspace, Array<{ path: string; permissions: string[] }>>
     { path: '/sites', permissions: ['sites.read'] },
     { path: '/jobs', permissions: ['jobs.read'] },
     { path: '/amc', permissions: ['projects.read'] },
-    { path: '/documents', permissions: ['projects.read'] },
   ],
   finance: [{ path: '/finance', permissions: ['finance.read'] }],
   people: [
@@ -34,6 +35,7 @@ const MODULES: Record<Workspace, Array<{ path: string; permissions: string[] }>>
     { path: '/technicians', permissions: ['technicians.read', 'technicians.verify'] },
   ],
   inventory: [{ path: '/materials', permissions: ['materials.read'] }],
+  documents: [{ path: '/documents', permissions: [...new Set(DOCUMENT_STUDIO_CATALOG.map(e=>e.requiredReadPermission))] }],
   reports: [{ path: '/reports', permissions: ['reports.read'] }],
   website: [
     { path: '/cms', permissions: ['cms.read'] },
@@ -44,6 +46,7 @@ const MODULES: Record<Workspace, Array<{ path: string; permissions: string[] }>>
     { path: '/seo', permissions: ['seo.read'] },
   ],
   administration: [
+    { path: '/employees', permissions: ['employees.read'] },
     { path: '/audit-logs', permissions: ['audit.read'] },
     { path: '/settings', permissions: ['settings.payment.manage'] },
   ],
@@ -60,7 +63,7 @@ export function workspaceForHref(href: string): Workspace | undefined {
 
 export function isWorkspaceHref(workspace: Workspace, href: string): boolean {
   const path = href.split('?')[0];
-  return path === '/' || path === '/notifications' || workspaceForHref(href) === workspace;
+  return path === '/' || path === '/notifications' || (workspace === 'administration' && path === '/employees' && !href.includes('tab=attendance')) || workspaceForHref(href) === workspace;
 }
 
 export function availableWorkspaces(user: WorkspaceUser | null | undefined, hasPermission: (permission: string) => boolean): Workspace[] {

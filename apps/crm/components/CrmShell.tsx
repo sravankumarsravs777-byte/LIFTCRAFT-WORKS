@@ -32,75 +32,17 @@ interface NavGroup {
 }
 
 const SIDEBAR_GROUPS: NavGroup[] = [
-  {
-    title: 'Overview',
-    items: [
-      { href: '/', label: 'Business Dashboard', icon: 'dashboard', permission: 'dashboard.read' },
-    ],
-  },
-  {
-    title: 'Sales & Customers',
-    items: [
-      { href: '/enquiries', label: 'Leads & Enquiries', icon: 'leads', permission: 'enquiries.read' },
-      { href: '/customers', label: 'Customers 360', icon: 'customers', permission: 'customers.read' },
-      { href: '/quotations', label: 'Quotations', icon: 'quotations', permission: 'quotations.read' },
-      { href: '/agreements', label: 'Agreements', icon: 'agreements', permission: 'projects.read' },
-    ],
-  },
-  {
-    title: 'Projects & Services',
-    items: [
-      { href: '/projects', label: 'Projects', icon: 'projects', permission: 'projects.read' },
-      { href: '/sites', label: 'Sites', icon: 'sites', permission: 'sites.read' },
-      { href: '/jobs', label: 'Service Requests', icon: 'services', permission: 'jobs.read' },
-      { href: '/amc', label: 'AMC & Warranty', icon: 'amc', permission: 'projects.read' },
-    ],
-  },
-  {
-    title: 'Technicians',
-    items: [
-      { href: '/technicians', label: 'Technicians & Approvals', icon: 'technicians', permission: 'technicians.read' },
-      { href: '/employees?tab=attendance', label: 'Attendance', icon: 'attendance', permission: 'employees.read' },
-    ],
-  },
-  {
-    title: 'Billing & Finance',
-    items: [
-      { href: '/finance?tab=invoices', label: 'Invoices & Billing', icon: 'invoices', permission: 'finance.read' },
-      { href: '/finance?tab=payments', label: 'Payments & Receipts', icon: 'finance', permission: 'finance.read' },
-      { href: '/finance?tab=expenses', label: 'Expenses', icon: 'expenses', permission: 'finance.read' },
-      { href: '/finance?tab=gst', label: 'GST Reports', icon: 'gst', permission: 'finance.read' },
-      { href: '/documents', label: 'Document Vault', icon: 'documents', permission: 'projects.read' },
-    ],
-  },
-  {
-    title: 'Inventory & Analytics',
-    items: [
-      { href: '/materials', label: 'Inventory & Stock', icon: 'inventory', permission: 'materials.read' },
-      { href: '/reports', label: 'Reports & Analytics', icon: 'reports', permission: 'reports.read' },
-      { href: '/notifications', label: 'Notifications', icon: 'notifications' },
-    ],
-  },
-  {
-    title: 'Website CMS (Super Admin)',
-    items: [
-      { href: '/cms', label: 'Website CMS', icon: 'cms', permission: 'cms.read', superAdminOnly: true },
-      { href: '/portfolio', label: 'Portfolio Projects', icon: 'portfolio', permission: 'portfolio.read', superAdminOnly: true },
-      { href: '/testimonials-cms', label: 'Testimonials & YouTube', icon: 'customers', permission: 'testimonials.read', superAdminOnly: true },
-      { href: '/media-library', label: 'Media Library', icon: 'media', permission: 'media.read', superAdminOnly: true },
-      { href: '/blog-cms', label: 'Blog CMS', icon: 'blog', permission: 'blog.read', superAdminOnly: true },
-      { href: '/seo', label: 'SEO Manager', icon: 'seo', permission: 'seo.read', superAdminOnly: true },
-    ],
-  },
-  {
-    title: 'Administration',
-    items: [
-      { href: '/employees', label: 'Users & Permissions', icon: 'employees', permission: 'employees.read' },
-      { href: '/audit-logs', label: 'Audit Logs', icon: 'audit', permission: 'audit.read' },
-      { href: '/settings/integrations', label: 'Lead Integrations', icon: 'cms', permission: 'settings.payment.manage', superAdminOnly: true },
-      { href: '/settings/payment', label: 'Company Settings', icon: 'settings', permission: 'settings.payment.manage' },
-    ],
-  },
+ { title:'Dashboard',items:[{href:'/',label:'Department Overview',icon:'dashboard',permission:'dashboard.read'}]},
+ { title:'Sales',items:[{href:'/enquiries',label:'Enquiries & Leads',icon:'leads',permission:'enquiries.read'},{href:'/customers',label:'Customers',icon:'customers',permission:'customers.read'},{href:'/quotations',label:'Quotations',icon:'quotations',permission:'quotations.read'}]},
+ { title:'Projects',items:[{href:'/agreements',label:'Agreements',icon:'agreements',permission:'projects.read'},{href:'/projects',label:'Projects',icon:'projects',permission:'projects.read'},{href:'/sites',label:'Sites',icon:'sites',permission:'sites.read'}]},
+ { title:'Finance',items:[{href:'/finance?tab=invoices',label:'Invoices',icon:'invoices',permission:'finance.read'},{href:'/finance?tab=payments',label:'Customer Receipts',icon:'finance',permission:'finance.read'},{href:'/finance?tab=technician-slips',label:'Technician Payments',icon:'finance',permission:'finance.read'},{href:'/finance?tab=advances',label:'Advances',icon:'finance',permission:'finance.read'},{href:'/finance?tab=expenses',label:'Expenses',icon:'expenses',permission:'finance.read'},{href:'/finance?tab=gst',label:'GST Reports',icon:'gst',permission:'finance.read'}]},
+ { title:'Technicians',items:[{href:'/technicians',label:'Registrations & Profiles',icon:'technicians',permission:'technicians.read'},{href:'/employees?tab=attendance',label:'Attendance',icon:'attendance',permission:'employees.read'}]},
+ { title:'Inventory',items:[{href:'/materials',label:'Materials & Stock',icon:'inventory',permission:'materials.read'}]},
+ { title:'Service',items:[{href:'/jobs',label:'Jobs & Breakdown',icon:'services',permission:'jobs.read'},{href:'/amc',label:'AMC & Warranty',icon:'amc',permission:'projects.read'}]},
+ { title:'Documents',items:[{href:'/documents/studio',label:'Document Studio',icon:'documents'},{href:'/documents/studio?tab=templates',label:'Templates',icon:'documents',permission:'settings.payment.manage'},{href:'/documents',label:'PDF History & Vault',icon:'documents',permission:'projects.read'}]},
+ { title:'Reports',items:[{href:'/reports',label:'Reports & Analytics',icon:'reports',permission:'reports.read'},{href:'/notifications',label:'Notifications',icon:'notifications'}]},
+ { title:'Administration',items:[{href:'/employees',label:'Users & Permissions',icon:'employees',permission:'employees.read'},{href:'/audit-logs',label:'Audit Logs',icon:'audit',permission:'audit.read'},{href:'/settings/integrations',label:'Lead Integrations',icon:'cms',permission:'settings.payment.manage',superAdminOnly:true},{href:'/settings/payment',label:'Company Settings',icon:'settings',permission:'settings.payment.manage'}]},
+ { title:'Website CMS',items:[{href:'/cms',label:'Website Content',icon:'cms',permission:'cms.read',superAdminOnly:true},{href:'/portfolio',label:'Portfolio Projects',icon:'portfolio',permission:'portfolio.read',superAdminOnly:true},{href:'/testimonials-cms',label:'Testimonials & YouTube',icon:'customers',permission:'testimonials.read',superAdminOnly:true},{href:'/media-library',label:'Images & Media',icon:'media',permission:'media.read',superAdminOnly:true},{href:'/blog-cms',label:'Blog CMS',icon:'blog',permission:'blog.read',superAdminOnly:true},{href:'/seo',label:'SEO Manager',icon:'seo',permission:'seo.read',superAdminOnly:true}]},
 ];
 
 const SIDEBAR_STORAGE_KEY = 'lcw_crm_sidebar_collapsed';
@@ -146,10 +88,10 @@ export function CrmShell({
     return SIDEBAR_GROUPS.map((group) => ({
       ...group,
       items: group.items.filter((item) =>
-        canAccessCrmNavItem(user, item, hasPermission) && isWorkspaceHref(workspace, item.href),
+        canAccessCrmNavItem(user, item, hasPermission) && isWorkspaceHref(workspace, item.href) && (!item.href.startsWith('/documents/studio') || choices.includes('documents')),
       ),
     })).filter((group) => group.items.length > 0);
-  }, [user, hasPermission, workspace]);
+  }, [user, hasPermission, workspace, choices]);
 
   const searchableModules = useMemo<SearchableModule[]>(() => {
     return visibleGroups.flatMap((group) =>
@@ -190,6 +132,8 @@ export function CrmShell({
     const itemTab = query ? new URLSearchParams(query).get('tab') : null;
     const urlTab = new URLSearchParams(currentSearch).get('tab');
 
+    if (basePath === '/documents/studio') return pathname === basePath && (itemTab ? urlTab === itemTab : !urlTab);
+    if (basePath === '/documents') return pathname === basePath;
     if (basePath === '/finance') {
       if (itemTab === 'invoices') return !urlTab || urlTab === 'invoices';
       return urlTab === itemTab;
@@ -355,7 +299,8 @@ export function CrmShell({
               onChange={(event) => {
                 selectWorkspace(event.target.value as Workspace);
                 setSidebarOpen(false);
-                if (pathname !== '/') router.push('/');
+                if (event.target.value === 'documents') router.push('/documents/studio');
+                else if (pathname !== '/') router.push('/');
               }}
               className="max-w-[65%] rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-lcw-navy">
               {WORKSPACES.filter(({ id }) => choices.includes(id)).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}

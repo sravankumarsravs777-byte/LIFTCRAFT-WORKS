@@ -25,6 +25,8 @@ export const COLLECTIONS = {
   AGREEMENTS: 'agreements',
   AGREEMENT_TEMPLATES: 'agreement_templates',
   DOCUMENTS: 'documentRecords',
+  DOCUMENT_TEMPLATES: 'documentTemplates',
+  STUDIO_DOCUMENTS: 'studioDocuments',
   VERIFICATION_DOCUMENTS: 'verificationDocuments',
   ADVANCES: 'advances',
   INVOICES: 'invoices',

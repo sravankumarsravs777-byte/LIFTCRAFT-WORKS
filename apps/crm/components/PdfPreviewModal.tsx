@@ -118,7 +118,7 @@ export function PdfPreviewModal({
           <div>
             <h3 className="text-sm font-bold">{title}</h3>
             <p className="text-[11px] text-slate-300">
-              A4 Portrait (210 × 297 mm) • Live Server-Generated PDF Preview
+              A4 Portrait (210 × 297 mm) • On-demand PDF preview
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -158,7 +158,7 @@ export function PdfPreviewModal({
           )}
           {error && (
             <div className="rounded-lg border border-red-300 bg-white p-4 text-xs font-semibold text-red-700">
-              {error}<div className="mt-3 flex gap-2"><button type="button" onClick={()=>setRetry(n=>n+1)} className="rounded-lg bg-lcw-navy px-3 py-2 text-xs font-bold text-white">Retry preview</button><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Back to quotation</button></div>
+              {error}<div className="mt-3 flex gap-2"><button type="button" onClick={()=>setRetry(n=>n+1)} className="rounded-lg bg-lcw-navy px-3 py-2 text-xs font-bold text-white">Retry preview</button><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Back to editor</button></div>
             </div>
           )}
           {!loading && !error && blobUrl && (
