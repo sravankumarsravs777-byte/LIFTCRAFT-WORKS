@@ -156,20 +156,21 @@ function renderElevatorThreePagePdf(q:QuotationPdfData):string{
   function drawPage1Header(){
     const compName=(q.layout.company.name&&q.layout.company.name.trim())||'LIFTCRAFT WORKS (LCW)';
     const leftTitle=compName==='LIFTCRAFT WORKS'?'LIFTCRAFT WORKS (LCW)':compName;
-    txt(leftTitle,left,775,17.5,true,navy);
+    txt(leftTitle,left,775,Math.min(17.5,17.5*290/Math.max(1,width(leftTitle,17.5,true))),true,navy);
+    stream+=`q 76 0 0 25.5 ${left} 800 cm /Logo Do Q\n`;
     txtTracking('ELEVATOR SOLUTIONS',left,760,9,true,blue,0.8);
     txt('Sales \u2022 Installation \u2022 Modernization \u2022 Service & AMC',left,744,8.2,false,body);
 
     const boxW=192,boxH=47,boxX=right-boxW,boxBottom=743;
     rect(boxX,boxBottom,boxW,boxH,navy);
-    rightText('QUOTATION',right-12,768,17.5,true,white,boxW-24);
+    rightText(q.draft?'DRAFT QUOTATION':'QUOTATION',right-12,768,17.5,true,white,boxW-24);
     rightText('Elevator Supply & Installation',right-12,752,8.8,false,paleWhite,boxW-24);
 
     hLine(731,left,right,navy,1.4);
   }
 
   function startPage(isFirst=false){
-    stream='';
+    stream='q /GSWatermark gs 330 0 0 110.74 132.5 366 cm /Logo Do Q\n';
     if(isFirst){drawPage1Header();y=712;}
     else{y=792;}
   }
@@ -199,8 +200,8 @@ function renderElevatorThreePagePdf(q:QuotationPdfData):string{
   const commercialSec=byId.get('commercial');
 
   const getField=(sec:typeof projectSec,id:string)=>sec?.fields.find(f=>f.id===id)?.value?.trim()||'';
-  const projectLabel=getField(projectSec,'building')||getField(projectSec,'installation')||'';
-  const locationLabel=getField(projectSec,'location')||getField(projectSec,'address')||'';
+  const projectLabel=[getField(projectSec,'building'),getField(projectSec,'installation')].filter(Boolean).join(' / ');
+  const locationLabel=[...new Set([getField(projectSec,'location'),getField(projectSec,'address')].filter(Boolean))].join(' / ');
 
   // Two-column Customer + Metadata block
   const infoTop=y;
@@ -300,6 +301,11 @@ function renderElevatorThreePagePdf(q:QuotationPdfData):string{
       if(cfg)keyRows.splice(Math.min(1,keyRows.length),0,['Building Configuration',cfg]);
     }
   }
+  if(projectSec){
+    for(const f of projectSec.fields){
+      if(!['building','installation','location','address'].includes(f.id))pushKeyRow(f.label,f.value);
+    }
+  }
   if(doorsSec){
     for(const f of doorsSec.fields){
       pushKeyRow(specLabelOverrides[f.id]||f.label,f.value);
@@ -358,8 +364,8 @@ function renderElevatorThreePagePdf(q:QuotationPdfData):string{
     const preferredCols=['wallPanel','backPanel','flooringOption1','flooringOption2']
       .map(id=>cabinSec.fields.find(f=>f.id===id))
       .filter((f):f is NonNullable<typeof f>=>Boolean(f&&f.value.trim()));
-    const cabinCols=preferredCols.length>=2?preferredCols:cabinSec.fields.slice(0,4);
-    if(cabinCols.length>=2){
+    const cabinCols=preferredCols.length?preferredCols:cabinSec.fields.slice(0,4);
+    if(cabinCols.length){
       const colW=W/cabinCols.length;
       const cellLines=cabinCols.map(c=>wrap(c.value,colW-12,8.8,false));
       const rowH=Math.max(23,Math.max(...cellLines.map(cl=>cl.length))*11.5+11);
@@ -590,6 +596,19 @@ function renderElevatorThreePagePdf(q:QuotationPdfData):string{
     y-=bodyH+8;
   }
 
+  // Keep selected exclusions, responsibilities and any additional commercial fields.
+  if(commercialSec){
+    const extra=commercialSec.fields.filter(f=>!['payment','warranty','amc','delivery','installationSchedule'].includes(f.id));
+    if(extra.length){
+      ensureSpace(44);y-=sectionBanner('Commercial Conditions')+5;
+      for(const f of extra){
+        const lines=wrap(f.label+': '+f.value,W-18,9.2,false);
+        for(const line of lines){if(y-16<bottom){finishPage();startPage(false);}txt(line,left+8,y-10,9.2,false,body);y-=15;}
+        y-=4;
+      }
+    }
+  }
+
   // ==================== PAGE 3 ====================
   finishPage();
   startPage(false);
@@ -655,6 +674,12 @@ function renderElevatorThreePagePdf(q:QuotationPdfData):string{
     const pStr=`Page ${pageNum} of ${totalPages}`;
     const pw=width(pStr,8,false);
     cmds.push(`BT ${muted} rg /F1 8.00 Tf 1 0 0 1 ${(right-pw).toFixed(2)} 37.00 Tm (${esc(pStr)}) Tj ET`);
+    cmds.push(`q 49 0 0 16.44 ${left} 10 cm /Logo Do Q`);
+    const contact=`${compPhone} | ${compEmail} | ${compWeb}`;
+    const contactSize=Math.min(7,7*(W-60)/Math.max(1,width(contact,7)));
+    cmds.push(`BT ${muted} rg /F1 ${contactSize.toFixed(2)} Tf 1 0 0 1 ${left+58} 23 Tm (${esc(contact)}) Tj ET`);
+    cmds.push(`BT ${navy} rg /F2 7 Tf 1 0 0 1 ${left+58} 12 Tm (AMC SERVICE | 24/7 RESPONSE) Tj ET`);
+    if(q.draft)cmds.push(`BT ${muted} rg /F2 7 Tf 1 0 0 1 ${right-75} 12 Tm (${esc('DRAFT / v'+q.version)}) Tj ET`);
     return cmds;
   };
 

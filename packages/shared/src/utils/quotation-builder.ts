@@ -126,9 +126,8 @@ const DEFAULT_ELEVATOR_TERMS = [
   'Civil work (Shaft, Pit, Overhead) and Electrical provision are in customer scope.',
   'Final dimensions and technical details are subject to site survey and approved drawings.',
   'Any additional works not mentioned in this quotation will be charged extra.',
-  'Quotation is valid for 30 days from the date of issue.',
-  'Detailed terms and conditions are attached in Annexure - A.',
-  'GST will be charged extra as applicable.',
+  'Quotation validity is as stated on the first page.',
+  'GST is shown in the commercial offer.',
   'LCW reserves the right to revise the price due to changes in scope or specifications.',
 ].join('\n');
 
@@ -152,7 +151,7 @@ export const ELEVATOR_QUOTATION_PRESETS: Record<
     gstRatePercent: 18,
     items: [
       {
-        itemType: 'EQUIPMENT',
+        itemType: 'MATERIAL',
         description: 'Elevator Supply (6 Persons, SS 304 Cabin)',
         quantity: 1,
         unit: 'lot',
@@ -228,7 +227,7 @@ export const ELEVATOR_QUOTATION_PRESETS: Record<
     gstRatePercent: 18,
     items: [
       {
-        itemType: 'EQUIPMENT',
+        itemType: 'MATERIAL',
         description: 'Heavy-Duty Goods Elevator Supply (2000 kg, MS Reinforced Cabin)',
         quantity: 1,
         unit: 'lot',
@@ -304,7 +303,7 @@ export const ELEVATOR_QUOTATION_PRESETS: Record<
     gstRatePercent: 18,
     items: [
       {
-        itemType: 'EQUIPMENT',
+        itemType: 'MATERIAL',
         description: 'Gearless MRL Home Lift Supply (4 Persons, SS 304 Designer Cabin)',
         quantity: 1,
         unit: 'lot',

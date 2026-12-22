@@ -165,7 +165,7 @@ function QuotationsContent() {
   function changeDivision(next:BusinessDivision){if(next===division)return;divisionDrafts.current[division]=layout;const target=divisionDrafts.current[next]||freshQuoteLayout(next);setLayout({...target,company:layout.company,pricingMode:layout.pricingMode,includeScope:layout.includeScope,includeTerms:layout.includeTerms,includeSignature:layout.includeSignature,includeCustomerContact:layout.includeCustomerContact,engineeringReviewed:false});setDivision(next);setProjects([]);setProjectId('');}
   const [editingId, setEditingId] = useState<string|null>(null);
   const [submitting,setSubmitting] = useState(false);
-  const [draftPreview,setDraftPreview] = useState<Record<string,unknown>|null>(null);
+  const [generatingPdf,setGeneratingPdf] = useState(false);
   const [formError,setFormError] = useState('');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<DraftLine[]>([
@@ -254,7 +254,19 @@ function QuotationsContent() {
   }
   function validateThrough(last:number){for(let i=0;i<=last;i++){const message=stepError(i);if(message){setStep(i);setFormError(message);return false;}}setFormError('');return true;}
   function goStep(index:number){if(index<=step||validateThrough(index-1)){setFormError('');setStep(index);}}
-  function previewDraft(){if(validateThrough(3))setDraftPreview(payload());}
+  async function downloadDraftPdf(){
+    if(generatingPdf||!validateThrough(3))return;
+    setGeneratingPdf(true);
+    try{
+      const res=await authorizedFetch('/quotations/preview-pdf',{method:'POST',body:JSON.stringify(payload())});
+      if(!res.ok)throw new Error(await apiResponseError(res,'Unable to generate PDF'));
+      const blob=await res.blob();
+      if(!blob.size||!blob.type.includes('application/pdf'))throw new Error('Server did not return a PDF. Please retry.');
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');a.href=url;a.download='LCW-draft.pdf';document.body.appendChild(a);a.click();a.remove();
+      window.setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch(err){setFormError(err instanceof Error?err.message:'Unable to generate PDF');}finally{setGeneratingPdf(false);}
+  }
   async function handleCreate(e:React.FormEvent){
     e.preventDefault();if(submitting||!validateThrough(3))return;setSubmitting(true);setFormError('');
     try{const saved=await apiFetch<QuotationRecord>(editingId?'/quotations/'+editingId:'/quotations',{method:editingId?'PATCH':'POST',body:JSON.stringify(payload())});setCreateOpen(false);setSelected(saved);await loadData();}
@@ -594,7 +606,7 @@ function QuotationsContent() {
                 Quick-Fill 3-Page LCW Elevator Template
               </p>
               <p className="mt-0.5 text-[11px] text-slate-600">
-                Populate standard specs, safety features, scope, payment schedule &amp; terms (all fields remain editable):
+                Example specifications, prices and terms — verify and edit before issuing:
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {(['passenger', 'goods', 'home'] as ElevatorQuotationPresetKey[]).map((key) => (
@@ -761,7 +773,7 @@ function QuotationsContent() {
             <button type="button" onClick={()=>goStep(step-1)} disabled={step===0} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-lcw-navy disabled:opacity-40">← Back</button>
             <div className="flex flex-wrap gap-2">
               <button type="submit" disabled={submitting} className="rounded-lg border border-lcw-navy px-4 py-2.5 text-sm font-bold text-lcw-navy hover:bg-slate-50 disabled:opacity-50">{submitting?'Saving…':'Save draft'}</button>
-              {step<3?<button type="button" onClick={()=>goStep(step+1)} className="rounded-lg bg-lcw-blue px-4 py-2.5 text-sm font-bold text-white hover:bg-lcw-navy">Continue to {stages[step+1]} →</button>:<button type="button" onClick={previewDraft} className="rounded-lg bg-lcw-blue px-4 py-2.5 text-sm font-bold text-white hover:bg-lcw-navy">Generate PDF</button>}
+              {step<3?<button type="button" onClick={()=>goStep(step+1)} className="rounded-lg bg-lcw-blue px-4 py-2.5 text-sm font-bold text-white hover:bg-lcw-navy">Continue to {stages[step+1]} →</button>:<button type="button" onClick={downloadDraftPdf} disabled={generatingPdf||submitting} className="rounded-lg bg-lcw-blue px-4 py-2.5 text-sm font-bold text-white hover:bg-lcw-navy disabled:opacity-50">{generatingPdf?'Generating…':'Generate & download PDF'}</button>}
             </div>
           </div>
         </form>
@@ -965,7 +977,6 @@ function QuotationsContent() {
         )}
       </Modal>
 
-      <PdfPreviewModal topLevel open={Boolean(draftPreview)} title="Draft PDF preview" fileName="LCW-draft.pdf" previewEndpoint="/quotations/preview-pdf" previewPayload={draftPreview||undefined} onClose={()=>setDraftPreview(null)}/>
       <PdfPreviewModal
         topLevel
         open={Boolean(previewDoc)}

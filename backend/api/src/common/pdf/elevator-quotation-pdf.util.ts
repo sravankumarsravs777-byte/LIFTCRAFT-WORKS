@@ -11,6 +11,7 @@ import PDFDocument from 'pdfkit';
 export interface ElevatorQuotationPdfInput {
   quotationCode: string;
   version: number;
+  draft?: boolean;
   title: string;
   customer: {
     name: string;
@@ -102,6 +103,7 @@ function formatValidity(
 
 export async function renderElevatorQuotationPdfBuffer(
   input: ElevatorQuotationPdfInput,
+  assets: { logo?: Buffer; watermark?: Buffer } = {},
 ): Promise<Buffer> {
   const layout = input.layout || freshQuoteLayout('LIFTS_ELEVATORS');
   const allVisible = visibleQuoteSections(layout);
@@ -137,6 +139,17 @@ export async function renderElevatorQuotationPdfBuffer(
     doc.on('error', reject);
 
     let y = TOP_START;
+    const drawWatermark = () => {
+      const logo = assets.watermark || assets.logo;
+      if (!logo) return;
+      const oldX=doc.x, oldY=doc.y;
+      doc.save().opacity(0.055);
+      doc.image(logo,(PAGE_W-330)/2,(PAGE_H-110)/2,{fit:[330,110],align:'center',valign:'center'});
+      doc.restore();
+      doc.x=oldX;doc.y=oldY;
+    };
+    drawWatermark();
+    doc.on('pageAdded', drawWatermark);
 
     const addNewPage = () => {
       doc.addPage();
@@ -169,6 +182,7 @@ export async function renderElevatorQuotationPdfBuffer(
       compName === 'LIFTCRAFT WORKS' ? 'LIFTCRAFT WORKS (LCW)' : compName;
 
     doc.save();
+    if(assets.logo)doc.image(assets.logo,LEFT,15,{fit:[76,27]});
     doc
       .fillColor(NAVY)
       .font('Helvetica-Bold')
@@ -200,8 +214,8 @@ export async function renderElevatorQuotationPdfBuffer(
     doc
       .fillColor('#FFFFFF')
       .font('Helvetica-Bold')
-      .fontSize(17.5)
-      .text('QUOTATION', boxX + 10, y + 10, {
+      .fontSize(input.draft ? 13 : 17.5)
+      .text(input.draft?'DRAFT QUOTATION':'QUOTATION', boxX + 10, y + 10, {
         width: boxW - 22,
         align: 'right',
       });
@@ -288,9 +302,9 @@ export async function renderElevatorQuotationPdfBuffer(
     }
 
     const projectLabel =
-      getField(projectSec, 'building') || getField(projectSec, 'installation');
+      [getField(projectSec,'building'),getField(projectSec,'installation')].filter(Boolean).join(' / ');
     const locationLabel =
-      getField(projectSec, 'location') || getField(projectSec, 'address');
+      [...new Set([getField(projectSec,'location'),getField(projectSec,'address')].filter(Boolean))].join(' / ');
 
     const metaRows: Array<[string, string, boolean]> = [
       ['Quotation No.', input.quotationCode, true],
@@ -386,6 +400,7 @@ export async function renderElevatorQuotationPdfBuffer(
         if (cfg) keyRows.splice(Math.min(1, keyRows.length), 0, ['Building Configuration', cfg]);
       }
     }
+    if(projectSec){for(const f of projectSec.fields){if(!['building','installation','location','address'].includes(f.id))pushSpec(f.label,f.value);}}
     if (doorsSec) {
       for (const f of doorsSec.fields) {
         pushSpec(specLabelMap[f.id] || f.label, f.value);
@@ -463,8 +478,8 @@ export async function renderElevatorQuotationPdfBuffer(
       ]
         .map((id) => cabinSec.fields.find((f) => f.id === id))
         .filter((f): f is NonNullable<typeof f> => Boolean(f && f.value.trim()));
-      const cols = preferred.length >= 2 ? preferred : cabinSec.fields.slice(0, 4);
-      if (cols.length >= 2) {
+      const cols = preferred.length ? preferred : cabinSec.fields.slice(0, 4);
+      if (cols.length) {
         const cw = W / cols.length;
         const rowH = 24;
         ensureSpace(27 + 20 + rowH + 6);
@@ -495,6 +510,18 @@ export async function renderElevatorQuotationPdfBuffer(
       }
     }
 
+    const knownIds=new Set(['project','elevator','cabin','doors','safety','hoistway','components','commercial']);
+    for(const section of allVisible.filter(sec=>!knownIds.has(sec.id))){
+      ensureSpace(45);drawBanner(section.title);
+      for(const field of section.fields){
+        doc.font('Helvetica').fontSize(9);
+        const line=normalizeText(field.label+': '+field.value);
+        const height=doc.heightOfString(line,{width:W-16})+8;
+        ensureSpace(height);
+        doc.fillColor(BODY).text(line,LEFT+8,y,{width:W-16});
+        y+=height;
+      }
+    }
     // ==================== PAGE 2 ====================
     addNewPage();
 
@@ -741,6 +768,12 @@ export async function renderElevatorQuotationPdfBuffer(
             });
         });
         y += descH + 12;
+      }else{
+        doc.font('Helvetica').fontSize(9);
+        const h=doc.heightOfString(normalizeText(paymentField),{width:W-16})+12;
+        ensureSpace(h);
+        doc.fillColor(BODY).text(normalizeText(paymentField),LEFT+8,y+5,{width:W-16});
+        y+=h;
       }
     }
 
@@ -789,6 +822,16 @@ export async function renderElevatorQuotationPdfBuffer(
       y += bodyH + 8;
     }
 
+    const otherCommercial=commercialSec?.fields.filter(f=>!['payment','warranty','amc','delivery','installationSchedule'].includes(f.id))||[];
+    if(otherCommercial.length){
+      ensureSpace(45);drawBanner('Commercial Conditions');
+      for(const field of otherCommercial){
+        const line=normalizeText(field.label+': '+field.value);
+        doc.font('Helvetica').fontSize(9);
+        const h=doc.heightOfString(line,{width:W-16})+8;
+        ensureSpace(h);doc.fillColor(BODY).text(line,LEFT+8,y,{width:W-16});y+=h;
+      }
+    }
     // ==================== PAGE 3 ====================
     addNewPage();
 
@@ -850,6 +893,16 @@ export async function renderElevatorQuotationPdfBuffer(
         { width: W - 28 },
       );
 
+    y+=cBoxH+18;
+    if(layout.includeSignature){
+      ensureSpace(44);
+      const sigW=(W-24)/2;
+      doc.lineWidth(0.75).moveTo(LEFT,y+12).lineTo(LEFT+sigW,y+12).stroke(MUTED);
+      doc.moveTo(LEFT+sigW+24,y+12).lineTo(RIGHT,y+12).stroke(MUTED);
+      doc.fillColor(BODY).font('Helvetica-Bold').fontSize(8.7)
+        .text('Client acceptance / seal & date',LEFT,y+18,{width:sigW})
+        .text('LCW authorized signatory / date',LEFT+sigW+24,y+18,{width:sigW});
+    }
     // Stamp consistent Page X of Y footer across every generated page
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i += 1) {
@@ -875,6 +928,11 @@ export async function renderElevatorQuotationPdfBuffer(
           width: W,
           align: 'right',
         });
+      if(assets.logo)doc.image(assets.logo,LEFT,PAGE_H-28,{fit:[42,14]});
+      const footerContact=normalizeText(`${compPhone} | ${compEmail} | ${compWeb} | AMC SERVICE | 24/7 RESPONSE${input.draft?' | DRAFT / v'+input.version:''}`);
+      doc.font('Helvetica').fontSize(6.5);
+      const footerSize=Math.min(6.5,6.5*(W-48)/Math.max(1,doc.widthOfString(footerContact)));
+      doc.fillColor(MUTED).fontSize(footerSize).text(footerContact,LEFT+48,PAGE_H-28,{width:W-48,lineBreak:false});
       doc.restore();
     }
 

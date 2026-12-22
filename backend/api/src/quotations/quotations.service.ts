@@ -761,10 +761,13 @@ export class QuotationsService {
           .filter(Boolean)
       : termsDefaults.quotationTerms;
 
-    if (q.division === BusinessDivision.LIFTS_ELEVATORS) {
+    const payment=q.paymentSettingsSnapshot as ResolvedPdfPaymentSnapshot | undefined;
+    const needsLegacyPayment=Boolean(payment&&(payment.showBankDetails||payment.showUpiQr||payment.showUpiId||payment.showPaymentInstructions||payment.signatureStorageKey||payment.sealStorageKey));
+    if (q.division === BusinessDivision.LIFTS_ELEVATORS && q.layout && !needsLegacyPayment && !q.otherCharges && !q.roundOff && !(q.items||[]).some(item=>item.discountPercent||item.hsnSac)) {
       const buffer = await this.lcwPdfService.generateElevatorQuotationPdf({
         quotationCode: q.quotationCode,
         version: q.version || 1,
+        draft: q.isDraft,
         title: q.title,
         customer: {
           name: customer?.name || 'Customer',
@@ -908,6 +911,7 @@ export class QuotationsService {
       return this.lcwPdfService.generateElevatorQuotationPdf({
         quotationCode: 'PREVIEW',
         version: 1,
+        draft: true,
         title: dto.title?.trim() || proj?.title || 'Elevator Quotation',
         customer: {
           name: customerSnapshot?.name || 'Customer',

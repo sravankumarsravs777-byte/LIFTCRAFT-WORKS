@@ -423,7 +423,7 @@ export class LcwPdfService {
   async generateElevatorQuotationPdf(
     input: ElevatorQuotationPdfInput,
   ): Promise<Buffer> {
-    return renderElevatorQuotationPdfBuffer(input);
+    return renderElevatorQuotationPdfBuffer(input,{logo:this.getLogoBuffer(),watermark:this.getLogoBuffer()});
   }
 
   async generateDocumentPdf(payload: LcwPdfRenderPayload): Promise<Buffer> {

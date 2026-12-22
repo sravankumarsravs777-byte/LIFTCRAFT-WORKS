@@ -49,6 +49,10 @@ describe('Dynamic quotation content',()=>{
     expect(pdf).toContain('Page 3 of 3');
     expect(pdf).toContain('Client acceptance / seal & date');
     expect(pdf).toContain('LCW authorized signatory / date');
+    expect(pdf).toContain('/GSWatermark gs');
+    expect(pdf).toContain('/Logo Do');
+    expect(pdf).toContain('AMC SERVICE | 24/7 RESPONSE');
+    expect(pdf).toContain('DRAFT QUOTATION');
 
     // Non-elevator division quotations preserve the branded legacy header/footer untouched
     const cctvLayout=freshQuoteLayout('CCTV_SECURITY');
@@ -61,6 +65,7 @@ describe('Dynamic quotation content',()=>{
   it('generates exact 3-page A4 Elevator Quotation PDFs for Passenger, Goods, and Home Lift presets',()=>{
     for(const presetKey of ['passenger','goods','home'] as const){
       const preset=buildElevatorPresetQuotation(presetKey);
+      expect(preset.items.every(item=>['SERVICE','MATERIAL','LABOUR','ADDITIONAL'].includes(item.itemType))).toBe(true);
       const price=computeQuotePrice(preset.items, 0, preset.gstRatePercent);
       const pdf=renderQuotationPdf({
         quotationCode:'LCW/QTN/2026/0124',
@@ -97,6 +102,18 @@ describe('Dynamic quotation content',()=>{
       expect(pdf).toContain('Terms & Conditions \\(Summary\\)');
       expect(pdf).not.toContain('Client acceptance / seal & date');
     }
+  });
+  it('retains selected additional project and commercial fields',()=>{
+    const q=example();
+    const project=q.layout.sections.find(s=>s.id==='project')!;
+    project.fields.find(f=>f.id==='quantity')!.value='Two lifts';
+    const commercial=q.layout.sections.find(s=>s.id==='commercial')!;
+    commercial.fields.find(f=>f.id==='exclusions')!.value='Civil work excluded';
+    commercial.fields.find(f=>f.id==='responsibilities')!.value='Customer to provide power';
+    const pdf=renderQuotationPdf(q);
+    expect(pdf).toContain('Two lifts');
+    expect(pdf).toContain('Civil work excluded');
+    expect(pdf).toContain('Customer to provide power');
   });
   it('calculates INR amounts and only shows the selected pricing mode',()=>{
     const q=example();
