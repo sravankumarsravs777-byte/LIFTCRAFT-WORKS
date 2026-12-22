@@ -28,6 +28,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
   const [mediaQueue, setMediaQueue] = useState<SyncMediaRow[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [lastResult, setLastResult] = useState<string | null>(null);
+  const [queueTab, setQueueTab] = useState<'PENDING'|'FAILED'|'SYNCED'>('PENDING');
   const [legacyDrafts, setLegacyDrafts] = useState(0);
 
   const loadQueue = useCallback(async () => {
@@ -51,6 +52,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
   }, [loadQueue]);
 
   async function handleSyncNow(operationIds?: string[]) {
+    if (syncing) return;
     setSyncing(true);
     setLastResult(null);
     const res = await syncEngine.syncNow({ pull: false, operationIds }).catch(() => null);
@@ -65,6 +67,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
         }),
       );
     }
+    if (!res) setLastResult('Sync could not complete. Your saved submissions are retained.');
     setSyncing(false);
   }
 
@@ -73,13 +76,17 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
     await handleSyncNow([operationId]);
   }
 
+  const failed = (o: SyncOperationRow) => [SyncStatus.FAILED, SyncStatus.RETRY_REQUIRED].includes(o.sync_status);
   const pendingOpsCount = ops.filter((o) => o.sync_status !== SyncStatus.SYNCED).length;
+  const failedCount = ops.filter(failed).length;
+  const completedCount = ops.filter(o => o.sync_status === SyncStatus.SYNCED).length;
+  const visibleOps = ops.filter(o => queueTab === 'SYNCED' ? o.sync_status === SyncStatus.SYNCED : queueTab === 'FAILED' ? failed(o) : o.sync_status !== SyncStatus.SYNCED && !failed(o));
   const pendingMediaCount = mediaQueue.filter((m) => m.sync_status !== SyncStatus.SYNCED).length;
 
   return (
     <View style={styles.container}>
       <FlatList
-        data={ops}
+        data={visibleOps}
         keyExtractor={(item) => item.operation_id}
         contentContainerStyle={[
           styles.list,
@@ -103,6 +110,9 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
                     : t('common.notYetSynced'),
                 })}
               </Text>
+              <View style={styles.summaryRow}>
+                {([['PENDING','Pending',pendingOpsCount-failedCount],['FAILED','Retry',failedCount],['SYNCED','Synced',completedCount]] as const).map(([key,label,count]) => <TouchableOpacity accessibilityRole="tab" accessibilityState={{selected:queueTab===key}} key={key} onPress={() => setQueueTab(key)} style={[styles.summaryTile,queueTab===key && styles.summarySelected]}><Text style={styles.summaryCount}>{count}</Text><Text style={styles.summaryLabel}>{label}</Text></TouchableOpacity>)}
+              </View>
               <Text style={styles.queueStats}>
                 {t('account.sync.stats', {
                   ops: pendingOpsCount,
@@ -123,6 +133,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
                 title={t('account.sync.syncNowBtn')}
                 onPress={() => handleSyncNow()}
                 loading={syncing}
+                disabled={pendingOpsCount === 0}
                 variant="blue"
               />
             </LcwCard>
@@ -180,6 +191,7 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
               )}
               {canRetry && (
                 <TouchableOpacity
+                  disabled={syncing}
                   onPress={() => handleRetryOne(item.operation_id)}
                   style={styles.retryBtn}
                 >
@@ -203,6 +215,11 @@ export function OfflineSyncStatusScreen({ navigation }: { navigation?: any }) {
 }
 
 const styles = StyleSheet.create({
+  summaryRow:{flexDirection:'row',gap:7,marginVertical:12},
+  summaryTile:{flex:1,borderRadius:10,backgroundColor:'#F0F5F8',padding:11,alignItems:'center',borderWidth:1,borderColor:'#DDE8EF'},
+  summarySelected:{borderColor:colors.SECONDARY_BLUE,backgroundColor:'#E5F4FB'},
+  summaryCount:{fontSize:22,fontWeight:'800',color:colors.PRIMARY_NAVY},
+  summaryLabel:{fontSize:12,color:colors.TEXT_MUTED,fontWeight:'600'},
   container: { flex: 1, backgroundColor: colors.LIGHT_BACKGROUND },
   list: { flexGrow: 1 },
   title: { fontSize: 18, fontWeight: '800', color: colors.PRIMARY_NAVY },
@@ -269,3 +286,4 @@ const styles = StyleSheet.create({
     color: colors.SECONDARY_BLUE,
   },
 });
+

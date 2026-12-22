@@ -37,6 +37,7 @@ export function LiquidAuthPanel({
           {LCW_BRAND.SHORT_NAME} {t('common.technician')}
         </Text>
       </View>
+      {!isTabletSplit && <Text style={styles.heading}>{mode === 'register' ? t('auth.register.accessTab') : mode === 'forgot' ? 'Reset PIN' : t('auth.login.signIn')}</Text>}
       <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel="Authentication Mode">
         {(['login', 'register'] as const).map((tab) => {
           const selected = mode === tab;
@@ -56,7 +57,8 @@ export function LiquidAuthPanel({
 }
 
 const styles = StyleSheet.create({
-  root: { backgroundColor: colors.PRIMARY_NAVY, paddingHorizontal: 20, paddingBottom: 20 },
+  heading: { color: '#FFFFFF', fontSize: 27, fontWeight: '800', marginBottom: 15 },
+  root: { backgroundColor: '#165379', paddingHorizontal: 20, paddingBottom: 20 },
   mobile: { width: '100%', borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
   tablet: { width: '36%', minHeight: '100%', paddingHorizontal: 24, justifyContent: 'center' },
   compact: { paddingHorizontal: 14 },
@@ -64,9 +66,10 @@ const styles = StyleSheet.create({
   logoCard: { width: 48, height: 48, borderRadius: 10, backgroundColor: colors.WHITE, justifyContent: 'center', alignItems: 'center' },
   logo: { width: 40, height: 40 },
   brandTitle: { color: colors.WHITE, fontSize: 20, fontWeight: '800', flex: 1 },
-  tabs: { flexDirection: 'row', gap: 4, borderRadius: 12, padding: 4, backgroundColor: '#23364E' },
+  tabs: { flexDirection: 'row', gap: 4, borderRadius: 12, padding: 4, backgroundColor: '#16486A' },
   tab: { flex: 1, borderRadius: 9, minHeight: 44, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
   tabSelected: { backgroundColor: colors.WHITE },
   tabLabel: { color: '#E5EDF8', fontSize: 13, fontWeight: '700', textAlign: 'center' },
   tabLabelSelected: { color: colors.PRIMARY_NAVY },
 });
+

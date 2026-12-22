@@ -137,6 +137,7 @@ export function JobDetailsScreen({
         )}
       </LcwCard>
 
+      <LcwCard><Text style={styles.gateTitle}>Work verification</Text><View style={{flexDirection:'row',alignItems:'center',gap:10,marginVertical:8}}><View style={{height:10,width:10,borderRadius:5,backgroundColor:isCompleted?'#16A34A':'#D97706'}}/><Text style={styles.gateSub}>{isCompleted?'Work completed':job.completion_review_status ? 'Supervisor review: '+job.completion_review_status.replace(/_/g,' ') : 'Work not yet reviewed'}</Text></View><Text style={styles.gateSub}>Customer sign-off and supervisor verification are recorded before completion.</Text></LcwCard>
       <LcwButton title={t('nav.paymentSlips')} variant="outline" onPress={() => navigation.navigate('PaymentSlips', { projectCode: job.project_code })} />
 
       {canRespond && (
@@ -297,3 +298,4 @@ const styles = StyleSheet.create({
   actionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   actionGridItem: { width: '49%' },
 });
+

@@ -13,6 +13,7 @@ import { ProfileDetailsScreen } from '../screens/auth/ProfileDetailsScreen';
 import { RegistrationScreen } from '../screens/auth/RegistrationScreen';
 import { SplashScreen } from '../screens/auth/SplashScreen';
 import { VerificationStatusScreen } from '../screens/auth/VerificationStatusScreen';
+import { PerformanceScreen } from '../screens/jobs/PerformanceScreen';
 import { DashboardScreen } from '../screens/jobs/DashboardScreen';
 import { CustomersScreen } from '../screens/jobs/CustomersScreen';
 import { JobDetailsScreen } from '../screens/jobs/JobDetailsScreen';
@@ -143,6 +144,7 @@ export function RootNavigator() {
                 title: route?.params?.screenTitle || t('nav.myAssignedJobs'),
               })}
             />
+            <Stack.Screen name="Performance" component={PerformanceScreen as any} options={{title:'Performance'}} />
             <Stack.Screen
               name="SiteVisits"
               component={SiteVisitsScreen}
@@ -289,3 +291,4 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
 });
+

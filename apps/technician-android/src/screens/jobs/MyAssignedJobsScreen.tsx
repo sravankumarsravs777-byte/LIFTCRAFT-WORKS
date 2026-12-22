@@ -37,6 +37,7 @@ export function MyAssignedJobsScreen({
       division?: BusinessDivision;
       categoryFilter?: JobWorkCategory;
       screenTitle?: string;
+      initialHistory?: boolean;
     };
   };
 }) {
@@ -48,7 +49,9 @@ export function MyAssignedJobsScreen({
   const categoryFilter = route?.params?.categoryFilter || 'ALL';
 
   const [jobs, setJobs] = useState<CachedJobRow[]>([]);
-  const [filterTab, setFilterTab] = useState<'ACTIVE' | 'HISTORY' | 'ALL'>('ACTIVE');
+  const [filterTab, setFilterTab] = useState<'ACTIVE' | 'HISTORY' | 'ALL'>(route?.params?.initialHistory ? 'HISTORY' : 'ACTIVE');
+  const [workView, setWorkView] = useState<'PROJECTS' | 'JOBS'>(route?.params?.initialHistory ? 'JOBS' : 'PROJECTS');
+  const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
@@ -70,6 +73,7 @@ export function MyAssignedJobsScreen({
     if (filterTab === 'HISTORY' && item.status !== 'COMPLETED') return false;
     if (filterTab === 'ACTIVE' && item.status === 'COMPLETED') return false;
     if (divisionFilter && detectJobDivision(item) !== divisionFilter) return false;
+    if (projectFilter && item.project_code !== projectFilter) return false;
     if (!matchesJobWorkCategory(item, categoryFilter)) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -82,6 +86,14 @@ export function MyAssignedJobsScreen({
     return true;
   });
 
+  const orderedJobs = [...filteredJobs].sort((a,b) => {
+    const rank = (priority: string) => (({CRITICAL: 4, URGENT: 4, HIGH: 3, MEDIUM: 2, NORMAL: 2, LOW: 1} as Record<string, number>)[priority.toUpperCase()] || 0);
+    return rank(b.priority) - rank(a.priority);
+  });
+  const projectGroups = Array.from(orderedJobs.reduce((groups, job) => {
+    const key = job.project_code || job.id;
+    groups.set(key, [...(groups.get(key) || []), job]); return groups;
+  }, new Map<string, CachedJobRow[]>()).values());
   return (
     <View style={styles.container}>
       <View
@@ -109,6 +121,11 @@ export function MyAssignedJobsScreen({
           </Text>
         )}
 
+        <Text style={{fontSize:23,fontWeight:'800',color:colors.PRIMARY_NAVY,marginBottom:10}}>My work</Text>
+        <View style={styles.tabRow}>
+          {(['PROJECTS','JOBS'] as const).map(key => <TouchableOpacity key={key} accessibilityRole="tab" accessibilityState={{selected:workView===key}} onPress={() => {setWorkView(key); setProjectFilter(null);}} style={[styles.tabBtn, workView===key ? styles.tabBtnActive : styles.tabBtnInactive]}><Text style={[styles.tabLabel, workView===key ? styles.tabLabelActive : styles.tabLabelInactive]}>{key === 'PROJECTS' ? 'Projects' : 'Priority jobs'}</Text></TouchableOpacity>)}
+        </View>
+        {projectFilter && <TouchableOpacity onPress={() => {setProjectFilter(null); setWorkView('PROJECTS');}}><Text style={{color:colors.SECONDARY_BLUE,paddingVertical:10}}>‹ {projectFilter} · All projects</Text></TouchableOpacity>}
         <TextInput
           value={search}
           onChangeText={setSearch}
@@ -153,7 +170,7 @@ export function MyAssignedJobsScreen({
       <FlatList
         key={`jobs-cols-${jobColumns}`}
         numColumns={jobColumns}
-        data={filteredJobs}
+        data={workView === 'PROJECTS' ? projectGroups.map(group => group[0]) : orderedJobs}
         keyExtractor={(item) => item.id}
         columnWrapperStyle={jobColumns > 1 ? { gap: 12 } : undefined}
         contentContainerStyle={[
@@ -183,6 +200,10 @@ export function MyAssignedJobsScreen({
         }
         renderItem={({ item }) => {
           const division = detectJobDivision(item);
+          if (workView === 'PROJECTS') {
+            const group = projectGroups.find(g => g[0].id === item.id) || [item];
+            return <TouchableOpacity style={jobColumns > 1 ? styles.gridItem : undefined} onPress={() => {setProjectFilter(item.project_code || null); setWorkView('JOBS');}}><LcwCard style={styles.jobCard}><View style={styles.rowTop}><LcwTileIcon name="sites" size={38}/><LcwBadge text={item.priority}/></View><Text style={styles.title}>{item.project_code || item.title}</Text><Text style={styles.divTag}>{formatStatusLabel(division,t)} · {group.length} job{group.length === 1 ? '' : 's'}</Text><Text style={styles.proj}>{group.filter(j => j.status === 'COMPLETED').length} completed</Text></LcwCard></TouchableOpacity>;
+          }
           return (
             <TouchableOpacity
               style={jobColumns > 1 ? styles.gridItem : undefined}
@@ -286,3 +307,4 @@ const styles = StyleSheet.create({
   proj: { fontSize: 12, color: colors.TEXT_MUTED },
   empty: { fontSize: 13, color: colors.TEXT_MUTED, textAlign: 'center' },
 });
+

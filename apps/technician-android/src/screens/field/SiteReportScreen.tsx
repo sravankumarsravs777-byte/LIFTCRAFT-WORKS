@@ -39,6 +39,7 @@ export function SiteReportScreen({
   const [saving, setSaving] = useState(false);
 
   async function handleSubmit() {
+    if(saving)return;
     setErrorMsg(null);
     if (!summary.trim()) {
       setErrorMsg(t('field.siteReport.missingSummary'));
@@ -136,7 +137,7 @@ export function SiteReportScreen({
           placeholder={t('field.siteReport.signatoryMobilePlaceholder')}
         />
 
-        {reportType === 'COMPLETION_REPORT' && <Text style={styles.title}>Customer confirms work; supervisor reviews before completion.</Text>}
+        {reportType === 'COMPLETION_REPORT' && <View style={{backgroundColor:'#E4F2F8',borderRadius:12,padding:12,marginBottom:14}}><Text style={{fontWeight:'800',color:colors.PRIMARY_NAVY,fontSize:16}}>Customer sign-off</Text><Text style={{color:colors.TEXT_BODY,fontSize:13,marginTop:4}}>Customer confirms work; supervisor reviews before completion.</Text></View>}
         <LcwSignaturePad onSignatureChange={setSignature} />
 
         <LcwInput
@@ -185,3 +186,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
+

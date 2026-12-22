@@ -193,6 +193,8 @@ export function LiquidAuthScreen({
 
   // Login form state
   const [identifier, setIdentifier] = useState('');
+  const [loginStep, setLoginStep] = useState<1 | 2>(1);
+  const [registrationStep, setRegistrationStep] = useState(1);
   const [loginMobileError, setLoginMobileError] = useState<string | null>(null);
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -302,6 +304,9 @@ export function LiquidAuthScreen({
       setLoginError(null);
       setRegError(null);
       setMode(nextMode);
+      setLoginStep(1);
+      setLoginPassword('');
+      setShowLoginPassword(false);
       scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion });
 
       if (reduceMotion) {
@@ -333,6 +338,8 @@ export function LiquidAuthScreen({
   // Android hardware back returns from Create Account / Recovery to Sign In
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (mode === 'login' && loginStep === 2) { setLoginStep(1); setLoginPassword(''); setShowLoginPassword(false); return true; }
+      if (mode === 'register' && registerTab === 'request' && !submittedRequest && registrationStep > 1) { setRegistrationStep(step => step - 1); setRegError(null); return true; }
       if (mode !== 'login') {
         switchMode('login');
         return true;
@@ -340,7 +347,7 @@ export function LiquidAuthScreen({
       return false;
     });
     return () => sub.remove();
-  }, [mode, switchMode]);
+  }, [mode, switchMode, loginStep, registerTab, submittedRequest, registrationStep]);
 
   async function applyServerUrl(targetUrl: string) {
     if (!canConfigureServer) return;
@@ -390,6 +397,27 @@ export function LiquidAuthScreen({
 
     setVal(digitsOnly);
     setFieldErr(nextError);
+  }
+
+  function advanceLogin() {
+    const check = parseLoginIdentifier(identifier);
+    if (!check.valid) { setLoginMobileError(check.message); return; }
+    setLoginMobileError(null); setLoginError(null); setLoginStep(2);
+  }
+
+  function advanceRegistration() {
+    setRegError(null);
+    if (registrationStep === 1 && (!firstName.trim() || !lastName.trim() || !regEmail.trim() || !isValidOptionalEmail(regEmail.trim()) || !parseLoginIdentifier(regMobile).valid || (emergencyContact && !parseLoginIdentifier(emergencyContact).valid))) {
+      setRegError('Enter your name, valid email and mobile number.'); return;
+    }
+    if (registrationStep === 2 && (address.trim().length < 5 || !preferredDepartment || !experienceYears.trim() || experienceError)) {
+      setRegError('Enter address, department and experience.'); return;
+    }
+    if (registrationStep === 3 && (!registrationPhotos.PROFILE_PHOTO || !registrationPhotos.IDENTITY_FRONT || !registrationPhotos.IDENTITY_BACK)) {
+      setRegError('Select your profile photo and both identity photos.'); return;
+    }
+    setRegistrationStep(step => Math.min(step + 1, 4));
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
   }
 
   async function handleLoginSubmit() {
@@ -473,7 +501,7 @@ export function LiquidAuthScreen({
       setSubmittedRequest(response.request);
       await persistRegistration(response.request, response.claimToken);
       setRegistrationPhotos({});
-      setRegPin(''); setRegConfirmPin('');
+      setRegPin(''); setRegConfirmPin(''); setRegistrationStep(1);
       if (response.deviceSecret) {
         await saveRegistrationDevicePin(response.request.mobile, response.deviceSecret);
       } else {
@@ -663,6 +691,11 @@ export function LiquidAuthScreen({
                       </View>
                     )}
 
+                    <Text style={styles.stepCaption}>{loginStep === 1 ? '1 of 2 · Mobile number' : '2 of 2 · Secure PIN'}</Text>
+                    <View style={styles.stepTrack}><View style={[styles.stepFill, { flex: loginStep }]} /><View style={{ flex: 2 - loginStep }} /></View>
+                    <Text style={styles.formTitle}>{loginStep === 1 ? 'Enter your mobile number' : 'Enter your secure PIN'}</Text>
+                    <Text style={styles.formSubtitle}>{loginStep === 1 ? 'Use your registered number.' : '+91 ' + identifier}</Text>
+                    {loginStep === 1 ? <>
                     <IndianMobileField
                       label={t('auth.login.identifierLabel')}
                       value={identifier}
@@ -676,6 +709,10 @@ export function LiquidAuthScreen({
                       accessibilityHint={t('auth.login.identifierHelper')}
                     />
 
+                    <TouchableOpacity style={styles.primaryButton} accessibilityRole="button" accessibilityLabel="Continue" onPress={advanceLogin}><Text style={styles.primaryButtonText}>Continue</Text></TouchableOpacity>
+                    <TouchableOpacity style={styles.bottomSwitchRow} onPress={() => switchMode('forgot')}><Text style={styles.inlineLinkText}>Forgot PIN?</Text></TouchableOpacity>
+                    </> : <>
+                    <TouchableOpacity style={styles.bottomSwitchRow} onPress={() => { setLoginStep(1); setLoginPassword(''); setShowLoginPassword(false); setLoginError(null); }}><Text style={styles.inlineLinkText}>Change mobile number</Text></TouchableOpacity>
                     <PasswordField
                       label="6-digit PIN"
                       pinMode
@@ -744,6 +781,7 @@ export function LiquidAuthScreen({
                       )}
                     </TouchableOpacity>
 
+                    </>}
                     <TouchableOpacity
                       onPress={() => switchMode('register')}
                       accessibilityRole="button"
@@ -885,6 +923,7 @@ export function LiquidAuthScreen({
                         {submittedRequest ? (
                           <View style={styles.pendingCard}>
                             <View style={styles.pendingHeaderRow}>
+                              <View style={{width:40,height:40,borderRadius:20,backgroundColor:submittedRequest.status === 'APPROVED' ? '#E4F8ED' : submittedRequest.status === 'REJECTED' ? '#FDECEC' : '#FFF4D9',alignItems:'center',justifyContent:'center'}}><Text style={{fontSize:22,fontWeight:'800',color:submittedRequest.status === 'APPROVED' ? '#16834C' : submittedRequest.status === 'REJECTED' ? '#B91C1C' : '#A87816'}}>{submittedRequest.status === 'APPROVED' ? '✓' : submittedRequest.status === 'REJECTED' ? '×' : '!'}</Text></View>
                               <Text style={styles.pendingTitle}>
                                 {duplicateNotice
                                   ? 'Existing Request Found'
@@ -951,6 +990,10 @@ export function LiquidAuthScreen({
                           </View>
                         ) : (
                           <>
+                            <Text style={styles.stepCaption}>Step {registrationStep} of 4</Text>
+                            <View style={styles.stepTrack}><View style={[styles.stepFill, {flex: registrationStep}]} /><View style={{flex: 4-registrationStep}} /></View>
+                            <Text style={[styles.formTitle, {marginBottom: 16}]}>{['Personal details','Work details','Verification photos','Create secure PIN'][registrationStep-1]}</Text>
+                            {registrationStep === 1 && <>
                             <View
                               style={[
                                 styles.nameRow,
@@ -1078,6 +1121,8 @@ export function LiquidAuthScreen({
                               accessibilityLabel="Emergency Contact Mobile"
                             />
 
+                            </>}
+                            {registrationStep === 2 && <>
                             <View style={styles.fieldGroup}>
                               <Text style={styles.fieldLabel}>
                                 {t('auth.register.addressLabel')}
@@ -1160,14 +1205,18 @@ export function LiquidAuthScreen({
                               )}
                             </View>
 
-                            <PasswordField label="Create 6-digit PIN" value={regPin} onChangeText={text => setRegPin(text.replace(/\D/g, '').slice(0, 6))} pinMode placeholder="Enter six digits" visible={showRegPin} onToggleVisible={() => setShowRegPin(v => !v)} textContentType="newPassword" />
-                            <PasswordField label="Confirm PIN" value={regConfirmPin} onChangeText={text => setRegConfirmPin(text.replace(/\D/g, '').slice(0, 6))} pinMode placeholder="Re-enter PIN" visible={showRegConfirmPin} onToggleVisible={() => setShowRegConfirmPin(v => !v)} textContentType="newPassword" />
+                            </>}
+                            {registrationStep === 3 && <>
                             <Text style={styles.fieldLabel}>Verification photos</Text>
                             <Text style={styles.fieldLabel}>Identity proof (masked Aadhaar or another ID)</Text>
                             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                               {['AADHAAR', 'VOTER_ID', 'DRIVING_LICENCE', 'PASSPORT'].map(value => <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked: identityType === value}} onPress={() => setIdentityType(value)} style={{ borderWidth: 1, borderRadius: 8, padding: 8, borderColor: identityType === value ? colors.SECONDARY_BLUE : '#CBD5E1' }}><Text>{value === 'AADHAAR' ? 'Masked Aadhaar' : value.replace(/_/g, ' ')}</Text></TouchableOpacity>)}
                             </View>
                             {([['PROFILE_PHOTO','Profile photo'],['IDENTITY_FRONT','ID front'],['IDENTITY_BACK','ID back']] as const).map(([slot,label]) => <View key={slot} style={{ paddingVertical: 8 }}><Text style={styles.fieldLabel}>{label}{registrationPhotos[slot] ? ' ✓' : ' *'}</Text><View style={{flexDirection:'row',gap:14}}><TouchableOpacity onPress={() => chooseRegistrationPhoto(slot,true)}><Text style={styles.inlineLinkText}>Camera</Text></TouchableOpacity><TouchableOpacity onPress={() => chooseRegistrationPhoto(slot,false)}><Text style={styles.inlineLinkText}>Gallery</Text></TouchableOpacity></View></View>)}
+                            </>}
+                            {registrationStep === 4 && <>
+                            <PasswordField label="Create 6-digit PIN" value={regPin} onChangeText={text => setRegPin(text.replace(/\D/g, '').slice(0, 6))} pinMode placeholder="Enter six digits" visible={showRegPin} onToggleVisible={() => setShowRegPin(v => !v)} textContentType="newPassword" />
+                            <PasswordField label="Confirm PIN" value={regConfirmPin} onChangeText={text => setRegConfirmPin(text.replace(/\D/g, '').slice(0, 6))} pinMode placeholder="Re-enter PIN" visible={showRegConfirmPin} onToggleVisible={() => setShowRegConfirmPin(v => !v)} textContentType="newPassword" />
                             <View style={styles.consentRow}>
                               <TouchableOpacity
                                 onPress={() => setTermsAccepted((v) => !v)}
@@ -1245,7 +1294,10 @@ export function LiquidAuthScreen({
                                   {t('auth.register.submitRequest')}
                                 </Text>
                               )}
-                            </TouchableOpacity>
+                            </TouchableOpacity>                            </>}
+                            {registrationStep < 4 && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Continue registration" onPress={advanceRegistration} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Continue</Text></TouchableOpacity>}
+                            {registrationStep > 1 && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Previous registration step" disabled={regLoading} onPress={() => {setRegistrationStep(step => step - 1); setRegError(null);}} style={styles.bottomSwitchRow}><Text style={styles.inlineLinkText}>Back</Text></TouchableOpacity>}
+
                           </>
                         )}
                       </>
@@ -1386,6 +1438,9 @@ export function LiquidAuthScreen({
 }
 
 const styles = StyleSheet.create({
+  stepCaption: {color: colors.SECONDARY_BLUE, fontSize: 12, fontWeight: '700', marginBottom: 8},
+  stepTrack: {height: 5, backgroundColor: '#DFEBF2', borderRadius: 6, marginBottom: 18, flexDirection: 'row', overflow: 'hidden'},
+  stepFill: {backgroundColor: colors.SECONDARY_BLUE},
   root: {
     flex: 1,
     backgroundColor: colors.LIGHT_BACKGROUND,
@@ -1950,4 +2005,5 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
+
 

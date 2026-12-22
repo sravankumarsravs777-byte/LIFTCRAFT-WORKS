@@ -50,6 +50,7 @@ export function PaymentSlipsScreen({ navigation, route }: { navigation: any; rou
   for (const slip of data?.items || []) {
     projects.set(slip.projectCode, [...(projects.get(slip.projectCode) || []), slip]);
   }
+  const visiblePaidPaise = (data?.items || []).filter(row => row.status === 'ISSUED').reduce((total,row) => total + row.amountPaise,0);
   return (
     <LcwScreenContainer footer={<LcwBottomNav activeTab="PAYMENTS" navigation={navigation} />}>
       <View style={styles.intro}>
@@ -63,6 +64,7 @@ export function PaymentSlipsScreen({ navigation, route }: { navigation: any; rou
       {!loaded && <LcwButton title={t('paymentSlips.load')} onPress={() => void refresh()} loading={busy} />}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
+      {loaded && <View style={styles.totalCard}><Text style={styles.totalLabel}>Issued payments · current page</Text><Text style={styles.totalValue}>₹{(visiblePaidPaise/100).toLocaleString('en-IN', {minimumFractionDigits:2,maximumFractionDigits:2})}</Text><Text style={styles.totalLabel}>{projects.size} projects · {data?.items.length || 0} slips</Text></View>}
       {loaded && projects.size === 0 && <LcwCard><Text style={styles.sub}>{t('paymentSlips.empty')}</Text></LcwCard>}
       {Array.from(projects.entries()).map(([code, slips]) => (
         <View key={code} style={styles.group}>
@@ -92,6 +94,9 @@ export function PaymentSlipsScreen({ navigation, route }: { navigation: any; rou
 }
 
 const styles = StyleSheet.create({
+  totalCard:{backgroundColor:'#165379',borderRadius:16,padding:18,marginBottom:12},
+  totalLabel:{color:'#D4EAF4',fontSize:13,fontWeight:'600'},
+  totalValue:{fontSize:30,fontWeight:'800',color:'#FFFFFF',marginVertical:5},
   intro: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 17 },
   heading: { fontSize: 23, fontWeight: '800', color: colors.PRIMARY_NAVY },
   sub: { fontSize: 12, color: '#64748B', lineHeight: 18 },
@@ -115,3 +120,4 @@ const styles = StyleSheet.create({
   error: { color: '#B91C1C', fontSize: 13, paddingVertical: 8 },
   notice: { color: '#166534', fontSize: 13, paddingVertical: 8 },
 });
+

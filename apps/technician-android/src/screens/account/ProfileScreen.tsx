@@ -115,6 +115,7 @@ export function ProfileScreen({ navigation }: { navigation?: any }) {
         ) : undefined
       }
     >
+      {navigation && <LcwButton title='Work performance' variant='outline' onPress={() => navigation.navigate('Performance')} />}
       <LcwCard>
         <Text style={styles.code}>{session?.technicianCode}</Text>
         <Text style={styles.name}>
@@ -327,3 +328,4 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
 });
+

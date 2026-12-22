@@ -20,7 +20,7 @@ jest.mock('@react-native-community/geolocation', () => ({
 
 jest.mock('react-native-image-picker', () => ({
   launchCamera: jest.fn(),
-  launchImageLibrary: jest.fn(),
+  launchImageLibrary: jest.fn(async () => ({ assets: [{uri:'file:///test-photo.jpg',fileName:'test-photo.jpg',type:'image/jpeg'}] })),
 }));
 
 jest.mock('react-native-safe-area-context', () => {
@@ -36,6 +36,7 @@ jest.mock('react-native-safe-area-context', () => {
 const mockSecureMap = new Map<string, string>();
 jest.mock('../src/services/secure-storage', () => ({
   secureStorage: {
+    isDeviceBacked: () => true,
     setItem: jest.fn(async (k: string, v: string) => {
       mockSecureMap.set(k, v);
     }),
@@ -552,6 +553,16 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
 
     expect(collectText(tree.root)).toContain('🇮🇳 +91');
 
+    // Step one validates locally; PIN is only displayed after a valid mobile.
+    expect(tree.root.findAllByType(TextInput).find(i => i.props.accessibilityLabel === '6-digit PIN')).toBeUndefined();
+    await ReactTestRenderer.act(async () => {
+      findButtonByText(tree.root,'Continue').props.onPress();
+    });
+    expect(tree.root.findAllByType(TextInput).find(i => i.props.accessibilityLabel === '6-digit PIN')).toBeUndefined();
+    await ReactTestRenderer.act(async () => {
+      tree.root.findAllByType(TextInput).find(i => i.props.accessibilityLabel === 'Registered Mobile Number')!.props.onChangeText('9876543210');
+    });
+    await ReactTestRenderer.act(async () => {findButtonByText(tree.root,'Continue').props.onPress();});
     // Toggle password visibility on Login
     const inputsBefore = tree.root.findAllByType(TextInput);
     const pwdBefore = inputsBefore.find(
@@ -584,19 +595,37 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     expect(allText).not.toContain('Hello, Technician!');
     expect(allText).toContain('New Request');
     expect(allText).toContain('Reset / Activate PIN');
-    expect(allText).toContain('Create 6-digit PIN');
-    expect(allText).toContain('Confirm PIN');
+    expect(allText).not.toContain('Create 6-digit PIN');
     expect(allText).toContain('First Name *');
     expect(allText).toContain('Last Name *');
     expect(allText).toContain('Emergency Mobile (Optional)');
     expect(allText).not.toContain('Employee ID (Optional)');
+    const enter = (label:string, value:string) => tree.root.findAllByType(TextInput).find(i=>i.props.accessibilityLabel===label)!.props.onChangeText(value);
+    await ReactTestRenderer.act(async () => {
+      enter('First Name','Sample'); enter('Last Name','Technician'); enter('Email Address','sample@example.test'); enter('Mobile Number','9876543210');
+    });
+    await ReactTestRenderer.act(async () => {findButtonByText(tree.root,'Continue registration').props.onPress();});
+    allText=collectText(tree.root);
     expect(tree.root.findAllByType(TextInput).find((input) => input.props.accessibilityLabel === 'Years of experience')?.props.value).toBe('');
     expect(allText).toContain('Lifts & Elevators');
     expect(allText).toContain('CCTV & Security');
     expect(allText).toContain('Electrical Services');
+    await ReactTestRenderer.act(async () => {
+      enter('City or Residential Address','Sample city'); enter('Years of experience','2'); findButtonByText(tree.root,'Lifts & Elevators').props.onPress();
+    });
+    await ReactTestRenderer.act(async () => {findButtonByText(tree.root,'Continue registration').props.onPress();});
+    allText=collectText(tree.root);
     expect(allText).toContain('Profile photo');
     expect(allText).toContain('ID front');
     expect(allText).toContain('ID back');
+    await ReactTestRenderer.act(async () => {findButtonByText(tree.root,'Continue registration').props.onPress();});
+    expect(collectText(tree.root)).toContain('Select your profile photo and both identity photos.');
+    const galleryButtons=tree.root.findAllByType(TouchableOpacity).filter(b=>collectText(b).includes('Gallery'));
+    expect(galleryButtons).toHaveLength(3);
+    for(const gallery of galleryButtons) {await ReactTestRenderer.act(async()=>{await gallery.props.onPress();});}
+    await ReactTestRenderer.act(async () => {findButtonByText(tree.root,'Continue registration').props.onPress();});
+    expect(collectText(tree.root)).toContain('Create 6-digit PIN');
+    expect(collectText(tree.root)).toContain('Confirm PIN');
 
     // Switch to Activate Invite sub-tab
     const inviteTab = findButtonByText(tree.root, 'Reset / Activate PIN');
@@ -685,14 +714,10 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
       .find((i) =>
         String(i.props.accessibilityLabel || '').includes('Registered Mobile'),
       )!;
-    const pwdInput = tree.root
-      .findAllByType(TextInput)
-      .find((i) => i.props.accessibilityLabel === '6-digit PIN')!;
-
-    await ReactTestRenderer.act(async () => {
-      idInput.props.onChangeText('9876543210');
-      pwdInput.props.onChangeText('123abc456');
-    });
+    await ReactTestRenderer.act(async () => {idInput.props.onChangeText('9876543210');});
+    await ReactTestRenderer.act(async () => {findButtonByText(tree.root,'Continue').props.onPress();});
+    const pwdInput = tree.root.findAllByType(TextInput).find(i => i.props.accessibilityLabel === '6-digit PIN')!;
+    await ReactTestRenderer.act(async () => {pwdInput.props.onChangeText('123abc456');});
 
     const signInBtn = tree.root
       .findAllByType(TouchableOpacity)
@@ -877,4 +902,5 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     }
   });
 });
+
 

@@ -25,14 +25,14 @@ import { LcwIcon, LcwNavGlyph } from './LcwIcons';
 
 export const colors = {
   ...LCW_BRAND.COLORS,
-  PRIMARY_NAVY: '#071A32',
-  SECONDARY_NAVY: '#102641',
-  SECONDARY_BLUE: '#2563EB',
+  PRIMARY_NAVY: '#123B59',
+  SECONDARY_NAVY: '#165379',
+  SECONDARY_BLUE: '#087EAD',
   ACCENT_RED: '#DC2626',
   SUCCESS_GREEN: '#16A34A',
   WARNING_AMBER: '#D97706',
   WHITE: '#FFFFFF',
-  LIGHT_BACKGROUND: '#F5F6F8',
+  LIGHT_BACKGROUND: '#F0F5F8',
 };
 
 export function useLcwResponsiveLayout() {
@@ -570,7 +570,7 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.WHITE,
-    borderRadius: 14,
+    borderRadius: 16,
     padding: 16,
     borderWidth: 1,
     borderColor: colors.BORDER_SUBTLE,
@@ -585,8 +585,8 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   button: {
-    borderRadius: 10,
-    minHeight: 44,
+    borderRadius: 12,
+    minHeight: 48,
     paddingVertical: 12,
     paddingHorizontal: 16,
     alignItems: 'center',
@@ -628,12 +628,11 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   label: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
     color: colors.PRIMARY_NAVY,
     marginBottom: 6,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
+    letterSpacing: 0.1,
     lineHeight: 17,
     flexShrink: 1,
   },
@@ -655,8 +654,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   badgeAccent: {
-    backgroundColor: '#EFF6FF',
-    borderColor: colors.SECONDARY_BLUE,
+    backgroundColor: '#E6F7EF',
+    borderColor: '#B8E5D1',
   },
   badgeNeutral: {
     backgroundColor: colors.LIGHT_BACKGROUND,
@@ -671,7 +670,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   badgeTextAccent: {
-    color: colors.SECONDARY_BLUE,
+    color: '#137A51',
   },
   badgeTextNeutral: {
     color: colors.PRIMARY_NAVY,
@@ -851,3 +850,4 @@ const styles = StyleSheet.create({
     backgroundColor: colors.PRIMARY_NAVY,
   },
 });
+

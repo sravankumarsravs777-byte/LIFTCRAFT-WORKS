@@ -31,8 +31,8 @@ export function PhotoUploadScreen({
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
-  async function handleSave() {
-    if (photos.length === 0) return;
+  async function handleSave(sendNow = true) {
+    if (saving || photos.length === 0) return;
     setSaving(true);
     const opId = generateOperationId('photo');
     await offlineDb.enqueueOperation({
@@ -51,7 +51,7 @@ export function PhotoUploadScreen({
         tag,
       })),
     });
-    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
+    if (sendNow) await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     setSaving(false);
     navigation.goBack();
   }
@@ -131,11 +131,12 @@ export function PhotoUploadScreen({
 
         <LcwButton
           title={t('field.photoUpload.queueSyncBtn', { count: photos.length })}
-          onPress={handleSave}
+          onPress={() => handleSave(true)}
           disabled={photos.length === 0}
           loading={saving}
           variant="blue"
         />
+        <LcwButton title="Save offline" onPress={() => handleSave(false)} variant="outline" disabled={saving || photos.length===0}/>
       </LcwCard>
     </LcwScreenContainer>
   );
@@ -164,3 +165,4 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 });
+

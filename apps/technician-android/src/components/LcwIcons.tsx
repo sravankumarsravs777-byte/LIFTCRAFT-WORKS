@@ -26,7 +26,7 @@ const ICONS = {
 
 export type LcwIconName = keyof typeof ICONS;
 
-export function LcwIcon({ name, size = 24, color = '#2563EB' }: { name: LcwIconName; size?: number; color?: string }) {
+export function LcwIcon({ name, size = 24, color = '#087EAD' }: { name: LcwIconName; size?: number; color?: string }) {
   return <Image source={ICONS[name]} resizeMode="contain" style={{ width: size, height: size, tintColor: color }} accessible={false} />;
 }
 
@@ -39,9 +39,10 @@ export function LcwTileIcon({ name, size = 44 }: { name: LcwIconName; size?: num
 }
 
 export function LcwNavGlyph({ name, active }: { name: 'home' | 'jobs' | 'sync' | 'profile' | 'payments'; active?: boolean }) {
-  return <LcwIcon name={name} size={23} color={active ? '#2563EB' : '#64748B'} />;
+  return <LcwIcon name={name} size={23} color={active ? '#087EAD' : '#64748B'} />;
 }
 
 const styles = StyleSheet.create({
-  frame: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#E8F0FF' },
+  frame: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#E6F2F8' },
 });
+

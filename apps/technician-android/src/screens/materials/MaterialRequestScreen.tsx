@@ -66,7 +66,7 @@ export function MaterialRequestScreen({
   }
 
   async function handleSubmit() {
-    if (!jobs.some(job => job.id === selectedJobId) || !materialName.trim() || !unit.trim() || Number(quantity) <= 0) return;
+    if (!jobs.some(job => job.id === selectedJobId) || !materialName.trim() || !unit.trim() || !Number.isFinite(Number(quantity)) || Number(quantity) <= 0 || saving) return;
     setSaving(true);
     const opId = generateOperationId('mat');
     await offlineDb.enqueueOperation({
@@ -147,7 +147,7 @@ export function MaterialRequestScreen({
         <Text style={styles.title}>{t('materials.title')}</Text>
         {!initialJobId && jobs.length > 0 && (
           <View style={styles.chips}>
-            {jobs.slice(0, 5).map((j) => (
+            {jobs.map((j) => (
               <TouchableOpacity
                 key={j.id}
                 onPress={() => setSelectedJobId(j.id)}
@@ -243,6 +243,7 @@ export function MaterialRequestScreen({
         />
       </LcwCard>
 
+      <Text style={[styles.title,{marginVertical:12}]}>Issue and return history</Text>
       <LcwCard><LcwButton title="Refresh material requests" onPress={refreshMaterials} loading={refreshing} variant="outline" />{refreshError ? <Text accessibilityRole="alert">{refreshError}</Text> : null}</LcwCard>
       {requests.filter(r => !initialJobId || r.job_id === initialJobId).map((r) => (
         <LcwCard key={r.id}>
@@ -300,3 +301,4 @@ const styles = StyleSheet.create({
   matName: { fontSize: 15, fontWeight: '700', color: colors.PRIMARY_NAVY, marginVertical: 6 },
   qtyText: { fontSize: 12, color: colors.TEXT_BODY },
 });
+
