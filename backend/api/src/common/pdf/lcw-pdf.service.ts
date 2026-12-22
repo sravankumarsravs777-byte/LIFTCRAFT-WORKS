@@ -9,6 +9,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import PDFDocument from 'pdfkit';
 import {
+  renderElevatorQuotationPdfBuffer,
+  type ElevatorQuotationPdfInput,
+} from './elevator-quotation-pdf.util';
+import {
   ResolvedPdfPaymentSnapshot,
   SettingsService,
 } from '../../settings/settings.service';
@@ -414,6 +418,12 @@ export class LcwPdfService {
     }
     doc.restore();
     return y + h;
+  }
+
+  async generateElevatorQuotationPdf(
+    input: ElevatorQuotationPdfInput,
+  ): Promise<Buffer> {
+    return renderElevatorQuotationPdfBuffer(input);
   }
 
   async generateDocumentPdf(payload: LcwPdfRenderPayload): Promise<Buffer> {

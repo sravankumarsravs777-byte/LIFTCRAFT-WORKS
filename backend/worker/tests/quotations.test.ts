@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeQuotePrice, freshQuoteLayout, visibleQuoteSections, quotationFieldSuggestions } from '@lcw/shared';
+import { computeQuotePrice, freshQuoteLayout, visibleQuoteSections, quotationFieldSuggestions, buildElevatorPresetQuotation } from '@lcw/shared';
 import { renderQuotationPdf, quotationPdfTextIssue, normalizeQuotationPdfText, type QuotationPdfData } from '../src/lib/quotation-pdf';
 
 function example():QuotationPdfData {
@@ -39,14 +39,64 @@ describe('Dynamic quotation content',()=>{
     field.include=false;
     const pdf=renderQuotationPdf(q);
     expect(renderedText(pdf)).not.toContain('Manual custom rail');
-    expect(pdf).toContain('/GSWatermark gs');
-    expect(pdf).toContain('/ca 0.055 /CA 0.055');
-    expect(pdf).toContain('AMC SERVICE | 24/7 RESPONSE');
+    expect(pdf).toContain('LIFTCRAFT WORKS \\(LCW\\)');
+    expect(pdf).toContain('ELEVATOR SOLUTIONS');
+    expect(pdf).toContain('QUOTATION');
     expect(pdf).toContain('liftcraftworks.in');
     expect(pdf).toContain('Specification');
-    expect(pdf).toContain('Page 1 of');
+    expect(pdf).toContain('Page 1 of 3');
+    expect(pdf).toContain('Page 2 of 3');
+    expect(pdf).toContain('Page 3 of 3');
     expect(pdf).toContain('Client acceptance / seal & date');
     expect(pdf).toContain('LCW authorized signatory / date');
+
+    // Non-elevator division quotations preserve the branded legacy header/footer untouched
+    const cctvLayout=freshQuoteLayout('CCTV_SECURITY');
+    const cctvPdf=renderQuotationPdf({...q, division:'CCTV_SECURITY', layout:cctvLayout});
+    expect(cctvPdf).toContain('/GSWatermark gs');
+    expect(cctvPdf).toContain('/ca 0.055 /CA 0.055');
+    expect(cctvPdf).toContain('AMC SERVICE | 24/7 RESPONSE');
+  });
+
+  it('generates exact 3-page A4 Elevator Quotation PDFs for Passenger, Goods, and Home Lift presets',()=>{
+    for(const presetKey of ['passenger','goods','home'] as const){
+      const preset=buildElevatorPresetQuotation(presetKey);
+      const price=computeQuotePrice(preset.items, 0, preset.gstRatePercent);
+      const pdf=renderQuotationPdf({
+        quotationCode:'LCW/QTN/2026/0124',
+        version:1,
+        title:preset.title,
+        division:'LIFTS_ELEVATORS',
+        customer:{
+          name:'Srinivas Rao',
+          companyName:'Sri Sai Residency',
+          billingAddress:'Vishakhapatnam, Andhra Pradesh.',
+          primaryMobile:'+91 98765 43210',
+          email:'client@example.com',
+        },
+        createdAt:'2026-12-19T10:00:00.000Z',
+        validUntil:'2027-01-18T10:00:00.000Z',
+        projectDescription:preset.projectDescription,
+        termsAndConditions:preset.termsAndConditions,
+        layout:preset.layout,
+        ...price,
+        draft:false,
+      });
+      expect(pdf).toContain('/Count 3');
+      expect(pdf).toContain('Page 1 of 3');
+      expect(pdf).toContain('Page 2 of 3');
+      expect(pdf).toContain('Page 3 of 3');
+      expect(pdf).toContain('Liftcraft Works \\(LCW\\)');
+      expect(pdf).toContain('LCW/QTN/2026/0124');
+      expect(pdf).toContain('Cabin Design & Finish');
+      expect(pdf).toContain('Key Features & Safety');
+      expect(pdf).toContain('Scope of Supply');
+      expect(pdf).toContain('Commercial Offer');
+      expect(pdf).toContain('Payment Terms');
+      expect(pdf).toContain('Warranty, AMC & Delivery');
+      expect(pdf).toContain('Terms & Conditions \\(Summary\\)');
+      expect(pdf).not.toContain('Client acceptance / seal & date');
+    }
   });
   it('calculates INR amounts and only shows the selected pricing mode',()=>{
     const q=example();

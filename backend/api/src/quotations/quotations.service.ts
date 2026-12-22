@@ -16,6 +16,7 @@ import {
   QuotationItemType,
   QuotationStatus,
   ServiceCategory,
+  type QuoteLayout,
 } from '@lcw/shared';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -130,6 +131,7 @@ export class QuotationsService {
       notes?: string;
       issueImmediately?: boolean;
       issueDate?: string;
+      layout?: Record<string, unknown>;
     },
     actorId: string,
     actorRole: string,
@@ -233,6 +235,7 @@ export class QuotationsService {
       validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
       termsAndConditions: dto.termsAndConditions?.trim(),
       notes: dto.notes?.trim(),
+      ...(dto.layout ? { layout: dto.layout } : {}),
       history: [
         {
           action: issueNow ? 'CREATED_AND_ISSUED' : 'CREATED_DRAFT',
@@ -358,6 +361,7 @@ export class QuotationsService {
       termsAndConditions?: string;
       notes?: string;
       revisionNote?: string;
+      layout?: Record<string, unknown>;
     },
     actorId: string,
     actorRole: string,
@@ -401,6 +405,7 @@ export class QuotationsService {
       quotation.termsAndConditions = dto.termsAndConditions.trim();
     }
     if (dto.notes !== undefined) quotation.notes = dto.notes.trim();
+    if (dto.layout !== undefined) quotation.layout = dto.layout;
 
     quotation.items = pricing.items;
     quotation.serviceSubtotal = pricing.serviceSubtotal;
@@ -756,6 +761,45 @@ export class QuotationsService {
           .filter(Boolean)
       : termsDefaults.quotationTerms;
 
+    if (q.division === BusinessDivision.LIFTS_ELEVATORS) {
+      const buffer = await this.lcwPdfService.generateElevatorQuotationPdf({
+        quotationCode: q.quotationCode,
+        version: q.version || 1,
+        title: q.title,
+        customer: {
+          name: customer?.name || 'Customer',
+          companyName: customer?.companyName,
+          billingAddress: customer?.billingAddress,
+          primaryMobile: customer?.primaryMobile,
+          email: customer?.email,
+        },
+        createdAt: q.issuedAt || (q as any).createdAt || new Date(),
+        validUntil: q.validUntil,
+        projectDescription: q.projectDescription,
+        termsAndConditions:
+          q.termsAndConditions || customTerms.join('\n'),
+        layout: q.layout as QuoteLayout | undefined,
+        items: (q.items || []).map((item: any) => ({
+          itemType: item.itemType,
+          description: item.description,
+          quantity: item.quantity,
+          unit: item.unit || 'lot',
+          unitPrice: item.unitPrice,
+          lineTotal: item.lineTotal,
+        })),
+        subtotal: q.subtotal,
+        discountPercent: q.discountPercent,
+        discountAmount: q.discountAmount,
+        gstAmount: q.gstAmount,
+        gstRatePercent: q.gstRatePercent,
+        grandTotal: q.grandTotal,
+      });
+      return {
+        filename: `${q.quotationCode}-v${q.version}.pdf`,
+        buffer,
+      };
+    }
+
     const buffer = await this.lcwPdfService.generateDocumentPdf({
       templateType: PdfTemplateType.QUOTATION,
       documentTitle: 'COMMERCIAL QUOTATION',
@@ -823,6 +867,116 @@ export class QuotationsService {
       filename: `${q.quotationCode}-v${q.version}.pdf`,
       buffer,
     };
+  }
+
+  async generatePreviewPdfBuffer(dto: {
+    customerId?: string;
+    newCustomer?: NewCustomerInlineInput;
+    projectId?: string;
+    title?: string;
+    projectDescription?: string;
+    division?: BusinessDivision;
+    items: QuotationItemInput[];
+    discountPercent?: number;
+    gstRatePercent?: number;
+    supplyType?: GstSupplyType;
+    otherCharges?: number;
+    applyRoundOff?: boolean;
+    validUntil?: string;
+    termsAndConditions?: string;
+    layout?: Record<string, unknown>;
+  }): Promise<Buffer> {
+    const pricing = computeDocumentPricing({
+      items: dto.items || [],
+      discountPercent: dto.discountPercent,
+      gstRatePercent: dto.gstRatePercent,
+      supplyType: dto.supplyType,
+      otherCharges: dto.otherCharges,
+      applyRoundOff: dto.applyRoundOff,
+    });
+    const customer =
+      dto.customerId && Types.ObjectId.isValid(dto.customerId)
+        ? await this.customerModel.findById(dto.customerId).lean()
+        : null;
+    const customerSnapshot = customer || dto.newCustomer;
+    const proj =
+      dto.projectId && Types.ObjectId.isValid(dto.projectId)
+        ? await this.projectModel.findById(dto.projectId).lean()
+        : null;
+
+    if ((dto.division || proj?.division) === BusinessDivision.LIFTS_ELEVATORS) {
+      return this.lcwPdfService.generateElevatorQuotationPdf({
+        quotationCode: 'PREVIEW',
+        version: 1,
+        title: dto.title?.trim() || proj?.title || 'Elevator Quotation',
+        customer: {
+          name: customerSnapshot?.name || 'Customer',
+          companyName: customerSnapshot?.companyName,
+          billingAddress: customerSnapshot?.billingAddress,
+          primaryMobile: customerSnapshot?.primaryMobile,
+          email: customerSnapshot?.email,
+        },
+        createdAt: new Date(),
+        validUntil: dto.validUntil,
+        projectDescription: dto.projectDescription,
+        termsAndConditions: dto.termsAndConditions,
+        layout: dto.layout as QuoteLayout | undefined,
+        items: pricing.items.map((item) => ({
+          itemType: item.itemType,
+          description: item.description,
+          quantity: item.quantity,
+          unit: item.unit || 'lot',
+          unitPrice: item.unitPrice,
+          lineTotal: item.lineTotal,
+        })),
+        subtotal: pricing.subtotal,
+        discountPercent: pricing.discountPercent,
+        discountAmount: pricing.discountAmount,
+        gstAmount: pricing.gstAmount,
+        gstRatePercent: pricing.gstRatePercent,
+        grandTotal: pricing.grandTotal,
+      });
+    }
+
+    return this.lcwPdfService.generateDocumentPdf({
+      templateType: PdfTemplateType.QUOTATION,
+      documentTitle: 'COMMERCIAL QUOTATION',
+      documentBadge: 'Draft Preview',
+      documentNumber: 'PREVIEW',
+      issueDate: new Date(),
+      validUntil: dto.validUntil,
+      customer: {
+        name: customerSnapshot?.name || 'Customer',
+        companyName: customerSnapshot?.companyName,
+        billingAddress: customerSnapshot?.billingAddress,
+        phone: customerSnapshot?.primaryMobile,
+        email: customerSnapshot?.email,
+      },
+      project: {
+        projectName: proj?.title || dto.title,
+        division: dto.division || proj?.division,
+      },
+      items: pricing.items,
+      financialSummary: {
+        subtotal: pricing.subtotal,
+        discountPercent: pricing.discountPercent,
+        discountAmount: pricing.discountAmount,
+        taxableValue: pricing.taxableAmount,
+        supplyType: pricing.supplyType,
+        gstRatePercent: pricing.gstRatePercent,
+        cgstAmount: pricing.cgstAmount,
+        sgstAmount: pricing.sgstAmount,
+        igstAmount: pricing.igstAmount,
+        otherCharges: pricing.otherCharges,
+        roundOff: pricing.roundOff,
+        grandTotal: pricing.grandTotal,
+        grandTotalLabel: 'Quotation Grand Total',
+      },
+      terms: dto.termsAndConditions
+        ? dto.termsAndConditions.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+        : undefined,
+      showCustomerSignature: true,
+    });
   }
 
   async generatePdfBuffer(id: string): Promise<{ filename: string; buffer: Buffer }> {

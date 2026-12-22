@@ -184,6 +184,9 @@ export class Quotation {
   @Prop({ type: String, trim: true })
   notes?: string;
 
+  @Prop({ type: Object })
+  layout?: Record<string, unknown>;
+
   @Prop({ type: String, trim: true })
   rejectionReason?: string;
 

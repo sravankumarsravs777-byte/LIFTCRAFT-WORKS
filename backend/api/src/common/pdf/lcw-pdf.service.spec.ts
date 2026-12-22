@@ -1,4 +1,4 @@
-import { GstSupplyType, PdfTemplateType } from '@lcw/shared';
+import { buildElevatorPresetQuotation, computeQuotePrice, GstSupplyType, PdfTemplateType } from '@lcw/shared';
 import { Test } from '@nestjs/testing';
 import * as fs from 'fs/promises';
 import * as os from 'os';
@@ -175,5 +175,36 @@ describe('LcwPdfService A4 corporate PDF generation & conditional payment visibi
     expect(txtAll).toContain('Verified Test Bank');
     expect(txtAll).toContain('lcwtest@sbi');
     expect(txtAll).toContain('IGST @ 18%');
+  });
+
+  it('generates exact 3-page LCW Elevator Quotation PDF matching reference layout', async () => {
+    const preset = buildElevatorPresetQuotation('passenger');
+    const pricing = computeQuotePrice(preset.items, 0, preset.gstRatePercent);
+    const buf = await service.generateElevatorQuotationPdf({
+      quotationCode: 'LCW/QTN/2026/0124',
+      version: 1,
+      title: preset.title,
+      customer: {
+        name: 'Mr. Srinivas Rao',
+        billingAddress: 'Vishakhapatnam, Andhra Pradesh.',
+        primaryMobile: '+91 98765 43210',
+        email: 'client@example.com',
+      },
+      createdAt: '2026-12-19T10:00:00.000Z',
+      validUntil: '2027-01-18T10:00:00.000Z',
+      projectDescription: preset.projectDescription,
+      termsAndConditions: preset.termsAndConditions,
+      layout: preset.layout,
+      ...pricing,
+    });
+    const text = extractPdfReadableText(buf);
+    expect(text).toContain('/Count 3');
+    expect(text).toContain('Page 1 of 3');
+    expect(text).toContain('Page 2 of 3');
+    expect(text).toContain('Page 3 of 3');
+    expect(text).toContain('LIFTCRAFT WORKS (LCW)');
+    expect(text).toContain('ELEVATOR SOLUTIONS');
+    expect(text).toContain('LCW/QTN/2026/0124');
+    expect(text).toContain('Grand Total (INR)');
   });
 });

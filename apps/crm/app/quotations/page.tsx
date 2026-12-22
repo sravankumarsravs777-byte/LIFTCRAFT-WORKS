@@ -4,6 +4,8 @@ import {useSearchParams} from 'next/navigation';
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import {
   BusinessDivision,
+  ELEVATOR_QUOTATION_PRESETS,
+  buildElevatorPresetQuotation,
   studioAllowedDivisions,
   QuotationItemType,
   QuotationStatus,
@@ -11,6 +13,7 @@ import {
   computeQuotePrice,
   normalizeIndianMobile,
   visibleQuoteSections,
+  type ElevatorQuotationPresetKey,
   type QuoteLayout,
   type QuoteCompany,
 } from '@lcw/shared';
@@ -153,7 +156,11 @@ function QuotationsContent() {
   const [termsAndConditions, setTermsAndConditions] = useState(
     '',
   );
-  const [layout, setLayout] = useState<QuoteLayout>(()=>freshQuoteLayout(defaultDivision));
+  const [layout, setLayout] = useState<QuoteLayout>(()=>{
+    const init=freshQuoteLayout(defaultDivision);
+    if(defaultDivision===BusinessDivision.LIFTS_ELEVATORS){init.includeCustomerContact=true;init.includeSignature=false;}
+    return init;
+  });
   const divisionDrafts=useRef<Partial<Record<BusinessDivision,QuoteLayout>>>({});
   function changeDivision(next:BusinessDivision){if(next===division)return;divisionDrafts.current[division]=layout;const target=divisionDrafts.current[next]||freshQuoteLayout(next);setLayout({...target,company:layout.company,pricingMode:layout.pricingMode,includeScope:layout.includeScope,includeTerms:layout.includeTerms,includeSignature:layout.includeSignature,includeCustomerContact:layout.includeCustomerContact,engineeringReviewed:false});setDivision(next);setProjects([]);setProjectId('');}
   const [editingId, setEditingId] = useState<string|null>(null);
@@ -191,9 +198,33 @@ function QuotationsContent() {
     validUntil:validUntil||undefined, termsAndConditions, notes, layout,
     items:layout.pricingMode==='technical'?items.filter(i=>i.description.trim()):items,
   });
+  function applyElevatorPreset(presetKey: ElevatorQuotationPresetKey) {
+    const built = buildElevatorPresetQuotation(presetKey, layout.company);
+    setTitle(built.title);
+    setProjectDescription(built.projectDescription);
+    setTermsAndConditions(built.termsAndConditions);
+    setGstRatePercent(String(built.gstRatePercent));
+    if (!validUntil) {
+      const plus30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      setValidUntil(plus30);
+    }
+    setItems(
+      built.items.map((item) => ({
+        itemType: item.itemType as QuotationItemType,
+        description: item.description,
+        quantity: item.quantity,
+        unit: item.unit,
+        unitPrice: item.unitPrice,
+      })),
+    );
+    setLayout(built.layout);
+    setFormError('');
+  }
   async function startNew(){
     setCustomers([]);setProjects([]);divisionDrafts.current={};setStep(0);setDivision(defaultDivision);setEditingId(null);setCustomerMode('existing');setCustomerId('');setProjectId('');setTitle('');setProjectDescription('');setNewCustName('');setNewCustCompany('');setNewCustMobile('');setNewCustGst('');setNewCustEmail('');setNewCustAddress('');setNotes('');setTermsAndConditions('');setValidUntil('');setDiscountPercent('0');setGstRatePercent('');setItems([{itemType:QuotationItemType.SERVICE,description:'',quantity:1,unit:'lot',unitPrice:0}]);setFormError('');
-    const next=freshQuoteLayout(defaultDivision);setLayout(next);setCreateOpen(true);
+    const next=freshQuoteLayout(defaultDivision);
+    if(defaultDivision===BusinessDivision.LIFTS_ELEVATORS){next.includeCustomerContact=true;next.includeSignature=false;}
+    setLayout(next);setCreateOpen(true);
     try{const company=await apiFetch<QuoteCompany>('/quotations/company-profile');setLayout(prev=>({...prev,company}));}catch{/* shared brand defaults remain */}
   }
   function editQuote(q:QuotationRecord, duplicate=false){
@@ -556,6 +587,29 @@ function QuotationsContent() {
               ))}
             </select>
           </div>
+
+          {division === BusinessDivision.LIFTS_ELEVATORS && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3">
+              <p className="text-xs font-bold text-lcw-navy">
+                Quick-Fill 3-Page LCW Elevator Template
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-600">
+                Populate standard specs, safety features, scope, payment schedule &amp; terms (all fields remain editable):
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {(['passenger', 'goods', 'home'] as ElevatorQuotationPresetKey[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => applyElevatorPreset(key)}
+                    className="rounded-lg border border-lcw-blue/40 bg-white px-3 py-1.5 text-xs font-semibold text-lcw-navy hover:border-lcw-navy hover:bg-lcw-navy hover:text-white"
+                  >
+                    {ELEVATOR_QUOTATION_PRESETS[key].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="text-xs font-bold text-lcw-navy">Quotation Title *</label>
