@@ -763,7 +763,7 @@ export class QuotationsService {
 
     const payment=q.paymentSettingsSnapshot as ResolvedPdfPaymentSnapshot | undefined;
     const needsLegacyPayment=Boolean(payment&&(payment.showBankDetails||payment.showUpiQr||payment.showUpiId||payment.showPaymentInstructions||payment.signatureStorageKey||payment.sealStorageKey));
-    if (q.division === BusinessDivision.LIFTS_ELEVATORS && q.layout && !needsLegacyPayment && !q.otherCharges && !q.roundOff && !(q.items||[]).some(item=>item.discountPercent||item.hsnSac)) {
+    if (q.division === BusinessDivision.LIFTS_ELEVATORS && q.layout && !needsLegacyPayment && !q.otherCharges && !q.roundOff && !(q.items||[]).some((item: QuotationItemInput)=>item.discountPercent||item.hsnSac)) {
       const buffer = await this.lcwPdfService.generateElevatorQuotationPdf({
         quotationCode: q.quotationCode,
         version: q.version || 1,
