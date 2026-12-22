@@ -15,11 +15,13 @@ import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { KpiCard } from '../../components/KpiCard';
 import { Modal } from '../../components/Modal';
+import { DocumentEditorFrame } from '../../components/DocumentPaper';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TableFilters } from '../../components/ui/TableFilters';
 import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
+import { TechnicianPaymentSlips } from './TechnicianPaymentSlips';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
 import { apiFetch, downloadApiFile, fetchPaginated } from '../../modules/api-client';
 
@@ -98,6 +100,8 @@ interface PaymentRecord {
 
 interface ExpenseRecord {
   _id: string;
+  projectCode?: string;
+  projectTitle?: string;
   title: string;
   category: ExpenseCategory;
   amount: number;
@@ -143,8 +147,9 @@ export default function FinancePage() {
   const canProjectsRead = hasPermission('projects.read');
   const canQuotationsRead = hasPermission('quotations.read');
   const [tab, setTab] = useState<
-    'invoices' | 'advances' | 'payments' | 'statement' | 'expenses' | 'gst'
+    'invoices' | 'advances' | 'payments' | 'statement' | 'expenses' | 'gst' | 'technician-slips'
   >('invoices');
+  const [tabReady, setTabReady] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -153,12 +158,14 @@ export default function FinancePage() {
       requested === 'invoices' ||
       requested === 'advances' ||
       requested === 'payments' ||
+      requested === 'technician-slips' ||
       requested === 'statement' ||
       requested === 'expenses' ||
       requested === 'gst'
     ) {
       setTab(requested);
     }
+    setTabReady(true);
     if (params.get('new') === '1' && hasPermission('finance.write')) {
       setInvModalOpen(true);
     }
@@ -167,7 +174,7 @@ export default function FinancePage() {
   const canFinanceEnabled = !loading && Boolean(user) && canFinanceRead;
   const invoicesTable = useServerTable<InvoiceRecord, { status: string }>({
     endpoint: '/finance/invoices',
-    enabled: canFinanceEnabled,
+    enabled: tabReady && canFinanceEnabled && tab === 'invoices',
     urlPrefix: 'inv',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -175,7 +182,7 @@ export default function FinancePage() {
   });
   const advancesTable = useServerTable<AdvanceRecord, { status: string }>({
     endpoint: '/finance/advances',
-    enabled: canFinanceEnabled,
+    enabled: tabReady && canFinanceEnabled && tab === 'advances',
     urlPrefix: 'adv',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -183,7 +190,7 @@ export default function FinancePage() {
   });
   const paymentsTable = useServerTable<PaymentRecord, { paymentMethod: string }>({
     endpoint: '/finance/payments',
-    enabled: canFinanceEnabled,
+    enabled: tabReady && canFinanceEnabled && tab === 'payments',
     urlPrefix: 'pay',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -191,7 +198,7 @@ export default function FinancePage() {
   });
   const expensesTable = useServerTable<ExpenseRecord, { category: string }>({
     endpoint: '/finance/expenses',
-    enabled: canFinanceEnabled,
+    enabled: tabReady && canFinanceEnabled && tab === 'expenses',
     urlPrefix: 'exp',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -273,6 +280,7 @@ export default function FinancePage() {
 
   // Expense modal state
   const [expModalOpen, setExpModalOpen] = useState(false);
+  const [expProjectId, setExpProjectId] = useState('');
   const [expTitle, setExpTitle] = useState('');
   const [expCategory, setExpCategory] = useState<ExpenseCategory>(
     ExpenseCategory.MATERIAL_PURCHASE,
@@ -280,77 +288,82 @@ export default function FinancePage() {
   const [expAmount, setExpAmount] = useState('');
   const [expVendor, setExpVendor] = useState('');
 
-  const loadFinance = useCallback(async () => {
-    if (loading || !user || !canFinanceRead) return;
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [gstLoading, setGstLoading] = useState(false);
+  const [statementLoading, setStatementLoading] = useState(false);
+
+  async function refreshSummary() {
+    if (!canFinanceEnabled || summaryLoading) return;
+    setSummaryLoading(true);
     setError(null);
-    invoicesTable.reload();
-    advancesTable.reload();
-    paymentsTable.reload();
-    expensesTable.reload();
+    try { setSummary(await apiFetch<FinanceSummary>('/finance/summary')); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Unable to load totals'); }
+    finally { setSummaryLoading(false); }
+  }
+
+  const refreshGst = useCallback(async () => {
+    if (!canFinanceEnabled) return;
+    setGstLoading(true);
+    setError(null);
     try {
-      const [sum, gstRes, custRes, projRes, quoRes] = await Promise.all([
-        apiFetch<FinanceSummary>('/finance/summary'),
-        apiFetch<{ monthlySummary?: GstMonthRow[]; items?: GstMonthRow[] }>('/finance/gst-report'),
-        canCustomersRead
-          ? fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 }).catch(() => ({ data: [] as CustomerOption[] }))
-          : Promise.resolve({ data: [] as CustomerOption[] }),
-        canProjectsRead
-          ? fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 }).catch(() => ({ data: [] as ProjectOption[] }))
-          : Promise.resolve({ data: [] as ProjectOption[] }),
-        canQuotationsRead
-          ? fetchPaginated<QuotationOption>('/quotations', { page: 1, limit: 100 }).catch(() => ({ data: [] as QuotationOption[] }))
-          : Promise.resolve({ data: [] as QuotationOption[] }),
-      ]);
-      setSummary(sum);
-      setGstMonths(
-        Array.isArray(gstRes.monthlySummary)
-          ? gstRes.monthlySummary
-          : normalizePaginatedPayload<GstMonthRow>(gstRes).data,
-      );
-      setCustomers(custRes.data);
-      setProjects(projRes.data);
-      setApprovedQuotes(
-        quoRes.data.filter(
-          (q) =>
-            q.status === 'APPROVED' ||
-            q.status === 'ACCEPTED' ||
-            q.status === 'CONVERTED',
-        ),
-      );
-      if (custRes.data.length > 0) {
-        if (!invCustomerId) setInvCustomerId(custRes.data[0]._id);
-        if (!advCustomerId) setAdvCustomerId(custRes.data[0]._id);
-        if (!stmtCustomerId) setStmtCustomerId(custRes.data[0]._id);
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to load finance module',
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    invCustomerId,
-    advCustomerId,
-    stmtCustomerId,
-    loading,
-    user,
-    canFinanceRead,
-    canCustomersRead,
-    canProjectsRead,
-    canQuotationsRead,
-  ]);
+      const res = await apiFetch<{ monthlySummary?: GstMonthRow[]; items?: GstMonthRow[] }>('/finance/gst-report');
+      setGstMonths(Array.isArray(res.monthlySummary) ? res.monthlySummary : normalizePaginatedPayload<GstMonthRow>(res).data);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to load GST report'); }
+    finally { setGstLoading(false); }
+  }, [canFinanceEnabled, setError]);
+
+  // Customer/project/quotation lists are needed only for the corresponding form.
+  useEffect(() => {
+    if (!canFinanceEnabled || !(invModalOpen || advModalOpen || tab === 'statement') || !canCustomersRead) return;
+    fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 })
+      .then((res) => {
+        setCustomers(res.data);
+        if (res.data[0]) {
+          setInvCustomerId((prev) => prev || res.data[0]._id);
+          setAdvCustomerId((prev) => prev || res.data[0]._id);
+          setStmtCustomerId((prev) => prev || res.data[0]._id);
+        }
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load customers'));
+  }, [canFinanceEnabled, canCustomersRead, invModalOpen, advModalOpen, tab, setError]);
 
   useEffect(() => {
-    loadFinance();
-  }, [loadFinance]);
+    if (!canFinanceEnabled || !(invModalOpen || advModalOpen || expModalOpen) || !canProjectsRead) return;
+    fetchPaginated<ProjectOption>('/projects', { page: 1, limit: 100 })
+      .then((res) => setProjects(res.data))
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load projects'));
+  }, [canFinanceEnabled, canProjectsRead, invModalOpen, advModalOpen, expModalOpen, setError]);
 
   useEffect(() => {
-    if (tab === 'statement' && stmtCustomerId) {
-      apiFetch<CustomerStatement>(`/finance/customers/${stmtCustomerId}/statement`)
-        .then(setStatement)
-        .catch(() => {});
-    }
-  }, [tab, stmtCustomerId, invoicesTable.totalRecords, paymentsTable.totalRecords]);
+    if (!canFinanceEnabled || !invModalOpen || !canQuotationsRead) return;
+    fetchPaginated<QuotationOption>('/quotations', { page: 1, limit: 100 })
+      .then((res) => setApprovedQuotes(res.data.filter((q) => ['APPROVED', 'ACCEPTED', 'CONVERTED'].includes(q.status))))
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load quotations'));
+  }, [canFinanceEnabled, canQuotationsRead, invModalOpen, setError]);
+
+  useEffect(() => {
+    if (tabReady && tab === 'gst') void refreshGst();
+  }, [tabReady, tab, refreshGst]);
+
+  async function refreshStatement() {
+    if (!canFinanceEnabled || !stmtCustomerId || statementLoading) return;
+    setStatementLoading(true);
+    setStatement(null);
+    try { setStatement(await apiFetch<CustomerStatement>(`/finance/customers/${stmtCustomerId}/statement`)); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Unable to load statement'); }
+    finally { setStatementLoading(false); }
+  }
+
+  // Successful writes and explicit refresh update the visible tab, not every finance endpoint.
+  async function loadFinance() {
+    if (!canFinanceEnabled) return;
+    if (tab === 'invoices') invoicesTable.reload();
+    else if (tab === 'advances') advancesTable.reload();
+    else if (tab === 'payments') paymentsTable.reload();
+    else if (tab === 'expenses') expensesTable.reload();
+    else if (tab === 'gst') await refreshGst();
+    else if (tab === 'statement') await refreshStatement();
+  }
 
   async function handleCreateInvoice(e: React.FormEvent) {
     e.preventDefault();
@@ -517,12 +530,14 @@ export default function FinancePage() {
         body: JSON.stringify({
           title: expTitle,
           category: expCategory,
+          projectId: expProjectId || undefined,
           amount: Number(expAmount),
           vendorName: expVendor.trim() || undefined,
         }),
       });
       setExpModalOpen(false);
       setExpTitle('');
+      setExpProjectId('');
       setExpAmount('');
       setExpVendor('');
       await loadFinance();
@@ -714,7 +729,7 @@ export default function FinancePage() {
                 apiFetch(`/finance/advances/${r._id}/issue`, {
                   method: 'POST',
                   body: JSON.stringify({}),
-                }).then(loadFinance)
+                }).then(() => loadFinance())
               }
               className="text-xs font-bold text-lcw-blue hover:underline"
             >
@@ -831,6 +846,7 @@ export default function FinancePage() {
 
   const expenseColumns: ColumnDef<ExpenseRecord>[] = [
     { key: 'title', header: 'Expense', render: (r) => r.title },
+    { key: 'project', header: 'Project', render: (r) => r.projectCode ? r.projectCode + ' — ' + (r.projectTitle || '') : r.projectId?.projectCode || '—' },
     {
       key: 'category',
       header: 'Category',
@@ -889,6 +905,10 @@ export default function FinancePage() {
         </div>
       )}
 
+      <div className="mb-3 flex flex-wrap gap-2">
+        <button type="button" disabled={summaryLoading} onClick={() => void refreshSummary()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue disabled:opacity-50">{summaryLoading ? 'Loading…' : 'Load finance totals'}</button>
+        {tab === 'gst' && <button type="button" disabled={gstLoading} onClick={() => void refreshGst()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue disabled:opacity-50">Refresh GST report</button>}
+      </div>
       {summary && (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
@@ -916,6 +936,7 @@ export default function FinancePage() {
             ['invoices', 'Invoices'],
             ['advances', 'Advances'],
             ['payments', 'Receipts & Refunds'],
+            ['technician-slips', 'Technician Slips'],
             ['statement', 'Customer Statement'],
             ['expenses', 'Expenses'],
             ['gst', 'GST Report'],
@@ -935,6 +956,8 @@ export default function FinancePage() {
           </button>
         ))}
       </div>
+
+      {tab === 'technician-slips' && canFinanceRead && <TechnicianPaymentSlips canWrite={hasPermission('finance.write')} />}
 
       {tab === 'invoices' && (
         <DataTable
@@ -1055,7 +1078,7 @@ export default function FinancePage() {
             <label className="text-xs font-bold text-lcw-navy">Customer:</label>
             <select
               value={stmtCustomerId}
-              onChange={(e) => setStmtCustomerId(e.target.value)}
+              onChange={(e) => { setStmtCustomerId(e.target.value); setStatement(null); }}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
               {customers.map((c) => (
@@ -1064,6 +1087,7 @@ export default function FinancePage() {
                 </option>
               ))}
             </select>
+            <button type="button" disabled={!stmtCustomerId || statementLoading} onClick={() => void refreshStatement()} className="rounded-lg bg-lcw-blue px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{statementLoading ? 'Loading…' : 'Load statement'}</button>
           </div>
           {statement && (
             <div className="grid gap-3 sm:grid-cols-5 text-xs">
@@ -1143,7 +1167,7 @@ export default function FinancePage() {
         title="Create Manual / Tax / Proforma Invoice"
         onClose={() => setInvModalOpen(false)}
       >
-        <form onSubmit={handleCreateInvoice} className="space-y-3">
+        <form onSubmit={handleCreateInvoice} className="space-y-3"><DocumentEditorFrame title="Invoice" subtitle={String(invType||'').replace(/_/g,' ')}>
           <div className="flex gap-4 rounded-lg bg-lcw-bg p-2.5 text-xs font-bold text-lcw-navy">
             <label className="flex items-center gap-1.5">
               <input
@@ -1317,7 +1341,7 @@ export default function FinancePage() {
           >
             {invSaveAsDraft ? 'Save Invoice Draft' : 'Issue Official Invoice'}
           </button>
-        </form>
+        </DocumentEditorFrame></form>
       </Modal>
 
       {/* Advance Request Modal */}
@@ -1326,7 +1350,7 @@ export default function FinancePage() {
         title="Create Advance Payment Request"
         onClose={() => setAdvModalOpen(false)}
       >
-        <form onSubmit={handleCreateAdvance} className="space-y-3">
+        <form onSubmit={handleCreateAdvance} className="space-y-3"><DocumentEditorFrame title="Advance Request" subtitle={String(advTitle||'').replace(/_/g,' ')}>
           <select
             required
             value={advCustomerId}
@@ -1409,7 +1433,7 @@ export default function FinancePage() {
           >
             Save Advance Request
           </button>
-        </form>
+        </DocumentEditorFrame></form>
       </Modal>
 
       {/* Record Payment Modal (Invoice or Advance) */}
@@ -1428,7 +1452,7 @@ export default function FinancePage() {
         }}
       >
         {(payTargetInvoice || payTargetAdvance) && (
-          <form onSubmit={handleRecordPayment} className="space-y-4">
+          <form onSubmit={handleRecordPayment} className="space-y-4"><DocumentEditorFrame title="Customer Payment Receipt" subtitle={String(payTargetInvoice?.invoiceCode || payTargetAdvance?.advanceCode||'').replace(/_/g,' ')}>
             <p className="text-xs font-semibold text-slate-600">
               Remaining Balance Due: Rs.{' '}
               {(
@@ -1479,7 +1503,7 @@ export default function FinancePage() {
             >
               Issue Official Receipt (`LCW-RCP-...`)
             </button>
-          </form>
+          </DocumentEditorFrame></form>
         )}
       </Modal>
 
@@ -1494,7 +1518,7 @@ export default function FinancePage() {
         onClose={() => setRefundTarget(null)}
       >
         {refundTarget && (
-          <form onSubmit={handleRecordRefund} className="space-y-3">
+          <form onSubmit={handleRecordRefund} className="space-y-3"><DocumentEditorFrame title="Refund Voucher" subtitle={String(refundTarget?.receiptCode || refundTarget?.paymentCode||'').replace(/_/g,' ')}>
             <input
               type="number"
               min="0.01"
@@ -1531,7 +1555,7 @@ export default function FinancePage() {
             >
               Authorize & Record Refund
             </button>
-          </form>
+          </DocumentEditorFrame></form>
         )}
       </Modal>
 
@@ -1542,6 +1566,7 @@ export default function FinancePage() {
         onClose={() => setExpModalOpen(false)}
       >
         <form onSubmit={handleCreateExpense} className="space-y-4">
+          {canProjectsRead && <select aria-label="Project (optional)" className="w-full rounded-lg border p-2" value={expProjectId} onChange={e => setExpProjectId(e.target.value)}><option value="">No project (optional)</option>{projects.map(p => <option key={p._id} value={p._id}>{p.projectCode} — {p.title}</option>)}</select>}
           <input
             required
             value={expTitle}

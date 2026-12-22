@@ -81,14 +81,20 @@ export default function AmcPage() {
     endDate: new Date(Date.now() + 365 * 86400_000).toISOString().slice(0, 10),
   });
 
+  async function refreshExpiring() {
+    try {
+      const result = await apiFetch<unknown>('/amc/expiring?days=45');
+      setExpiring(normalizePaginatedPayload<AmcContractRecord>(result).data);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to load expiry list'); }
+  }
+
   useEffect(() => {
+    if (!createOpen) return;
     Promise.all([
-      apiFetch<unknown>('/amc/expiring?days=45').catch(() => []),
       fetchPaginated<CustomerOption>('/customers', { page: 1, limit: 100 }),
       fetchPaginated<SiteOption>('/sites', { page: 1, limit: 100 }),
     ])
-      .then(([expRaw, custRes, siteRes]) => {
-        setExpiring(normalizePaginatedPayload<AmcContractRecord>(expRaw).data);
+      .then(([custRes, siteRes]) => {
         setCustomers(custRes.data);
         setSites(siteRes.data);
         setForm((prev) => ({
@@ -98,7 +104,7 @@ export default function AmcPage() {
         }));
       })
       .catch(() => {});
-  }, []);
+  }, [createOpen]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -288,6 +294,7 @@ export default function AmcPage() {
           {notice}
         </div>
       )}
+      <button type="button" onClick={() => void refreshExpiring()} className="mb-4 rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load expiring contracts</button>
       {expiring.length > 0 && (
         <div className="mb-4 rounded-xl border border-lcw-navy/20 bg-lcw-white p-4 text-xs text-lcw-navy">
           <strong>{expiring.length} AMC contract(s)</strong> expiring within 45 days:{' '}

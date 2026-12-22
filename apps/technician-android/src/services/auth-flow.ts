@@ -4,6 +4,7 @@ import {
 } from '@lcw/shared';
 import { translate } from '../i18n';
 import { mobileApiFetch } from './api-client';
+import type { PickedImageFile } from './media';
 
 export type LoginIdentifierResult =
   | { valid: true; kind: 'mobile'; normalized: string }
@@ -56,11 +57,14 @@ export interface TechnicianRegistrationRequestRecord {
   reviewNotes?: string;
   rejectionReason?: string;
   informationRequest?: string;
+  pinRegistered?: boolean;
 }
 
 export interface RegistrationRequestResponse {
   request: TechnicianRegistrationRequestRecord;
   duplicate?: boolean;
+  claimToken?: string;
+  deviceSecret?: string;
 }
 
 export const ACCOUNT_STATUS_MESSAGES = {
@@ -424,8 +428,16 @@ export function validateInviteActivationInput(input: {
 
 /** Submits a new technician access request to the Worker admin-approval workflow. */
 export async function submitTechnicianRegistrationRequest(
-  payload: Omit<TechnicianRegistrationRequestPayload, 'employeeReference'>,
+  payload: Omit<TechnicianRegistrationRequestPayload, 'employeeReference'> & { pin?: string; confirmPin?: string },
+  photos?: { identityType: string; PROFILE_PHOTO: PickedImageFile; IDENTITY_FRONT: PickedImageFile; IDENTITY_BACK: PickedImageFile },
 ): Promise<RegistrationRequestResponse> {
+  if (photos) {
+    const fd = new FormData(); fd.append('details', JSON.stringify(payload)); fd.append('identityType', photos.identityType);
+    for (const slot of ['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK'] as const) {
+      const file = photos[slot]; fd.append(slot, { uri: file.uri, name: file.fileName, type: file.mimeType } as unknown as Blob);
+    }
+    return mobileApiFetch<RegistrationRequestResponse>('/auth/technician/register', { method: 'POST', body: fd, timeoutMs: 60000 });
+  }
   return mobileApiFetch<RegistrationRequestResponse>(
     '/auth/technician/register',
     {
@@ -439,12 +451,13 @@ export async function submitTechnicianRegistrationRequest(
 export async function checkTechnicianRegistrationStatus(
   requestId: string,
   mobile: string,
+  claimToken?: string,
 ): Promise<{ request: TechnicianRegistrationRequestRecord }> {
   return mobileApiFetch<{ request: TechnicianRegistrationRequestRecord }>(
     '/auth/technician/registration/status',
     {
       method: 'POST',
-      body: JSON.stringify({ requestId, mobile }),
+      body: JSON.stringify({ requestId, mobile, claimToken }),
     },
   );
 }
@@ -515,3 +528,12 @@ export async function confirmTechnicianPasswordReset(
     body: JSON.stringify({ mobile, token: token.trim(), newPassword }),
   });
 }
+
+export async function correctRegistrationPhotos(requestId: string, claimToken: string, photos: Partial<Record<'PROFILE_PHOTO'|'IDENTITY_FRONT'|'IDENTITY_BACK', PickedImageFile>>): Promise<RegistrationRequestResponse> {
+  const fd = new FormData(); fd.append('requestId', requestId); fd.append('claimToken', claimToken);
+  for (const slot of ['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK'] as const) {
+    const file = photos[slot]; if (file) fd.append(slot, { uri: file.uri, name: file.fileName, type: file.mimeType } as unknown as Blob);
+  }
+  return mobileApiFetch<RegistrationRequestResponse>('/auth/technician/registration/correction', { method: 'POST', body: fd, timeoutMs: 60000 });
+}
+

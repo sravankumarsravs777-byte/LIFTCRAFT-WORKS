@@ -34,6 +34,10 @@ interface MaterialRequestRecord {
   receivedQty: number;
   usedQty: number;
   remainingQty: number;
+  returnedQty?: number;
+  returnQty?: number;
+  returnStatus?: string;
+  returnOperationId?: string;
   workflowStatus: MaterialRequestStatus;
   siteId?: { siteCode: string; siteName: string };
   jobId?: { jobCode: string; title: string };
@@ -54,8 +58,10 @@ interface InventoryTx {
 export default function MaterialsPage() {
   const { hasPermission } = useAuth();
   const [tab, setTab] = useState<'requests' | 'catalog' | 'transactions'>('requests');
+  const [dispatchTarget, setDispatchTarget] = useState<MaterialRequestRecord | null>(null);
   const requestsTable = useServerTable<MaterialRequestRecord, { status: string }>({
     endpoint: '/material-requests',
+    enabled: tab === 'requests',
     urlPrefix: 'req',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -63,6 +69,7 @@ export default function MaterialsPage() {
   });
   const catalogTable = useServerTable<MaterialCatalogItem, { category: string }>({
     endpoint: '/materials',
+    enabled: tab === 'catalog' || Boolean(dispatchTarget),
     urlPrefix: 'cat',
     initialSortBy: 'name',
     initialSortOrder: 'asc',
@@ -70,6 +77,7 @@ export default function MaterialsPage() {
   });
   const txTable = useServerTable<InventoryTx>({
     endpoint: '/inventory/transactions',
+    enabled: tab === 'transactions',
     urlPrefix: 'tx',
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
@@ -82,8 +90,6 @@ export default function MaterialsPage() {
   const [restockQty, setRestockQty] = useState(10);
   const [restockVendor, setRestockVendor] = useState('');
   const [restockRef, setRestockRef] = useState('');
-  const [dispatchTarget, setDispatchTarget] =
-    useState<MaterialRequestRecord | null>(null);
   const [dispatchQty, setDispatchQty] = useState(1);
   const [dispatchMatId, setDispatchMatId] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -101,18 +107,20 @@ export default function MaterialsPage() {
 
   const canApprove = hasPermission('materials.approve');
 
-  const loadData = useCallback(async () => {
-    requestsTable.reload();
-    catalogTable.reload();
-    txTable.reload();
+  async function loadData() {
+    if (tab === 'requests') requestsTable.reload();
+    else if (tab === 'catalog') catalogTable.reload();
+    else txTable.reload();
+  }
+
+  async function refreshLowStock() {
     try {
       const lowRes = await apiFetch<unknown>('/materials/low-stock?limit=50');
       setLowStockItems(normalizePaginatedPayload<MaterialCatalogItem>(lowRes).data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load materials');
+      setError(err instanceof Error ? err.message : 'Failed to load stock alerts');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }
 
   async function handleRestock(e: React.FormEvent) {
     e.preventDefault();
@@ -135,10 +143,6 @@ export default function MaterialsPage() {
       setError(err instanceof Error ? err.message : 'Restock failed');
     }
   }
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
 
   async function handleCreateMaterial(e: React.FormEvent) {
     e.preventDefault();
@@ -167,6 +171,13 @@ export default function MaterialsPage() {
     }
   }
 
+  async function handleReturnDecision(req: MaterialRequestRecord, decision: 'APPROVED' | 'REJECTED') {
+    if (!window.confirm(decision === 'APPROVED' ? 'Confirm physical receipt of unused stock?' : 'Reject this return?')) return;
+    try {
+      await apiFetch('/material-requests/' + req._id + '/return-decision', { method: 'POST', body: JSON.stringify({ operationId: req.returnOperationId, decision }) });
+      await loadData();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to review return'); }
+  }
   async function handleApprove(req: MaterialRequestRecord) {
     try {
       await apiFetch(`/material-requests/${req._id}/approve`, {
@@ -245,7 +256,7 @@ export default function MaterialsPage() {
     {
       key: 'status',
       header: 'Status',
-      render: (r) => <StatusBadge status={r.workflowStatus} />,
+      render: (r) => <><StatusBadge status={r.workflowStatus} />{r.returnStatus && <p>Return: {r.returnStatus} ({r.returnQty})</p>}{!!r.returnedQty && <p>Returned: {r.returnedQty}</p>}</>,
     },
     {
       key: 'actions',
@@ -253,6 +264,7 @@ export default function MaterialsPage() {
       render: (r) =>
         canApprove ? (
           <div className="flex flex-wrap gap-1.5">
+            {['PENDING','PROCESSING'].includes(r.returnStatus || '') && <><button type="button" onClick={() => handleReturnDecision(r, 'APPROVED')} className="rounded bg-green-700 px-2 py-1 text-white">Confirm return</button>{r.returnStatus === 'PENDING' && <button type="button" onClick={() => handleReturnDecision(r, 'REJECTED')} className="rounded border px-2 py-1">Reject return</button>}</>}
             {r.workflowStatus === MaterialRequestStatus.REQUESTED && (
               <>
                 <button
@@ -414,6 +426,7 @@ export default function MaterialsPage() {
         </div>
       )}
 
+      <div className="mb-3 flex flex-wrap gap-2"><button type="button" onClick={() => void refreshLowStock()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load low stock</button></div>
       {lowStockItems.length > 0 && (
         <div className="mb-4 rounded-xl border border-lcw-navy/25 bg-lcw-white p-4 text-xs text-lcw-navy">
           <strong>Low Stock Alert ({lowStockItems.length}):</strong>{' '}

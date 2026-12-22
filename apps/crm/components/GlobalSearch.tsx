@@ -22,6 +22,16 @@ interface SearchHit {
   icon: CrmIconName;
 }
 
+const RECORD_SCOPES = [
+  { key: 'customers', label: 'Customers', href: '/customers', permission: 'customers.read' },
+  { key: 'enquiries', label: 'Leads', href: '/enquiries', permission: 'enquiries.read' },
+  { key: 'quotations', label: 'Quotations', href: '/quotations', permission: 'quotations.read' },
+  { key: 'projects', label: 'Projects', href: '/projects', permission: 'projects.read' },
+  { key: 'jobs', label: 'Service jobs', href: '/jobs', permission: 'jobs.read' },
+  { key: 'finance', label: 'Invoices', href: '/finance?tab=invoices', permission: 'finance.read' },
+] as const;
+type RecordScope = typeof RECORD_SCOPES[number]['key'] | 'modules';
+
 interface GlobalSearchProps {
   modules: SearchableModule[];
   hasPermission: (permission: string) => boolean;
@@ -30,9 +40,14 @@ interface GlobalSearchProps {
 export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
   const router = useRouter();
   const [query, setQuery] = useState('');
+  const [selectedScope, setSelectedScope] = useState<RecordScope>('modules');
+  const scopes = RECORD_SCOPES.filter((item) => hasPermission(item.permission) && modules.some((m) => m.href === item.href));
+  const scope = scopes.some((item) => item.key === selectedScope) ? selectedScope : 'modules';
   const [open, setOpen] = useState(false);
   const [remoteHits, setRemoteHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
+  const [submittedQuery, setSubmittedQuery] = useState('');
+  const requestVersion = useRef(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -73,22 +88,19 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
     };
   }, []);
 
-  useEffect(() => {
+  async function searchRecords() {
     const trimmed = query.trim();
-    if (!open || trimmed.length < 2) {
-      setRemoteHits([]);
-      setSearching(false);
-      return;
-    }
-
-    let cancelled = false;
+    if (scope === 'modules' || trimmed.length < 2 || searching) return;
+    const version = ++requestVersion.current;
+    setSubmittedQuery(trimmed);
+    setRemoteHits([]);
     setSearching(true);
-    const timer = setTimeout(async () => {
+    try {
       const hits: SearchHit[] = [];
       const encoded = encodeURIComponent(trimmed);
       const tasks: Promise<void>[] = [];
 
-      if (hasPermission('customers.read')) {
+      if (scope === 'customers' && hasPermission('customers.read')) {
         tasks.push(
           apiFetch<{
             items: Array<{
@@ -114,7 +126,7 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
         );
       }
 
-      if (hasPermission('enquiries.read')) {
+      if (scope === 'enquiries' && hasPermission('enquiries.read')) {
         tasks.push(
           apiFetch<{
             items: Array<{
@@ -140,7 +152,7 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
         );
       }
 
-      if (hasPermission('quotations.read')) {
+      if (scope === 'quotations' && hasPermission('quotations.read')) {
         tasks.push(
           apiFetch<{
             items: Array<{
@@ -165,7 +177,7 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
         );
       }
 
-      if (hasPermission('projects.read')) {
+      if (scope === 'projects' && hasPermission('projects.read')) {
         tasks.push(
           apiFetch<{
             items: Array<{
@@ -190,7 +202,7 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
         );
       }
 
-      if (hasPermission('jobs.read')) {
+      if (scope === 'jobs' && hasPermission('jobs.read')) {
         tasks.push(
           apiFetch<{
             items: Array<{
@@ -215,7 +227,7 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
         );
       }
 
-      if (hasPermission('finance.read')) {
+      if (scope === 'finance' && hasPermission('finance.read')) {
         tasks.push(
           apiFetch<{
             items: Array<{
@@ -241,18 +253,14 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
       }
 
       await Promise.all(tasks);
-      if (!cancelled) {
+      if (requestVersion.current === version) {
         setRemoteHits(hits);
-        setSearching(false);
         setActiveIndex(0);
       }
-    }, 220);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, open, hasPermission]);
+    } finally {
+      if (requestVersion.current === version) setSearching(false);
+    }
+  }
 
   const moduleHits = useMemo<SearchHit[]>(() => {
     const q = query.trim().toLowerCase();
@@ -274,18 +282,28 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
   }, [modules, query]);
 
   const combinedHits = useMemo(
-    () => [...moduleHits, ...remoteHits],
-    [moduleHits, remoteHits],
+    () => scope === 'modules' ? moduleHits : remoteHits,
+    [scope, moduleHits, remoteHits],
   );
 
   function navigateTo(hit: SearchHit) {
+    requestVersion.current += 1;
     setOpen(false);
     setQuery('');
+    setRemoteHits([]);
+    setSubmittedQuery('');
+    setSearching(false);
     router.push(hit.href);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (!open || combinedHits.length === 0) return;
+    if (!open) return;
+    if (e.key === 'Enter' && scope !== 'modules' && query.trim().length >= 2 && submittedQuery !== query.trim()) {
+      e.preventDefault();
+      void searchRecords();
+      return;
+    }
+    if (combinedHits.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActiveIndex((i) => (i + 1) % combinedHits.length);
@@ -311,12 +329,16 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
           value={query}
           onFocus={() => setOpen(true)}
           onChange={(e) => {
+            requestVersion.current += 1;
             setQuery(e.target.value);
+            setRemoteHits([]);
+            setSubmittedQuery('');
+            setSearching(false);
             setOpen(true);
             setActiveIndex(0);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Search modules, leads, customers..."
+          placeholder={scope === 'modules' ? "Find module…" : "Search selected records…"}
           aria-label="Global CRM Search"
           className="h-9 w-full rounded-xl border border-slate-200 bg-lcw-bg/80 pl-9 pr-14 text-xs text-lcw-navy placeholder:text-slate-400 focus:border-lcw-orange focus:bg-lcw-white focus:outline-none focus:ring-2 focus:ring-lcw-orange/20"
         />
@@ -327,6 +349,29 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
 
       {open && (
         <div className="absolute left-0 right-0 z-50 mt-2 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-lcw-white p-1.5 shadow-2xl">
+          <select aria-label="Search scope" value={scope}
+            onChange={(event) => {
+              requestVersion.current += 1;
+              setSelectedScope(event.target.value as RecordScope);
+              setRemoteHits([]);
+              setSubmittedQuery('');
+              setSearching(false);
+              setActiveIndex(0);
+            }}
+            className="mb-1 w-full rounded-lg border border-slate-200 p-2 text-xs font-semibold text-lcw-navy">
+            <option value="modules">Modules (no API)</option>
+            {scopes.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+          </select>
+          {scope !== 'modules' && query.trim().length >= 2 && (
+            <button
+              type="button"
+              onClick={() => void searchRecords()}
+              disabled={searching}
+              className="mb-1 w-full rounded-lg bg-lcw-blue px-3 py-2 text-left text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {searching ? 'Searching CRM records…' : 'Search selected records'}
+            </button>
+          )}
           {searching && (
             <div className="px-3 py-2 text-[11px] font-medium text-slate-400">
               Searching CRM records...
@@ -335,7 +380,7 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
 
           {combinedHits.length === 0 ? (
             <div className="px-3 py-4 text-center text-xs text-slate-500">
-              No matching modules or records found.
+              {submittedQuery === query.trim() && submittedQuery ? 'No matching modules or records found.' : scope === 'modules' ? 'No matching modules.' : 'Press Enter to search selected records.'}
             </div>
           ) : (
             combinedHits.map((hit, idx) => {

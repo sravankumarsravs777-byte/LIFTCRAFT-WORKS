@@ -80,7 +80,9 @@
     "offlineSyncStatus": "Offline Sync Status",
     "languageSettings": "Language Settings",
     "profileDetails": "Profile Photo & Details",
-    "documentUpload": "KYC Document Upload"
+    "documentUpload": "KYC Document Upload",
+    "payments": "Payments",
+    "paymentSlips": "Payment slips"
   },
   "syncBanner": {
     "online": "Online Mode • Real-time CRM Sync Ready",
@@ -126,7 +128,12 @@
       "installationsTitle": "Installations",
       "maintenanceTitle": "Maintenance Jobs",
       "breakdownTitle": "Breakdown Calls"
-    }
+    },
+    "manualRefresh": "Refresh jobs",
+    "refreshFailed": "Could not refresh. Try again.",
+    "workspace": "My workspace",
+    "divisions": "Service divisions",
+    "moreTools": "More tools"
   },
   "auth": {
     "splashSubtitle": "Technician Field Operations",
@@ -163,50 +170,56 @@
       "forgotPassword": "Forgot Password?",
       "signIn": "Sign In",
       "signingIn": "Signing In...",
-      "newToLcw": "New to LCW? Create Account",
-      "serverEndpointToggle": "Server API Endpoint Settings",
+      "newToLcw": "Request access",
+      "serverEndpointToggle": "Test server settings",
       "useProduction": "Production API",
       "useStaging": "Staging API",
       "apiSaved": "API URL saved securely."
     },
     "register": {
-      "requestTab": "Request Access",
+      "requestTab": "New Request",
       "inviteTab": "Activate Invite",
       "titleRequest": "Create Technician Account",
       "subtitleRequest": "Submit your details for Super Admin verification before receiving jobs.",
       "titleInvite": "Activate Password Invite",
-      "subtitleInvite": "Set your password using the setup token from Super Admin.",
+      "subtitleInvite": "Use the invite from your administrator.",
       "firstNameLabel": "First Name *",
-      "firstNamePlaceholder": "e.g., Sravan",
+      "firstNamePlaceholder": "First name",
       "lastNameLabel": "Last Name *",
-      "lastNamePlaceholder": "e.g., Kumar",
+      "lastNamePlaceholder": "Last name",
       "fullNameLabel": "Full Name *",
       "fullNamePlaceholder": "e.g., Sravan Kumar",
       "employeeIdLabel": "Employee ID (Optional)",
       "employeeIdPlaceholder": "Assigned by HR upon approval",
       "emailLabel": "Email Address *",
-      "emailPlaceholder": "name@example.com",
+      "emailPlaceholder": "Email",
       "mobileLabel": "Mobile Number *",
       "mobilePlaceholder": "9876543210",
-      "emergencyLabel": "Emergency Contact Mobile (Optional)",
+      "emergencyLabel": "Emergency Mobile (Optional)",
       "emergencyPlaceholder": "Optional 10-digit mobile",
       "addressLabel": "City / Residential Address *",
-      "addressPlaceholder": "Hyderabad, Telangana",
+      "addressPlaceholder": "Address",
       "departmentLabel": "Primary Division *",
       "experienceLabel": "Experience (Years) *",
-      "experiencePlaceholder": "Years of field experience (e.g. 3)",
+      "experiencePlaceholder": "Years",
       "consentText": "I accept the LCW Terms of Service and Privacy Policy.",
-      "submitRequest": "Submit Account Request",
+      "submitRequest": "Submit Request",
       "checkStatusTitle": "Check Request Status",
       "checkStatusButton": "Check Status",
       "inviteTokenLabel": "Invitation Setup Token *",
-      "inviteTokenPlaceholder": "Paste token or setup-password URL",
+      "inviteTokenPlaceholder": "Paste invite code or link",
       "newPasswordLabel": "Password (12+ chars) *",
       "newPasswordPlaceholder": "Create a strong password",
       "confirmPasswordLabel": "Confirm Password *",
       "confirmPasswordPlaceholder": "Re-enter your password",
-      "activateAccount": "Activate Technician Account",
-      "alreadyHaveAccount": "Already have an account? Sign In"
+      "activateAccount": "Activate Account",
+      "alreadyHaveAccount": "Back to Sign In",
+      "accessTab": "Request Access",
+      "requestConsent": "I accept LCW Terms & Privacy Policy and authorize employment and KYC verification before activation.",
+      "privacyPolicy": "Privacy Policy",
+      "hideSummary": "Hide Summary",
+      "viewSummary": "View Summary",
+      "policySummary": "Details are used for LCW technician onboarding and verification. See the Privacy Policy for full information."
     },
     "forgot": {
       "title": "Reset Technician Password",
@@ -218,7 +231,9 @@
       "newPasswordLabel": "New Password (min 8 chars) *",
       "newPasswordPlaceholder": "Enter new password",
       "confirmResetButton": "Confirm Password Reset",
-      "backToLogin": "Back to Sign In"
+      "backToLogin": "Back to Sign In",
+      "recoveryTitle": "Reset password",
+      "recoveryNote": "Ask your LCW CRM admin for a password setup invite. Use it here to set a new password."
     },
     "validation": {
       "enterMobile": "Enter your registered 10-digit mobile number to sign in.",
@@ -297,6 +312,12 @@
         "DRIVING_LICENCE": "Driving Licence",
         "AADHAAR": "Aadhaar"
       }
+    },
+    "connection": {
+      "check": "Check connection",
+      "connected": "Connected",
+      "rateLimited": "Server limit reached. Try again later (429).",
+      "mobilePlaceholder": "10-digit mobile"
     }
   },
   "jobs": {
@@ -695,5 +716,31 @@
     "LIFTS_ELEVATORS": "Lifts & Elevators",
     "CCTV_SECURITY": "CCTV & Security",
     "ELECTRICAL": "Electrical"
+  },
+  "paymentSlips": {
+    "intro": "Your project payment records and PDF slips.",
+    "search": "Project or job code",
+    "refresh": "Refresh payment slips",
+    "load": "Load payment slips",
+    "loadFailed": "Unable to load payment slips.",
+    "downloadUnavailable": "PDF download is unavailable in this app build.",
+    "downloadFailed": "Unable to save PDF.",
+    "saved": "Payment slip saved.",
+    "empty": "No payment slips found.",
+    "reference": "Reference",
+    "download": "Download PDF",
+    "previous": "Previous",
+    "next": "Next",
+    "status": {
+      "ISSUED": "ISSUED",
+      "VOIDED": "VOIDED"
+    },
+    "type": {
+      "ADVANCE": "Advance",
+      "MILESTONE": "Milestone",
+      "FINAL": "Final",
+      "EXTRA": "Extra work",
+      "REIMBURSEMENT": "Reimbursement"
+    }
   }
 }

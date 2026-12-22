@@ -34,6 +34,7 @@ export function CctvSecurityScreen({ navigation }: { navigation: any }) {
   const [jobs, setJobs] = useState<CachedJobRow[]>([]);
   const [assets, setAssets] = useState<CachedAssetRow[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const [selectedJobId, setSelectedJobId] = useState('');
 
   const [assetCode, setAssetCode] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -81,16 +82,18 @@ export function CctvSecurityScreen({ navigation }: { navigation: any }) {
       return;
     }
 
+    const selectedJob = jobs.find(job => job.id === selectedJobId);
+    if (!selectedJob) { setErrorMsg('Select an assigned job first.'); return; }
     const row: CachedAssetRow = {
-      id: `asset-${assetCode.trim().toUpperCase()}`,
+      id: `asset-${selectedJob.id}-${assetCode.trim().toUpperCase()}`,
       asset_code: assetCode.trim().toUpperCase(),
       division: BusinessDivision.CCTV_SECURITY,
       customer_name: customerName.trim(),
-      site_id: jobs[0]?.site_id || '',
+      site_id: selectedJob.site_id,
       site_address: siteAddress.trim(),
       asset_type: systemType,
-      capacity_or_rating: networkConfig.trim() || 'Authorized VLAN / PoE Switch',
-      floors_or_channels: channels.trim() || '8 Channels',
+      capacity_or_rating: networkConfig.trim() || 'Not recorded',
+      floors_or_channels: channels.trim() || 'Not recorded',
       installation_date: new Date().toISOString().slice(0, 10),
       maintenance_schedule: 'Quarterly Check',
       notes: cameraPositions.trim(),
@@ -98,19 +101,21 @@ export function CctvSecurityScreen({ navigation }: { navigation: any }) {
     };
 
     await offlineDb.saveLocalAsset(row);
-    if (jobs[0]) {
+    if (selectedJob) {
+      const opId = generateOperationId('cctv-asset');
       await offlineDb.enqueueOperation({
-        operationId: generateOperationId('cctv-asset'),
+        operationId: opId,
         entityType: 'SITE_PROGRESS',
         payload: {
-          jobId: jobs[0].id,
+          jobId: selectedJob.id,
           progressStatus: 'WORK_IN_PROGRESS',
           notes: `Security Asset ${row.asset_code} (${row.asset_type}, ${row.floors_or_channels}): ${row.notes || 'Commissioned'}`,
         },
       });
-      await syncEngine.syncNow().catch(() => {});
+      await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     }
 
+    setSelectedJobId('');
     setAssetCode('');
     setCustomerName('');
     setSiteAddress('');
@@ -185,6 +190,9 @@ export function CctvSecurityScreen({ navigation }: { navigation: any }) {
 
       {showForm && (
         <LcwCard>
+          <Text style={styles.sectionHeading}>Assigned job</Text>
+          {jobs.length === 0 && <Text style={styles.sub}>Refresh My Jobs to load assignments.</Text>}
+          {jobs.map(job => <TouchableOpacity key={job.id} accessibilityRole="radio" accessibilityState={{ checked: selectedJobId === job.id }} onPress={() => setSelectedJobId(job.id)} style={{ padding: 10, marginBottom: 6, borderWidth: 1, borderRadius: 8, borderColor: selectedJobId === job.id ? colors.SECONDARY_BLUE : '#CBD5E1' }}><Text style={{ color: colors.PRIMARY_NAVY }}>{job.job_code} · {job.title}</Text></TouchableOpacity>)}
           <Text style={styles.sectionHeading}>
             {t('divisions.cctv.formTitle')}
           </Text>

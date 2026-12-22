@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { authorizedFetch } from '../modules/api-client';
+import { createPortal } from 'react-dom';
+import { authorizedFetch, apiResponseError } from '../modules/api-client';
 
 interface PdfPreviewModalProps {
   open: boolean;
@@ -13,6 +14,7 @@ interface PdfPreviewModalProps {
   previewPayload?: Record<string, unknown>;
   previewEndpoint?: string;
   onClose: () => void;
+  topLevel?: boolean;
 }
 
 export function PdfPreviewModal({
@@ -23,10 +25,12 @@ export function PdfPreviewModal({
   previewPayload,
   previewEndpoint = '/documents/preview-pdf',
   onClose,
+  topLevel = false,
 }: PdfPreviewModalProps) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retry,setRetry]=useState(0);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => {
@@ -41,6 +45,7 @@ export function PdfPreviewModal({
     async function loadPdf() {
       setLoading(true);
       setError(null);
+      setBlobUrl(null);
       try {
         const options: RequestInit = previewPayload
           ? {
@@ -52,9 +57,10 @@ export function PdfPreviewModal({
         const targetPath = previewPayload ? previewEndpoint : pdfPath!;
         const res = await authorizedFetch(targetPath, options);
         if (!res.ok) {
-          throw new Error(`Unable to render PDF preview (${res.status})`);
+          throw new Error(await apiResponseError(res,'Unable to render PDF preview'));
         }
         const blob = await res.blob();
+        if (!blob.size || !blob.type.includes('application/pdf')) throw new Error('Server did not return a PDF. Please retry.');
         createdUrl = URL.createObjectURL(blob);
         if (!cancelled) {
           setBlobUrl(createdUrl);
@@ -75,9 +81,9 @@ export function PdfPreviewModal({
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [open, pdfPath, previewPayload, previewEndpoint]);
+  }, [open, pdfPath, previewPayload, previewEndpoint, retry]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   function handleDownload() {
     if (!blobUrl) return;
@@ -105,14 +111,14 @@ export function PdfPreviewModal({
     w?.print();
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+  const dialog = (
+    <div role="dialog" aria-modal="true" aria-label={title} className={"fixed inset-0 flex items-center justify-center bg-slate-900/60 p-4 "+(topLevel?"z-[130]":"z-50")}>
       <div className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-lcw-navy px-4 py-3 text-white">
           <div>
             <h3 className="text-sm font-bold">{title}</h3>
             <p className="text-[11px] text-slate-300">
-              A4 Portrait (210 × 297 mm) • Live Server-Generated PDF Preview
+              A4 Portrait (210 × 297 mm) • On-demand PDF preview
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -152,7 +158,7 @@ export function PdfPreviewModal({
           )}
           {error && (
             <div className="rounded-lg border border-red-300 bg-white p-4 text-xs font-semibold text-red-700">
-              {error}
+              {error}<div className="mt-3 flex gap-2"><button type="button" onClick={()=>setRetry(n=>n+1)} className="rounded-lg bg-lcw-navy px-3 py-2 text-xs font-bold text-white">Retry preview</button><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Back to editor</button></div>
             </div>
           )}
           {!loading && !error && blobUrl && (
@@ -169,4 +175,5 @@ export function PdfPreviewModal({
       </div>
     </div>
   );
+  return topLevel ? createPortal(dialog, document.body) : dialog;
 }

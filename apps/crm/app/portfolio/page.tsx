@@ -405,7 +405,7 @@ export default function PortfolioManagerPage() {
     <CrmShell
       superAdminOnly
       title="Real-Time Web Portfolio & Gallery Manager"
-      subtitle="Upload fresh site photos, videos (MP4/WebM), and project stories — published items appear immediately on the Website Front Page & Gallery"
+      subtitle="Upload fresh site photos, videos (YouTube / MP4 / WebM), and project stories — published items appear on the website when visitors open Projects"
       actions={
         canWrite && (
           <button
@@ -654,7 +654,7 @@ export default function PortfolioManagerPage() {
           <div className="rounded-xl border border-slate-200 bg-lcw-bg p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-bold text-lcw-navy">
-                Project Videos — MP4 / WebM ({videoItems.length})
+                Project Videos — YouTube / MP4 / WebM ({videoItems.length})
               </p>
               <div className="flex gap-2">
                 <label className="cursor-pointer rounded-lg bg-lcw-blue px-3 py-1.5 text-[11px] font-bold text-white">
@@ -685,7 +685,7 @@ export default function PortfolioManagerPage() {
               <input
                 value={newVideoUrl}
                 onChange={(e) => setNewVideoUrl(e.target.value)}
-                placeholder="Or paste video URL (MP4/WebM)"
+                placeholder="Paste YouTube or MP4/WebM link"
                 className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
               />
               <input

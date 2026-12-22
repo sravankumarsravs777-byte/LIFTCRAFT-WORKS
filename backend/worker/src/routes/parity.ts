@@ -32,7 +32,6 @@ const routes: RouteSpec[] = [
   { method:'GET', path:'/customers/:id', collection:COLLECTIONS.CUSTOMERS, permission:'customers.read', action:'get' },
   { method:'PATCH', path:'/customers/:id', collection:COLLECTIONS.CUSTOMERS, permission:'customers.write', action:'update' },
 
-  { method:'PATCH', path:'/quotations/:id', collection:COLLECTIONS.QUOTATIONS, permission:'quotations.write', action:'update' },
 
   { method:'GET', path:'/projects/:id', collection:COLLECTIONS.PROJECTS, permission:'projects.read', action:'get' },
   { method:'GET', path:'/projects/:id/completion-report', collection:COLLECTIONS.PROJECTS, permission:'projects.read', action:'get' },
@@ -518,3 +517,4 @@ function inferActionStatus(path: string): string | undefined {
   if (path.endsWith('/assign') || path.endsWith('/reassign')) return 'ASSIGNED';
   return undefined;
 }
+

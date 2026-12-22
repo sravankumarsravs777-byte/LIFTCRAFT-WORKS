@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { LanguageCompactStrip } from '../../components/LanguageSelector';
@@ -9,7 +9,6 @@ import {
   LcwButton,
   LcwCard,
 } from '../../components/LcwUi';
-import { mobileApiFetch } from '../../services/api-client';
 import { formatTechnicianAccountStatusMessage } from '../../services/auth-flow';
 import { useTechnicianAuth } from '../../services/auth-context';
 
@@ -29,19 +28,14 @@ export function VerificationStatusScreen({ navigation }: { navigation: any }) {
   const loadStatus = useCallback(async () => {
     setLoading(true);
     try {
-      await refreshSessionFromServer();
-      const data = await mobileApiFetch<typeof statusData>('/verification/my-status');
-      setStatusData(data);
+      const data = await refreshSessionFromServer();
+      if (data) setStatusData(data);
     } catch {
       // keep cached status offline
     } finally {
       setLoading(false);
     }
   }, [refreshSessionFromServer]);
-
-  useEffect(() => {
-    loadStatus();
-  }, [loadStatus]);
 
   const currentStatus =
     statusData?.verificationStatus || session?.verificationStatus || 'PENDING';

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { VerificationStatus, normalizePaginatedPayload } from '@lcw/shared';
+import { TechnicianRegistrationStatus, VerificationStatus, normalizePaginatedPayload } from '@lcw/shared';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
@@ -10,6 +10,7 @@ import { TableFilters } from '../../components/ui/TableFilters';
 import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
+import { downloadTechnicianProfilePdf } from '../../modules/technician-pdf';
 import { apiFetch, getApiBaseUrl } from '../../modules/api-client';
 import {
   approveTechnicianRegistrationRequest,
@@ -41,6 +42,10 @@ interface TechnicianRecord {
   lastName: string;
   mobile: string;
   email?: string;
+  address?: string;
+  emergencyContact?: string;
+  department?: string;
+  experienceYears?: number;
   specializations: string[];
   verificationStatus: VerificationStatus;
   verificationRemarks?: string;
@@ -56,13 +61,19 @@ export default function TechniciansPage() {
   const [pendingTotal, setPendingTotal] = useState(0);
   const canRead = hasPermission('technicians.read');
   const canVerify = hasPermission('technicians.verify');
+  const canWrite = hasPermission('technicians.write');
+  const [notice, setNotice] = useState('');
+  const [busyPdf, setBusyPdf] = useState(false);
+  const [editing, setEditing] = useState<TechnicianRecord | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editOriginalMobile, setEditOriginalMobile] = useState('');
   const authReady = !authLoading && Boolean(user);
   const requestsTable = useServerTable<
     TechnicianRegistrationRequestRecord,
     { status: string }
   >({
     endpoint: '/technician-registration-requests',
-    enabled: authReady && canVerify,
+    enabled: authReady && canVerify && tab === 'requests',
     urlPrefix: 'reg',
     initialSortBy: 'submittedAt',
     initialSortOrder: 'desc',
@@ -73,7 +84,7 @@ export default function TechniciansPage() {
     { verificationStatus: string }
   >({
     endpoint: '/technicians',
-    enabled: authReady && canRead,
+    enabled: authReady && canRead && (tab === 'all' || !canVerify),
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
     initialFilters: { verificationStatus: '' },
@@ -116,12 +127,8 @@ export default function TechniciansPage() {
   const loadPending = useCallback(async () => {
     if (!authReady || !canVerify) return;
     try {
-      const [regPendingCount, pendRes] = await Promise.all([
-        fetchPendingRegistrationCount(),
-        apiFetch<unknown>('/verification/pending?limit=100'),
-      ]);
+      const pendRes = await apiFetch<unknown>('/verification/pending?limit=100');
       const normalized = normalizePaginatedPayload<TechnicianRecord>(pendRes);
-      setPendingRegTotal(regPendingCount);
       setPendingRows(normalized.data);
       setPendingTotal(normalized.totalRecords);
     } catch (err) {
@@ -131,15 +138,15 @@ export default function TechniciansPage() {
     }
   }, [authReady, canVerify]);
 
-  const loadData = useCallback(async () => {
-    if (canVerify) requestsTable.reload();
-    if (canRead) allTechTable.reload();
-    await loadPending();
-  }, [allTechTable, canRead, canVerify, loadPending, requestsTable]);
+  async function loadData() {
+    if (canVerify && tab === 'requests') requestsTable.reload();
+    else if (canVerify && tab === 'pending') await loadPending();
+    else if (canRead) allTechTable.reload();
+  }
 
   useEffect(() => {
-    loadPending();
-  }, [loadPending]);
+    if (tab === 'pending') void loadPending();
+  }, [tab, loadPending]);
 
   useEffect(() => {
     if (
@@ -167,15 +174,16 @@ export default function TechniciansPage() {
 
   async function handleViewRegistrationDocument(
     req: TechnicianRegistrationRequestRecord,
+    slot?: string,
   ) {
     setError(null);
     try {
-      const preview = await fetchRegistrationDocumentBlob(req._id);
+      const preview = await fetchRegistrationDocumentBlob(req._id, slot);
       setRegDocPreview((prev) => {
         if (prev?.url) URL.revokeObjectURL(prev.url);
         return {
           ...preview,
-          documentType: req.documents?.[0]?.documentType || 'IDENTITY_PROOF',
+          documentType: (slot ? req.documents?.find(doc => doc.slot === slot)?.documentType : req.documents?.[0]?.documentType) || 'IDENTITY_PROOF',
         };
       });
     } catch (err) {
@@ -201,6 +209,7 @@ export default function TechniciansPage() {
           copied: false,
         });
       }
+      if (res.pinReady) setNotice('Approved — technician can sign in using their registered mobile and PIN on the enrolled phone.');
       closeRequestModal();
       await loadData();
     } catch (err) {
@@ -297,6 +306,7 @@ export default function TechniciansPage() {
   }
 
   async function handleToggleActive(tech: TechnicianRecord) {
+    if (!window.confirm(tech.isActive ? 'Deactivate this technician and revoke all sessions and PIN access?' : 'Reactivate this technician? A new setup invitation is required.')) return;
     try {
       await apiFetch(`/technicians/${tech._id}/status`, {
         method: 'PATCH',
@@ -306,6 +316,52 @@ export default function TechniciansPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Status update failed');
     }
+  }
+
+  async function handleResetPin(tech: TechnicianRecord) {
+    if (!window.confirm('Reset PIN for '+tech.technicianCode+'? Existing sessions and PIN access will be revoked.')) return;
+    setError(null);
+    try {
+      const res = await apiFetch<{setupUrl:string;setupExpiresAt:string}>(`/technicians/${tech._id}/setup-invitation`, { method:'POST' });
+      setApprovalInvite({ requestCode:'PIN reset', applicantName:tech.firstName+' '+tech.lastName, technicianCode:tech.technicianCode, ...res });
+    } catch(err) { setError(err instanceof Error ? err.message : 'PIN reset failed'); }
+  }
+  async function getLinkedRequest(tech: TechnicianRecord) {
+    return apiFetch<{request:TechnicianRegistrationRequestRecord | null;pinStatus:string}>(`/technicians/${tech._id}/registration`);
+  }
+  async function openLinkedDocuments(tech: TechnicianRecord) {
+    setError(null);
+    try {
+      const {request:req,pinStatus} = await getLinkedRequest(tech);
+      setNotice('Login mobile: '+tech.mobile+' • PIN: '+pinStatus+' (private)');
+      if (!req) { setNotice('No linked registration photos for this technician. Use Verify KYC for older document records.'); return; }
+      setSelectedRequest(req); setRequestNote('');
+    } catch(err) { setError(err instanceof Error ? err.message : 'Unable to load registration documents'); }
+  }
+  async function exportProfile(req?: TechnicianRegistrationRequestRecord, tech?: TechnicianRecord) {
+    if (busyPdf) return;
+    if (!window.confirm('Download a confidential technician dossier containing personal details and available registration photos? Store it securely.')) return;
+    setBusyPdf(true); setError(null);
+    try {
+      const dossier = tech ? await getLinkedRequest(tech) : undefined;
+      const linked = dossier?.request ?? req;
+      if (tech) await downloadTechnicianProfilePdf({ code:tech.technicianCode, fullName:tech.firstName+' '+tech.lastName, mobile:tech.mobile,email:tech.email,address:tech.address || linked?.address,emergencyContact:tech.emergencyContact || linked?.emergencyContact,department:tech.department || linked?.preferredDepartment,experienceYears:tech.experienceYears ?? linked?.experienceYears,status:tech.isActive?'ACTIVE':'INACTIVE',pinStatus:dossier?.pinStatus },linked);
+      else if (req) await downloadTechnicianProfilePdf({code:req.requestCode,fullName:formatRegistrationDisplayName(req),mobile:req.mobile,email:req.email,address:req.address,emergencyContact:req.emergencyContact,department:req.preferredDepartment,experienceYears:req.experienceYears,status:req.status,pinStatus:req.pinRegistered?'Registered':'Activation required'},req);
+      setNotice('Confidential PDF downloaded. PIN and reset tokens are excluded.');
+    } catch(err){setError(err instanceof Error ? err.message : 'PDF download failed');}
+    finally {setBusyPdf(false);}
+  }
+  async function saveProfile() {
+    if (!editing || savingEdit) return;
+    if (!/^[6-9]\d{9}$/.test(editing.mobile)) { setError('Enter a valid 10-digit login number.'); return; }
+    const changedPhone = editing.mobile !== editOriginalMobile;
+    if (changedPhone && !window.confirm('Changing the login number revokes PIN and existing sessions. Create a new Reset PIN invitation afterward. Continue?')) return;
+    setSavingEdit(true);setError(null);
+    try {
+      await apiFetch(`/technicians/${editing._id}`,{method:'PATCH',body:JSON.stringify({fullName:(editing.firstName+' '+editing.lastName).trim(),...(changedPhone ? {mobile:editing.mobile}:{}),...(editing.email?{email:editing.email}:{}),...(editing.address?{address:editing.address}:{}),emergencyContact:editing.emergencyContact || null})});
+      setEditing(null);await loadData();setNotice(changedPhone?'Login mobile updated. Use Reset PIN to activate the new number.':'Technician profile updated.');
+    } catch(err){setError(err instanceof Error ? err.message : 'Update failed');}
+    finally {setSavingEdit(false);}
   }
 
   const registrationColumns: ColumnDef<TechnicianRegistrationRequestRecord>[] = [
@@ -435,6 +491,10 @@ export default function TechniciansPage() {
       header: 'Actions',
       render: (r) => (
         <div className="flex flex-wrap gap-2">
+          {canVerify && <button type="button" onClick={()=>void openLinkedDocuments(r)} className="rounded-md border px-3 py-1 text-xs font-semibold">Photos</button>}
+          {canVerify && <button type="button" disabled={busyPdf} onClick={()=>void exportProfile(undefined,r)} className="rounded-md border px-3 py-1 text-xs font-semibold">PDF</button>}
+          {canWrite && <button type="button" onClick={()=>{setEditOriginalMobile(r.mobile);setEditing(r)}} className="rounded-md border px-3 py-1 text-xs font-semibold">Edit</button>}
+          {canVerify && r.isActive && r.verificationStatus === VerificationStatus.VERIFIED && <button type="button" onClick={()=>void handleResetPin(r)} className="rounded-md border px-3 py-1 text-xs font-semibold">Reset PIN</button>}
           {canVerify && r.documents && (
             <button
               type="button"
@@ -467,6 +527,7 @@ export default function TechniciansPage() {
       title="Technicians & Approvals"
       subtitle="Review self-registration requests, verify KYC documents, and manage active field technicians"
     >
+      {notice && <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm">{notice}<button type="button" className="ml-3 underline" onClick={()=>setNotice('')}>Dismiss</button></div>}
       {error && (
         <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">
           {error}
@@ -478,10 +539,10 @@ export default function TechniciansPage() {
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <p className="font-bold text-emerald-900">
-                Approved {approvalInvite.requestCode} — {approvalInvite.applicantName} ({approvalInvite.technicianCode})
+                {approvalInvite.requestCode === 'PIN reset' ? 'PIN reset' : 'Approved '+approvalInvite.requestCode} — {approvalInvite.applicantName} ({approvalInvite.technicianCode})
               </p>
               <p className="mt-1 text-emerald-800">
-                Share this one-time password setup link with the technician so they can activate their account:
+                Share this one-time invitation privately. The technician opens Activate Invite in the APK and creates their own six-digit PIN. Do not ask for their PIN.
               </p>
             </div>
             <button
@@ -515,6 +576,7 @@ export default function TechniciansPage() {
       )}
 
       <div className="mb-4 flex flex-wrap gap-2">
+        {tab === 'pending' && <button type="button" onClick={() => void loadPending()} className="rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Refresh pending</button>}
         {canVerify && (
           <button
             type="button"
@@ -625,6 +687,14 @@ export default function TechniciansPage() {
         />
       )}
 
+        {editing && <Modal open={Boolean(editing)} title="Edit technician profile" onClose={()=>setEditing(null)}>
+        <div className="space-y-3">
+          {(['firstName','lastName','email','address','emergencyContact'] as const).map(field=><label key={field} className="block text-xs font-semibold">{({firstName:'First name',lastName:'Last name',email:'Email',address:'Address',emergencyContact:'Emergency contact'})[field]}<input value={editing[field] || ''} onChange={e=>setEditing(prev=>prev ? {...prev,[field]:e.target.value}:prev)} className="mt-1 w-full rounded-md border p-2" /></label>)}
+          <label className="block text-xs font-semibold">Login mobile<input inputMode="numeric" maxLength={10} value={editing.mobile} onChange={e=>setEditing(prev=>prev ? {...prev,mobile:e.target.value.replace(/\D/g,'').slice(0,10)}:prev)} className="mt-1 w-full rounded-md border p-2" /></label>
+          <p className="text-xs text-slate-500">Changing login mobile requires PIN reset. PIN is private.</p>
+          <button type="button" disabled={savingEdit} onClick={()=>void saveProfile()} className="rounded-md bg-lcw-blue px-4 py-2 text-white disabled:opacity-60">{savingEdit?'Saving…':'Save changes'}</button>
+        </div>
+      </Modal>}
       <Modal
         open={Boolean(selectedRequest)}
         title={
@@ -634,7 +704,7 @@ export default function TechniciansPage() {
         }
         onClose={closeRequestModal}
       >
-        {selectedRequest && (
+      {selectedRequest && (
           <div className="space-y-4 text-sm">
             <div className="grid grid-cols-1 gap-3 rounded-lg bg-lcw-bg p-3 text-xs sm:grid-cols-2">
               <div>
@@ -679,26 +749,16 @@ export default function TechniciansPage() {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-slate-600">PIN: {selectedRequest.pinRegistered ? 'Registered (private)' : 'Activation required'}</span>
+              <button type="button" disabled={busyPdf} onClick={()=>void exportProfile(selectedRequest)} className="rounded-md border px-3 py-2 text-xs font-bold">{busyPdf ? 'Preparing PDF…' : 'Download PDF'}</button>
+            </div>
             {selectedRequest.documents && selectedRequest.documents.length > 0 && (
               <div className="rounded-lg border border-slate-200 p-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="font-bold text-lcw-navy">
-                      Uploaded Identity Proof — {selectedRequest.documents[0].documentType}
-                    </p>
-                    <p className="text-slate-500">
-                      {selectedRequest.documents[0].mimeType} •{' '}
-                      {Math.max(1, Math.round(selectedRequest.documents[0].sizeBytes / 1024))} KB
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleViewRegistrationDocument(selectedRequest)}
-                    className="rounded bg-lcw-navy px-3 py-1.5 text-xs font-semibold text-lcw-white"
-                  >
-                    View Proof
-                  </button>
-                </div>
+                {selectedRequest.documents.map((doc, index) => <div key={doc.slot || index} className="flex flex-wrap items-center justify-between gap-2 border-b py-2">
+                  <div><p className="font-bold text-lcw-navy">{(doc.slot || doc.category).replace(/_/g, ' ')} · {doc.documentType}</p><p className="text-slate-500">{Math.max(1, Math.round(doc.sizeBytes / 1024))} KB</p></div>
+                  <button type="button" onClick={() => handleViewRegistrationDocument(selectedRequest, doc.slot)} className="rounded bg-lcw-navy px-3 py-1.5 text-xs font-semibold text-lcw-white">View photo</button>
+                </div>)}
                 {regDocPreview && (
                   <div className="mt-3 rounded border border-slate-200 bg-lcw-bg p-2">
                     {regDocPreview.contentType.startsWith('image/') ? (
@@ -722,6 +782,14 @@ export default function TechniciansPage() {
               </div>
             )}
 
+            {selectedRequest.status === TechnicianRegistrationStatus.APPROVED && !selectedRequest.technicianId && (
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-xs text-slate-600">Approval started but account creation did not finish. Retry after 10 minutes to avoid duplicate accounts.</p>
+                <button type="button" disabled={submittingRequestAction} onClick={handleApproveRegistration} className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white disabled:opacity-60">
+                  {submittingRequestAction ? 'Processing...' : 'Retry Approval & Issue Invite'}
+                </button>
+              </div>
+            )}
             {canReviewRegistrationRequest(selectedRequest.status) && (
               <div className="space-y-2 border-t pt-3">
                 <textarea
@@ -738,7 +806,7 @@ export default function TechniciansPage() {
                     onClick={handleApproveRegistration}
                     className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-bold text-lcw-white disabled:opacity-60"
                   >
-                    {submittingRequestAction ? 'Processing...' : 'Approve & Issue Invite'}
+                    {submittingRequestAction ? 'Processing...' : selectedRequest.pinRegistered ? 'Approve' : 'Approve & Issue PIN Invite'}
                   </button>
                   <button
                     type="button"
@@ -891,3 +959,4 @@ export default function TechniciansPage() {
     </CrmShell>
   );
 }
+

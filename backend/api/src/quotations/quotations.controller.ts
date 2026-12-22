@@ -26,6 +26,7 @@ import {
   IsEnum,
   IsMongoId,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -187,6 +188,10 @@ class CreateQuotationDto {
   @IsOptional()
   @IsDateString()
   issueDate?: string;
+
+  @IsOptional()
+  @IsObject()
+  layout?: Record<string, unknown>;
 }
 
 class UpdateQuotationDto {
@@ -258,6 +263,10 @@ class UpdateQuotationDto {
   @IsOptional()
   @IsString()
   revisionNote?: string;
+
+  @IsOptional()
+  @IsObject()
+  layout?: Record<string, unknown>;
 }
 
 class SendQuotationDto {
@@ -319,6 +328,16 @@ export class QuotationsController {
       await this.quotationsService.generatePdfBuffer(id);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buffer);
+  }
+
+  @Post('preview-pdf')
+  @RequirePermissions('quotations.write')
+  async previewPdf(@Body() dto: CreateQuotationDto, @Res() res: Response) {
+    const buffer = await this.quotationsService.generatePreviewPdfBuffer(dto);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="quotation-preview.pdf"');
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(buffer);
   }

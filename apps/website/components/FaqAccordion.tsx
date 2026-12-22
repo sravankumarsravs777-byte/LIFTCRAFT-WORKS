@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 
 interface FaqItem {
   category?: string;
@@ -15,50 +15,51 @@ interface FaqAccordionProps {
 const FAQ_ITEMS: FaqItem[] = [
   {
     category: 'Elevator Installation',
-    question: 'What does your turnkey elevator installation include?',
+    question: 'What is included in an elevator installation?',
     answer:
-      'LCW handles full site shaft survey, General Arrangement Drawing (GAD) guidance, laser guide-rail erection, traction/MRL machinery setup, microprocessor VVVF controller wiring, Automatic Rescue Device (ARD) integration, safety gear testing, and commissioning.',
+      'We assist with the site survey, lift selection, shaft and electrical coordination, installation, safety checks and commissioning. The exact scope is agreed in your quotation.',
   },
   {
     category: 'Home Elevators',
-    question: 'What are the civil and electrical requirements for a home elevator?',
+    question: 'Can I install a home elevator in an existing house?',
     answer:
-      'Our residential home elevators support compact shaft footprints with low pit depth and reduced overhead clearance, making them practical for villas, duplex homes, and retrofits. Both single-phase and three-phase power options are supported depending on capacity.',
+      'Often, yes. We assess the available space, structure, pit, headroom and power supply before recommending a suitable home lift. Requirements depend on the model and site conditions.',
   },
   {
     category: 'Maintenance Services',
-    question: 'Do you provide preventive AMC maintenance after installation?',
+    question: 'Do you provide maintenance and AMC support?',
     answer:
-      'Yes. We offer comprehensive and semi-comprehensive Annual Maintenance Contracts (AMC) with scheduled monthly/bi-monthly preventive inspections, digital checklist tracking, genuine spare parts dispatch, and emergency breakdown support for active AMC customers.',
+      'Yes. We offer preventive servicing and Annual Maintenance Contracts (AMC). Visit frequency, parts coverage and breakdown support depend on the selected service agreement.',
   },
   {
     category: 'CCTV Installation',
-    question: 'Can you install CCTV inside elevator cabins as well as lobbies and perimeters?',
+    question: 'Can you install CCTV for lifts and buildings?',
     answer:
-      'Yes. Our CCTV & Security division designs complete surveillance architectures covering elevator cabins (via travel-cable compatible IP/HD solutions), lobbies, parking areas, and building perimeters, paired with NVR storage and biometric access control.',
+      'Yes. We can plan CCTV coverage for lift cabins, entrances, lobbies, parking areas and other building spaces, with recording and access control options based on your requirements.',
   },
   {
     category: 'Electrical Services',
-    question: 'Do you handle dedicated elevator power feeders and building electrical panels?',
+    question: 'Do you provide electrical services for lifts and buildings?',
     answer:
-      'Yes. Our Electrical Services division executes LT distribution panels, dedicated 3-phase lift power risers with isolators and surge protection, AMF/DG changeover panels, chemical/copper earthing pits, and safety audits under single-contractor accountability.',
+      'Yes. Our electrical services cover lift power supply, distribution panels, wiring and earthing. We assess the site and agree the work required before installation.',
   },
   {
     category: 'Project Quotations',
-    question: 'How does the quotation and technical assessment process work?',
+    question: 'How can I get a quotation, and what affects the price?',
     answer:
-      'Submit your project details using the Quick Enquiry form or Get a Quote page. Every submission generates a trackable LCW Enquiry ID in our CRM, followed by a site/drawing review and a clear engineering specification and cost proposal.',
+      'Contact our team by phone or WhatsApp with your location and project details. Pricing and estimated installation time depend on the equipment, site conditions and scope of work. We confirm these after reviewing your requirements.',
   },
   {
     category: 'Service Support',
-    question: 'How do you verify technicians and track on-site service quality?',
+    question: 'How do you manage installation quality and service support?',
     answer:
-      'All LIFTCRAFT WORKS field technicians undergo identity and address verification prior to site deployment. Each visit is tracked in our operations CRM with GPS check-ins, progress milestones, photo documentation, and signed site reports.',
+      'Our process includes technician verification, site inspections, work checklists and documented service visits. Contact our team for installation updates or maintenance assistance.',
   },
 ];
 
 export function FaqAccordion({ items = FAQ_ITEMS }: FaqAccordionProps) {
-  const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const accordionId = useId();
 
   return (
     <div className="space-y-3">
@@ -73,8 +74,10 @@ export function FaqAccordion({ items = FAQ_ITEMS }: FaqAccordionProps) {
           >
             <button
               type="button"
-              onClick={() => setOpenIndex(isOpen ? null : idx)}
+              onClick={() => setOpenIndex((current) => (current === idx ? null : idx))}
+              id={`${accordionId}-question-${idx}`}
               aria-expanded={isOpen}
+              aria-controls={`${accordionId}-answer-${idx}`}
               className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left sm:px-6"
             >
               <div>
@@ -98,11 +101,15 @@ export function FaqAccordion({ items = FAQ_ITEMS }: FaqAccordionProps) {
                 {isOpen ? '−' : '+'}
               </span>
             </button>
-            {isOpen && (
-              <div className="border-t border-slate-100 px-5 pb-5 pt-3 text-sm leading-relaxed text-slate-600 sm:px-6">
-                {item.answer}
-              </div>
-            )}
+            <div
+              id={`${accordionId}-answer-${idx}`}
+              role="region"
+              aria-labelledby={`${accordionId}-question-${idx}`}
+              hidden={!isOpen}
+              className="border-t border-slate-100 px-5 pb-5 pt-3 text-sm leading-relaxed text-slate-600 sm:px-6"
+            >
+              {item.answer}
+            </div>
           </div>
         );
       })}

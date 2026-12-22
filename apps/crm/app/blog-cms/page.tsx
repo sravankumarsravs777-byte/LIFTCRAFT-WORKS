@@ -90,27 +90,15 @@ export default function BlogCmsPage() {
   );
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
 
-  const loadAll = useCallback(async () => {
-    blogTable.reload();
-    try {
-      const [catsRes, authsRes] = await Promise.all([
-        apiFetch<unknown>('/cms/blog/categories'),
-        apiFetch<unknown>('/cms/blog/authors'),
-      ]);
-      setCategories(normalizePaginatedPayload<CategoryItem>(catsRes).data);
-      setAuthors(normalizePaginatedPayload<AuthorItem>(authsRes).data);
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Failed to load blog CMS',
-        'error',
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showToast]);
-
-  useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+  const loadAll = blogTable.reload;
+  async function loadCategories() {
+    try { setCategories(normalizePaginatedPayload<CategoryItem>(await apiFetch<unknown>('/cms/blog/categories')).data); }
+    catch (err) { showToast(err instanceof Error ? err.message : 'Failed to load categories', 'error'); }
+  }
+  async function loadAuthors() {
+    try { setAuthors(normalizePaginatedPayload<AuthorItem>(await apiFetch<unknown>('/cms/blog/authors')).data); }
+    catch (err) { showToast(err instanceof Error ? err.message : 'Failed to load authors', 'error'); }
+  }
 
   async function setStatus(row: BlogRow, status: WebsiteContentStatus) {
     try {
@@ -142,7 +130,7 @@ export default function BlogCmsPage() {
       setNewCatName('');
       setNewCatDesc('');
       showToast('Blog category created', 'success');
-      await loadAll();
+      await loadCategories();
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Unable to add category',
@@ -157,7 +145,7 @@ export default function BlogCmsPage() {
         method: 'PATCH',
         body: JSON.stringify({ isActive: !cat.isActive }),
       });
-      await loadAll();
+      await loadCategories();
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Category update failed',
@@ -185,7 +173,7 @@ export default function BlogCmsPage() {
       setAuthorAvatarUrl('');
       setAuthorAvatarMediaId(undefined);
       showToast('Engineering author profile saved', 'success');
-      await loadAll();
+      await loadAuthors();
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Unable to add author',
@@ -211,7 +199,7 @@ export default function BlogCmsPage() {
       header: 'Article',
       render: (r) => (
         <div>
-          <Link
+          <Link prefetch={false}
             href={`/blog-cms/editor?id=${r._id}`}
             className="font-bold text-lcw-navy hover:text-lcw-blue"
           >
@@ -249,7 +237,7 @@ export default function BlogCmsPage() {
       render: (r) => (
         <div className="flex flex-wrap items-center gap-1.5">
           {canWrite && (
-            <Link
+            <Link prefetch={false}
               href={`/blog-cms/editor?id=${r._id}`}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-lcw-navy hover:border-lcw-blue"
             >
@@ -289,7 +277,7 @@ export default function BlogCmsPage() {
           {canWrite && (
             <button
               type="button"
-              onClick={() => setAuthorsModalOpen(true)}
+              onClick={() => { setAuthorsModalOpen(true); void loadAuthors(); }}
               className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-lcw-navy hover:bg-slate-50"
             >
               Authors ({authors.length})
@@ -298,14 +286,14 @@ export default function BlogCmsPage() {
           {isSuperAdmin && (
             <button
               type="button"
-              onClick={() => setCatsModalOpen(true)}
+              onClick={() => { setCatsModalOpen(true); void loadCategories(); }}
               className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-lcw-navy hover:bg-slate-50"
             >
               Categories ({categories.length})
             </button>
           )}
           {canWrite && (
-            <Link
+            <Link prefetch={false}
               href="/blog-cms/editor"
               className="rounded-xl bg-lcw-blue px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
             >

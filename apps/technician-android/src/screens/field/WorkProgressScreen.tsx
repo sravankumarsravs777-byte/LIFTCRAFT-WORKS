@@ -13,7 +13,7 @@ import { formatStatusLabel } from '../../i18n';
 import { captureSingleGpsFix } from '../../services/gps';
 import { generateOperationId, syncEngine } from '../../sync/sync-engine';
 
-const PROGRESS_OPTIONS = Object.values(ProgressStatus);
+const PROGRESS_OPTIONS = Object.values(ProgressStatus).filter((status) => status !== ProgressStatus.WORK_COMPLETED);
 
 export function WorkProgressScreen({
   route,
@@ -33,8 +33,9 @@ export function WorkProgressScreen({
   async function handleSave() {
     setSaving(true);
     const fix = await captureSingleGpsFix().catch(() => null);
+    const opId = generateOperationId('prog');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('prog'),
+      operationId: opId,
       entityType: 'SITE_PROGRESS',
       payload: {
         jobId,
@@ -51,7 +52,7 @@ export function WorkProgressScreen({
             : undefined,
       },
     });
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     setSaving(false);
     navigation.goBack();
   }

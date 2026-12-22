@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { CmsVideo } from './CmsVideo';
 import { BusinessDivision } from '@lcw/shared';
 import {
-  getPublishedPortfolio,
   PublicPortfolioProject,
   resolveCmsMediaUrl,
 } from '../lib/cms-api';
@@ -17,6 +17,7 @@ interface ImageGallerySectionProps {
   showFilters?: boolean;
   maxItems?: number;
   liveProjects?: PublicPortfolioProject[];
+  referenceItems?: GalleryMediaItem[];
 }
 
 interface ExtendedGalleryItem extends GalleryMediaItem {
@@ -53,28 +54,16 @@ export function ImageGallerySection({
   showFilters = true,
   maxItems,
   liveProjects,
+  referenceItems,
 }: ImageGallerySectionProps) {
   const [division, setDivision] = useState<'all' | MediaDivision>(
     initialDivision,
   );
-  const [cmsProjects, setCmsProjects] = useState<PublicPortfolioProject[]>(
-    liveProjects ?? [],
-  );
+  const cmsProjects = liveProjects ?? [];
   const [lightboxItem, setLightboxItem] = useState<ExtendedGalleryItem | null>(
     null,
   );
 
-  useEffect(() => {
-    if (liveProjects && liveProjects.length > 0) {
-      setCmsProjects(liveProjects);
-      return;
-    }
-    getPublishedPortfolio()
-      .then((rows) => {
-        if (Array.isArray(rows) && rows.length > 0) setCmsProjects(rows);
-      })
-      .catch(() => {});
-  }, [liveProjects]);
 
   const liveGalleryItems = useMemo<ExtendedGalleryItem[]>(() => {
     const out: ExtendedGalleryItem[] = [];
@@ -139,14 +128,14 @@ export function ImageGallerySection({
   const visibleItems = useMemo(() => {
     const merged: ExtendedGalleryItem[] = [
       ...liveGalleryItems,
-      ...GALLERY_ITEMS.map((item) => ({ ...item, mediaKind: 'image' as const })),
+      ...(referenceItems ?? GALLERY_ITEMS).map((item) => ({ ...item, mediaKind: 'image' as const })),
     ];
     const base =
       division === 'all'
         ? merged
         : merged.filter((item) => item.division === division);
     return maxItems ? base.slice(0, maxItems) : base;
-  }, [liveGalleryItems, division, maxItems]);
+  }, [liveGalleryItems, division, maxItems, referenceItems]);
 
   useEffect(() => {
     if (!lightboxItem) return;
@@ -214,14 +203,7 @@ export function ImageGallerySection({
             <div className="relative aspect-[4/3] w-full overflow-hidden bg-lcw-navy">
               {item.mediaKind === 'video' ? (
                 <>
-                  <video
-                    src={item.src}
-                    poster={item.posterSrc}
-                    muted
-                    playsInline
-                    preload="metadata"
-                    className="h-full w-full object-cover"
-                  />
+                  {item.posterSrc && <img src={item.posterSrc} alt="" loading="lazy" className="h-full w-full object-cover" />}
                   <span className="absolute inset-0 flex items-center justify-center bg-lcw-navy/35">
                     <span className="flex h-12 w-12 items-center justify-center rounded-full bg-lcw-blue text-white shadow-lg transition-transform group-hover:scale-110">
                       <svg className="ml-0.5 h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -302,13 +284,7 @@ export function ImageGallerySection({
             </div>
             <div className="bg-lcw-navy">
               {lightboxItem.mediaKind === 'video' ? (
-                <video
-                  src={lightboxItem.src}
-                  poster={lightboxItem.posterSrc}
-                  controls
-                  autoPlay
-                  className="max-h-[70vh] w-full"
-                />
+                <CmsVideo src={lightboxItem.src} poster={lightboxItem.posterSrc} title={lightboxItem.title} />
               ) : (
                 <img
                   src={lightboxItem.src}

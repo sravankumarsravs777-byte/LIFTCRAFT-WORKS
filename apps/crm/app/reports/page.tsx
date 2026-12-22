@@ -5,6 +5,7 @@ import { CrmShell } from '../../components/CrmShell';
 import { DataTable } from '../../components/DataTable';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TableSearch } from '../../components/ui/TableSearch';
+import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
 
 interface SiteReportRow {
@@ -23,6 +24,8 @@ interface TechReportRow {
   name: string;
   mobile: string;
   verificationStatus: string;
+  assignedJobs: number;
+  pendingJobs: number;
   activeJobs: number;
   completedJobs: number;
   totalGpsEvents: number;
@@ -63,13 +66,15 @@ interface AmcExpiryReportRow {
 }
 
 export default function ReportsPage() {
-  const [tab, setTab] = useState<'sites' | 'technicians' | 'jobs' | 'materials' | 'amc'>('sites');
-  const siteTable = useServerTable<SiteReportRow>({ endpoint: '/reports/sites', urlPrefix: 'rs' });
-  const techTable = useServerTable<TechReportRow>({ endpoint: '/reports/technicians', urlPrefix: 'rt' });
-  const jobTable = useServerTable<JobReportRow>({ endpoint: '/reports/jobs', urlPrefix: 'rj' });
-  const matTable = useServerTable<MaterialReportRow>({ endpoint: '/reports/materials', urlPrefix: 'rm' });
+  const { user } = useAuth();
+  const [tab, setTab] = useState<'sites' | 'technicians' | 'jobs' | 'materials' | 'amc' | 'activity'>('sites');
+  const auditTable = useServerTable<{ _id: string; action: string; entityType: string; entityId?: string; actorRole?: string; actorUserId?: string; createdAt: string }>({ endpoint: '/reports/activity', enabled: tab === 'activity' && user?.role === 'SUPER_ADMIN', urlPrefix: 'audit' });
+  const siteTable = useServerTable<SiteReportRow>({ endpoint: '/reports/sites', enabled: tab === 'sites', urlPrefix: 'rs' });
+  const techTable = useServerTable<TechReportRow>({ endpoint: '/reports/technicians', enabled: tab === 'technicians', urlPrefix: 'rt' });
+  const jobTable = useServerTable<JobReportRow>({ endpoint: '/reports/jobs', enabled: tab === 'jobs', urlPrefix: 'rj' });
+  const matTable = useServerTable<MaterialReportRow>({ endpoint: '/reports/materials', enabled: tab === 'materials', urlPrefix: 'rm' });
   const amcTable = useServerTable<AmcExpiryReportRow>({
-    endpoint: '/reports/amc-expiry',
+    endpoint: '/reports/amc-expiry', enabled: tab === 'amc',
     urlPrefix: 'ra',
     initialFilters: { days: '60' },
   });
@@ -78,12 +83,12 @@ export default function ReportsPage() {
     techTable.error ||
     jobTable.error ||
     matTable.error ||
-    amcTable.error;
+    amcTable.error || auditTable.error;
 
   return (
     <CrmShell
       title="Operational Reports"
-      subtitle="Site reports, technician activity, job completion metrics, and material consumption"
+      subtitle="Select a report to load only that report."
     >
       {error && (
         <div className="mb-4 rounded-lg border border-lcw-navy/20 bg-lcw-white p-3 text-xs font-semibold text-lcw-navy">
@@ -116,6 +121,13 @@ export default function ReportsPage() {
         ))}
       </div>
 
+      {user?.role === 'SUPER_ADMIN' && <button type="button" onClick={() => setTab('activity')} className="mb-4 rounded border px-4 py-2 text-sm font-bold">Activity Audit</button>}
+      {tab === 'activity' && user?.role === 'SUPER_ADMIN' && <DataTable rowKey={r => r._id} {...auditTable.tableProps} toolbar={<TableSearch value={auditTable.search} onChange={auditTable.setSearch} placeholder="Search activities" />} columns={[
+        { key: 'action', header: 'Action', render: r => r.action },
+        { key: 'entity', header: 'Record', render: r => <>{r.entityType}<br />{r.entityId}</> },
+        { key: 'actor', header: 'Actor', render: r => <>{r.actorRole || 'System'}<br />{r.actorUserId}</> },
+        { key: 'date', header: 'Time', render: r => new Date(r.createdAt).toLocaleString() }
+      ]} />}
       {tab === 'sites' && (
         <DataTable
           rowKey={(r) => r._id}
@@ -200,10 +212,10 @@ export default function ReportsPage() {
             },
             {
               key: 'jobs',
-              header: 'Active / Completed Jobs',
+              header: 'Assigned / Completed / Pending',
               render: (r) => (
                 <span className="font-mono text-xs">
-                  {r.activeJobs} / {r.completedJobs}
+                  {r.assignedJobs} / {r.completedJobs} / {r.pendingJobs}
                 </span>
               ),
             },

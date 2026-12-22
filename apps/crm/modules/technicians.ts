@@ -7,6 +7,7 @@ import { apiFetch, authorizedFetch, fetchPaginated } from './api-client';
 
 export interface RegistrationDocumentRef {
   category: string;
+  slot?: string;
   documentType: string;
   mimeType: string;
   sizeBytes: number;
@@ -32,6 +33,7 @@ export interface TechnicianRegistrationRequestRecord {
   documents?: RegistrationDocumentRef[];
   submittedAt: string;
   approvedAt?: string;
+  pinRegistered?: boolean;
   technicianId?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -44,6 +46,7 @@ export interface RegistrationApprovalResult {
   setupUrl?: string;
   setupExpiresAt?: string;
   alreadyApproved?: boolean;
+  pinReady?: boolean;
 }
 
 export const PENDING_REGISTRATION_STATUSES = [
@@ -178,9 +181,10 @@ export async function rejectTechnicianRegistrationRequest(
 /** Fetches an applicant's private identity proof with Bearer authorization for CRM preview. */
 export async function fetchRegistrationDocumentBlob(
   requestId: string,
+  slot?: string,
 ): Promise<{ url: string; contentType: string }> {
   const res = await authorizedFetch(
-    `/technician-registration-requests/${encodeURIComponent(requestId)}/document`,
+    `/technician-registration-requests/${encodeURIComponent(requestId)}/document${slot ? '?slot=' + encodeURIComponent(slot) : ''}`,
   );
   if (!res.ok) {
     throw new Error(`Unable to fetch applicant document (${res.status})`);
@@ -191,4 +195,5 @@ export async function fetchRegistrationDocumentBlob(
     contentType: res.headers.get('Content-Type') || blob.type || 'application/octet-stream',
   };
 }
+
 

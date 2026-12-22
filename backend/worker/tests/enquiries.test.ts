@@ -246,6 +246,32 @@ describe('enquiries Worker routes', () => {
     env = makeEnv(pool);
   });
 
+  it('accepts website enquiries with no message and international contact numbers', async () => {
+    const app = createApp();
+    const base = { customerName: 'QA Website Enquiry', serviceCategory: ServiceCategory.HOME_ELEVATOR, location: 'Test City' };
+    const submit = (payload: Record<string, unknown>) => app.fetch(new Request('https://api.example.com/api/v1/public/enquiries', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    }), env);
+    const domestic = await submit({ ...base, mobile: '+91 98765 43210' });
+    expect(domestic.status).toBe(201);
+    expect((await domestic.json() as { data: { enquiryCode: string } }).data.enquiryCode).toMatch(/^LCW-ENQ-/);
+    const international = await submit({ ...base, mobile: '+1 202 555 0123', projectDescription: 'Quote' });
+    expect(international.status).toBe(201);
+    const rows = pool.collections.get('enquiries') || [];
+    expect(rows).toHaveLength(2);
+    expect(rows[0].mobile).toBe('9876543210');
+    expect(rows[0].projectDescription).toBe('');
+    expect(rows[1].mobile).toBe('+12025550123');
+    expect(rows[1].projectDescription).toBe('Quote');
+    for (const mobile of ['9876543210abc', '987654321', '+9198765432100', '+999123456789']) {
+      const invalid = await submit({ ...base, mobile });
+      expect(invalid.status).toBe(400);
+    }
+    expect(pool.collections.get('enquiries') || []).toHaveLength(2);
+    const long = await submit({ ...base, mobile: '9876543210', projectDescription: 'x'.repeat(2001) });
+    expect(long.status).toBe(400);
+  });
+
   it('enforces auth and enquiries.read / enquiries.write permissions across enquiry endpoints', async () => {
     const app = createApp();
     const readOnlyToken = await seedStaffToken(pool, ['enquiries.read']);

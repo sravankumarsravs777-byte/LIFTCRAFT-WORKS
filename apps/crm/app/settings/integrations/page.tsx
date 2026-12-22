@@ -56,12 +56,8 @@ export default function LeadSourceIntegrationsPage() {
   const loadData = useCallback(async () => {
     setError(null);
     try {
-      const [intRes, evtRes] = await Promise.all([
-        apiFetch<IntegrationCardItem[]>('/integrations'),
-        apiFetch<WebhookEventRow[]>('/integrations/webhook-events?limit=25'),
-      ]);
+      const intRes = await apiFetch<IntegrationCardItem[]>('/integrations');
       setCards(Array.isArray(intRes) ? intRes : []);
-      setEvents(Array.isArray(evtRes) ? evtRes : []);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to load integrations.',
@@ -74,6 +70,13 @@ export default function LeadSourceIntegrationsPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  async function loadEvents() {
+    try {
+      const result = await apiFetch<WebhookEventRow[]>('/integrations/webhook-events?limit=25');
+      setEvents(Array.isArray(result) ? result : []);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to load webhook events'); }
+  }
 
   async function handleToggle(card: IntegrationCardItem) {
     try {
@@ -125,7 +128,7 @@ export default function LeadSourceIntegrationsPage() {
           : `Event status: ${res.status}${res.error ? ` — ${res.error}` : ''}`,
         res.retried ? 'success' : 'error',
       );
-      await loadData();
+      await loadEvents();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Retry failed', 'error');
     }
@@ -231,6 +234,7 @@ export default function LeadSourceIntegrationsPage() {
         </div>
       )}
 
+      <button type="button" onClick={() => void loadEvents()} className="mb-3 rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load webhook events</button>
       {/* Webhook Event Audit & Dead-Letter Retry Queue */}
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
@@ -252,7 +256,7 @@ export default function LeadSourceIntegrationsPage() {
         </div>
 
         {events.length === 0 ? (
-          <p className="py-4 text-xs text-slate-500">No webhook events logged yet.</p>
+          <p className="py-4 text-xs text-slate-500">No events loaded. Select Load webhook events to check.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">

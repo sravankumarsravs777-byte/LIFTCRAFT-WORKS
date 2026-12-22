@@ -16,7 +16,7 @@ export const requireAuth: MiddlewareHandler<{
   }
 
   const secret = getJwtAccessSecret(c.env);
-  const payload = await verifyJwtHs256<{ sub?: string; userType?: string }>(
+  const payload = await verifyJwtHs256<{ sub?: string; userType?: string; sessionVersion?: string }>(
     match[1].trim(),
     secret,
   );
@@ -40,11 +40,13 @@ export const requireAuth: MiddlewareHandler<{
     status: string;
     roleId?: unknown;
     extraPermissions?: string[];
+    sessionVersion?: string;
   }>(COLLECTIONS.USERS, { _id: userOid });
 
   if (!user) {
     return fail(c, 401, 'Account not found', 'UnauthorizedException');
   }
+  if (user.sessionVersion && payload.sessionVersion !== user.sessionVersion) return fail(c, 401, 'Session revoked', 'UnauthorizedException');
   if (user.status !== UserStatus.ACTIVE) {
     return fail(c, 401, 'Account is inactive or suspended', 'UnauthorizedException');
   }

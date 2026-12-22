@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AgreementType,
@@ -15,6 +16,7 @@ import {
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
+import { DocumentEditorFrame, documentSectionHeading } from '../../components/DocumentPaper';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TableFilters } from '../../components/ui/TableFilters';
@@ -89,7 +91,7 @@ export default function DocumentsRepositoryPage() {
     { category: string; customerId: string }
   >({
     endpoint: '/documents',
-    enabled: !loading && Boolean(user) && canReadProjects,
+    enabled: tab === 'repository' && !loading && Boolean(user) && canReadProjects,
     initialSortBy: 'createdAt',
     initialSortOrder: 'desc',
     initialFilters: { category: '', customerId: '' },
@@ -170,38 +172,38 @@ export default function DocumentsRepositoryPage() {
   const [versionNote, setVersionNote] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const loadData = useCallback(async () => {
+  const reloadDocuments = docsTable.reload;
+  const loadFormOptions = useCallback(async (includeTerms: boolean) => {
     if (loading || !user || !canReadProjects) return;
     setError(null);
-    docsTable.reload();
     try {
       const [cRes, pRes, tRes] = await Promise.all([
         canReadCustomers
           ? fetchPaginated<OptionItem>('/customers', { page: 1, limit: 100 }).catch(() => ({ data: [] as OptionItem[] }))
           : Promise.resolve({ data: [] as OptionItem[] }),
         fetchPaginated<OptionItem>('/projects', { page: 1, limit: 100 }).catch(() => ({ data: [] as OptionItem[] })),
-        canReadDashboard
+        canReadDashboard && includeTerms
           ? apiFetch<TermsTemplates>('/settings/terms-templates').catch(() => null)
           : Promise.resolve(null),
       ]);
       setCustomers(cRes.data);
       setProjects(pRes.data);
-      setTermsTemplates(tRes);
-      if (!studioCustomerId && cRes.data.length > 0) {
-        setStudioCustomerId(cRes.data[0]._id);
-      }
-      if (!termsText && tRes?.invoiceTerms) {
-        setTermsText(tRes.invoiceTerms.join('\n'));
-      }
+      if (tRes) setTermsTemplates(tRes);
+      if (cRes.data.length > 0) setStudioCustomerId((prev) => prev || cRes.data[0]._id);
+      if (tRes?.invoiceTerms) setTermsText((prev) => prev || tRes.invoiceTerms.join('\n'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load documents');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [studioCustomerId, termsText, loading, user, canReadProjects, canReadCustomers, canReadDashboard]);
+  }, [loading, user, canReadProjects, canReadCustomers, canReadDashboard, setError]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (uploadOpen) void loadFormOptions(tab === 'studio');
+  }, [uploadOpen, tab, loadFormOptions]);
+
+  async function loadData() {
+    if (tab === 'repository') reloadDocuments();
+  }
 
   function handleKindChange(next: typeof docKind) {
     setDocKind(next);
@@ -533,8 +535,8 @@ export default function DocumentsRepositoryPage() {
 
   return (
     <CrmShell
-      title="Document Studio & Central Repository"
-      subtitle="Create & preview A4 branded PDFs (Quotations, Tax/Milestone/Final Invoices, Advances, Agreements) or manage uploaded PDFs with version history"
+      title="Business Documents & PDF Vault"
+      subtitle="Create branded A4 documents or manage uploaded PDFs."
       actions={
         hasPermission('projects.write') && (
           <button
@@ -547,6 +549,7 @@ export default function DocumentsRepositoryPage() {
         )
       }
     >
+      <Link prefetch={false} href="/documents/studio" className="mb-4 inline-block rounded-md bg-lcw-blue px-4 py-2 text-sm font-bold text-white">Open Document Studio</Link>
       {error && (
         <div className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-xs font-semibold text-red-800">
           {error}
@@ -568,7 +571,7 @@ export default function DocumentsRepositoryPage() {
               : 'border border-slate-300 bg-white text-lcw-navy'
           }`}
         >
-          PDF Creation Studio & Preview
+          PDF Creation Studio
         </button>
         <button
           type="button"
@@ -583,8 +586,11 @@ export default function DocumentsRepositoryPage() {
         </button>
       </div>
 
+      {tab === 'studio' && <button type="button" onClick={() => void loadFormOptions(true)} className="mb-4 rounded-lg border border-lcw-blue px-3 py-2 text-xs font-bold text-lcw-blue">Load customer, project & terms options</button>}
       {tab === 'studio' ? (
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <DocumentEditorFrame title={buildPreviewRequest().documentTitle} division={division} subtitle="Document Details">
+<div className="space-y-4">
+          <h3 className={documentSectionHeading}>Document & Project Details</h3>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="text-xs font-bold text-lcw-navy">Document Type *</label>
@@ -632,6 +638,7 @@ export default function DocumentsRepositoryPage() {
             </div>
           </div>
 
+          <h3 className={documentSectionHeading}>Customer Details</h3>
           <div className="flex flex-wrap gap-4 rounded-lg bg-lcw-bg p-2.5 text-xs font-bold text-lcw-navy">
             <label className="flex items-center gap-1.5">
               <input
@@ -858,6 +865,7 @@ export default function DocumentsRepositoryPage() {
             />
           </div>
 
+          <h3 className={documentSectionHeading}>Terms & Conditions (Summary)</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <textarea
               rows={3}
@@ -894,7 +902,7 @@ export default function DocumentsRepositoryPage() {
               }}
               className="rounded-lg border border-lcw-navy px-4 py-2 text-xs font-bold text-lcw-navy hover:bg-lcw-bg"
             >
-              Preview A4 PDF
+              Generate PDF
             </button>
             <button
               type="button"
@@ -913,7 +921,7 @@ export default function DocumentsRepositoryPage() {
               {busy ? 'Issuing...' : 'Issue Official Document (LCW-...)'}
             </button>
           </div>
-        </div>
+        </div></DocumentEditorFrame>
       ) : (
         <DataTable
           columns={columns}
@@ -955,7 +963,7 @@ export default function DocumentsRepositoryPage() {
                 />
                 <button
                   type="button"
-                  onClick={loadData}
+                  onClick={() => void loadData()}
                   className="min-h-[38px] rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-bold text-lcw-navy hover:border-lcw-blue"
                 >
                   Refresh

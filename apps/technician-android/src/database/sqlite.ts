@@ -2,6 +2,8 @@ import { NativeModules } from 'react-native';
 import { SyncStatus } from '@lcw/shared';
 
 interface LcwSqliteNative {
+  persistQueuedMedia?(uri: string): Promise<string>;
+  removeQueuedMedia?(uri: string): Promise<boolean>;
   executeSql(
     sql: string,
     params?: Array<string | number | boolean | null>,
@@ -21,6 +23,7 @@ export interface CachedSessionRecord {
   verificationStatus: string;
   isActive: boolean;
   preferredLanguage?: string;
+  specializations?: string[];
   lastSyncedAt?: string;
 }
 
@@ -54,10 +57,13 @@ export interface CachedJobRow {
   site_id: string;
   project_id: string;
   project_code: string;
+  division?: string;
   title: string;
   description: string;
   priority: string;
   status: string;
+  completion_review_status?: string | null;
+  completion_review_note?: string | null;
   checklist_json: string;
   updated_at: string;
 }
@@ -67,6 +73,7 @@ export interface CachedSiteRow {
   site_code: string;
   site_name: string;
   registered_address: string;
+  google_maps_url?: string | null;
   lat: number | null;
   lng: number | null;
   contact_name: string | null;
@@ -88,6 +95,8 @@ export interface CachedMaterialRequestRow {
   received_qty: number;
   used_qty: number;
   remaining_qty: number;
+  returned_qty?: number;
+  return_status?: string | null;
   workflow_status: string;
 }
 
@@ -147,6 +156,7 @@ class OfflineDatabase {
         verification_status TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 0,
         preferred_language TEXT,
+        specializations_json TEXT,
         last_synced_at TEXT
       );`,
       `CREATE TABLE IF NOT EXISTS cached_sites (
@@ -199,6 +209,7 @@ class OfflineDatabase {
       );`,
       `CREATE TABLE IF NOT EXISTS sync_operations (
         operation_id TEXT PRIMARY KEY,
+        owner_technician_id TEXT,
         entity_type TEXT NOT NULL,
         payload_json TEXT NOT NULL,
         sync_status TEXT NOT NULL,
@@ -222,6 +233,7 @@ class OfflineDatabase {
       `CREATE TABLE IF NOT EXISTS cached_assets (
         id TEXT PRIMARY KEY,
         asset_code TEXT NOT NULL,
+        owner_technician_id TEXT,
         division TEXT NOT NULL,
         customer_name TEXT NOT NULL DEFAULT '',
         site_id TEXT NOT NULL DEFAULT '',
@@ -239,19 +251,25 @@ class OfflineDatabase {
     for (const sql of statements) {
       await this.exec(sql);
     }
+    for (const sql of ['ALTER TABLE cached_jobs ADD COLUMN completion_review_status TEXT;', 'ALTER TABLE cached_jobs ADD COLUMN completion_review_note TEXT;', 'ALTER TABLE cached_material_requests ADD COLUMN returned_qty REAL DEFAULT 0;', 'ALTER TABLE cached_material_requests ADD COLUMN return_status TEXT;']) { try { await this.exec(sql); } catch { /* already migrated */ } }
     try {
       await this.exec(`ALTER TABLE cached_session ADD COLUMN preferred_language TEXT;`);
     } catch {
       // Column already exists on initialized databases
     }
+    try { await this.exec(`ALTER TABLE cached_session ADD COLUMN specializations_json TEXT;`); } catch { /* existing column */ }
+    try { await this.exec(`ALTER TABLE cached_sites ADD COLUMN google_maps_url TEXT;`); } catch { /* existing column */ }
+    try { await this.exec(`ALTER TABLE cached_jobs ADD COLUMN division TEXT;`); } catch { /* existing column */ }
+    try { await this.exec(`ALTER TABLE sync_operations ADD COLUMN owner_technician_id TEXT;`); } catch { /* existing column */ }
+    try { await this.exec(`ALTER TABLE cached_assets ADD COLUMN owner_technician_id TEXT;`); } catch { /* existing column */ }
   }
 
   async saveSession(session: CachedSessionRecord): Promise<void> {
     await this.ensureReady();
     await this.exec(
       `INSERT OR REPLACE INTO cached_session
-        (id, user_id, technician_id, technician_code, first_name, last_name, mobile, email, verification_status, is_active, preferred_language, last_synced_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        (id, user_id, technician_id, technician_code, first_name, last_name, mobile, email, verification_status, is_active, preferred_language, specializations_json, last_synced_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       [
         session.userId,
         session.technicianId,
@@ -263,6 +281,7 @@ class OfflineDatabase {
         session.verificationStatus,
         session.isActive ? 1 : 0,
         session.preferredLanguage || null,
+        JSON.stringify(session.specializations || []),
         session.lastSyncedAt || null,
       ],
     );
@@ -288,6 +307,7 @@ class OfflineDatabase {
       preferredLanguage: row.preferred_language
         ? String(row.preferred_language)
         : undefined,
+      specializations: (() => { try { const value = JSON.parse(String(row.specializations_json || '[]')); return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []; } catch { return []; } })(),
       lastSyncedAt: row.last_synced_at ? String(row.last_synced_at) : undefined,
     };
   }
@@ -307,25 +327,37 @@ class OfflineDatabase {
       verificationStatus: string;
       isActive: boolean;
       preferredLanguage?: string;
+      specializations?: string[];
     };
     jobs?: Array<Record<string, unknown>>;
     materialRequests?: Array<Record<string, unknown>>;
     notifications?: Array<Record<string, unknown>>;
-  }): Promise<void> {
+  }, updateWatermark = true, replaceJobs = false): Promise<void> {
     await this.ensureReady();
 
     if (delta.technician) {
       await this.exec(
-        `UPDATE cached_session SET verification_status = ?, is_active = ?, preferred_language = COALESCE(?, preferred_language), last_synced_at = ? WHERE id = 1;`,
+        `UPDATE cached_session SET verification_status = ?, is_active = ?, preferred_language = COALESCE(?, preferred_language), specializations_json = COALESCE(?, specializations_json), last_synced_at = CASE WHEN ? = 1 THEN ? ELSE last_synced_at END WHERE id = 1;`,
         [
           delta.technician.verificationStatus,
           delta.technician.isActive ? 1 : 0,
           delta.technician.preferredLanguage || null,
+          delta.technician.specializations ? JSON.stringify(delta.technician.specializations) : null,
+          updateWatermark ? 1 : 0,
           delta.serverTimestamp,
         ],
       );
     }
 
+    if (replaceJobs && Array.isArray(delta.jobs)) {
+      // Remove only obsolete cached assignments; pending write/media queues remain intact.
+      const keep = new Set(delta.jobs.map(job => String(job._id)));
+      const cached = await this.getCachedJobs();
+      for (const row of cached) if (!keep.has(row.id)) await this.exec(`DELETE FROM cached_jobs WHERE id = ?;`, [row.id]);
+      const sites = new Set(delta.jobs.map(job => String((job.siteId as Record<string, unknown>)?._id || job.siteId || '')));
+      const cachedSites = await this.getCachedSites();
+      for (const site of cachedSites) if (!sites.has(site.id)) await this.exec(`DELETE FROM cached_sites WHERE id = ?;`,[site.id]);
+    }
     for (const j of delta.jobs || []) {
       const site = (j.siteId || {}) as Record<string, unknown>;
       const proj = (j.projectId || {}) as Record<string, unknown>;
@@ -336,13 +368,14 @@ class OfflineDatabase {
       if (site._id) {
         await this.exec(
           `INSERT OR REPLACE INTO cached_sites
-            (id, site_code, site_name, registered_address, lat, lng, contact_name, contact_mobile, progress_percent, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+            (id, site_code, site_name, registered_address, google_maps_url, lat, lng, contact_name, contact_mobile, progress_percent, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
           [
             String(site._id),
             String(site.siteCode || ''),
             String(site.siteName || ''),
             String(site.registeredAddress || ''),
+            typeof site.googleMapsUrl === 'string' ? site.googleMapsUrl : null,
             typeof coords.lat === 'number' ? coords.lat : null,
             typeof coords.lng === 'number' ? coords.lng : null,
             (site.contactPersonName as string) || null,
@@ -355,20 +388,23 @@ class OfflineDatabase {
 
       await this.exec(
         `INSERT OR REPLACE INTO cached_jobs
-          (id, job_code, site_id, project_id, project_code, title, description, priority, status, checklist_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          (id, job_code, site_id, project_id, project_code, division, title, description, priority, status, checklist_json, updated_at, completion_review_status, completion_review_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           String(j._id),
           String(j.jobCode || ''),
           String(site._id || j.siteId || ''),
           String(proj._id || j.projectId || ''),
           String(proj.projectCode || ''),
+          typeof j.division === 'string' ? j.division : null,
           String(j.title || ''),
           String(j.description || ''),
           String(j.priority || 'MEDIUM'),
           String(j.status || 'ASSIGNED'),
           JSON.stringify(j.checklistTemplate || []),
           String(j.updatedAt || delta.serverTimestamp),
+          j.completionReviewStatus ? String(j.completionReviewStatus) : null,
+          j.completionReviewNote ? String(j.completionReviewNote) : null,
         ],
       );
     }
@@ -376,8 +412,8 @@ class OfflineDatabase {
     for (const m of delta.materialRequests || []) {
       await this.exec(
         `INSERT OR REPLACE INTO cached_material_requests
-          (id, request_code, job_id, site_id, material_name, unit, requested_qty, approved_qty, dispatched_qty, received_qty, used_qty, remaining_qty, workflow_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          (id, request_code, job_id, site_id, material_name, unit, requested_qty, approved_qty, dispatched_qty, received_qty, used_qty, remaining_qty, workflow_status, returned_qty, return_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           String(m._id),
           String(m.requestCode || ''),
@@ -392,6 +428,8 @@ class OfflineDatabase {
           Number(m.usedQty || 0),
           Number(m.remainingQty || 0),
           String(m.workflowStatus || 'REQUESTED'),
+          Number(m.returnedQty || 0),
+          m.returnStatus ? String(m.returnStatus) : null,
         ],
       );
     }
@@ -445,6 +483,9 @@ class OfflineDatabase {
     );
   }
 
+  async markJobReviewPending(jobId: string): Promise<void> { await this.ensureReady(); await this.exec('UPDATE cached_jobs SET completion_review_status = ?, completion_review_note = NULL WHERE id = ?;', ['PENDING', jobId]); }
+  async markMaterialReturnPending(id: string): Promise<void> { await this.ensureReady(); await this.exec('UPDATE cached_material_requests SET return_status = ? WHERE id = ?;', ['PENDING', id]); }
+
   async updateJobStatusLocally(jobId: string, status: string): Promise<void> {
     await this.ensureReady();
     await this.exec(
@@ -457,8 +498,8 @@ class OfflineDatabase {
     await this.ensureReady();
     await this.exec(
       `INSERT OR REPLACE INTO cached_assets
-        (id, asset_code, division, customer_name, site_id, site_address, asset_type, capacity_or_rating, floors_or_channels, installation_date, maintenance_schedule, notes, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        (id, asset_code, owner_technician_id, division, customer_name, site_id, site_address, asset_type, capacity_or_rating, floors_or_channels, installation_date, maintenance_schedule, notes, updated_at)
+       VALUES (?, ?, (SELECT technician_id FROM cached_session WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       [
         asset.id,
         asset.asset_code,
@@ -481,19 +522,19 @@ class OfflineDatabase {
     await this.ensureReady();
     if (division) {
       return this.exec<CachedAssetRow>(
-        `SELECT * FROM cached_assets WHERE division = ? ORDER BY updated_at DESC;`,
+        `SELECT * FROM cached_assets WHERE owner_technician_id = (SELECT technician_id FROM cached_session WHERE id = 1) AND division = ? ORDER BY updated_at DESC;`,
         [division],
       );
     }
     return this.exec<CachedAssetRow>(
-      `SELECT * FROM cached_assets ORDER BY updated_at DESC;`,
+      `SELECT * FROM cached_assets WHERE owner_technician_id = (SELECT technician_id FROM cached_session WHERE id = 1) ORDER BY updated_at DESC;`,
     );
   }
 
   async getCachedAssetByCode(code: string): Promise<CachedAssetRow | null> {
     await this.ensureReady();
     const rows = await this.exec<CachedAssetRow>(
-      `SELECT * FROM cached_assets WHERE UPPER(asset_code) = UPPER(?);`,
+      `SELECT * FROM cached_assets WHERE owner_technician_id = (SELECT technician_id FROM cached_session WHERE id = 1) AND UPPER(asset_code) = UPPER(?);`,
       [code],
     );
     return rows[0] || null;
@@ -535,10 +576,11 @@ class OfflineDatabase {
   }): Promise<void> {
     await this.ensureReady();
     const now = new Date().toISOString();
+    const persistedMedia = await Promise.all((input.media || []).map(async media => ({ ...media, localFilePath: nativeSqlite?.persistQueuedMedia ? await nativeSqlite.persistQueuedMedia(media.localFilePath) : media.localFilePath })));
     await this.exec(
       `INSERT INTO sync_operations
-        (operation_id, entity_type, payload_json, sync_status, retry_count, created_at)
-       VALUES (?, ?, ?, ?, 0, ?);`,
+        (operation_id, owner_technician_id, entity_type, payload_json, sync_status, retry_count, created_at)
+       VALUES (?, (SELECT technician_id FROM cached_session WHERE id = 1), ?, ?, ?, 0, ?);`,
       [
         input.operationId,
         input.entityType,
@@ -548,7 +590,7 @@ class OfflineDatabase {
       ],
     );
 
-    for (const m of input.media || []) {
+    for (const m of persistedMedia) {
       await this.exec(
         `INSERT INTO sync_media_queue
           (media_id, operation_id, local_file_path, file_name, mime_type, tag, sync_status, retry_count)
@@ -569,7 +611,7 @@ class OfflineDatabase {
   async getAllSyncOperations(): Promise<SyncOperationRow[]> {
     await this.ensureReady();
     return this.exec<SyncOperationRow>(
-      `SELECT * FROM sync_operations ORDER BY created_at ASC;`,
+      `SELECT * FROM sync_operations WHERE owner_technician_id = (SELECT technician_id FROM cached_session WHERE id = 1) ORDER BY created_at ASC;`,
     );
   }
 
@@ -578,7 +620,7 @@ class OfflineDatabase {
   ): Promise<SyncMediaRow[]> {
     await this.ensureReady();
     return this.exec<SyncMediaRow>(
-      `SELECT * FROM sync_media_queue WHERE operation_id = ?;`,
+      `SELECT * FROM sync_media_queue WHERE operation_id = ? AND operation_id IN (SELECT operation_id FROM sync_operations WHERE owner_technician_id = (SELECT technician_id FROM cached_session WHERE id = 1));`,
       [operationId],
     );
   }
@@ -630,14 +672,22 @@ class OfflineDatabase {
   async getAllSyncMedia(): Promise<SyncMediaRow[]> {
     await this.ensureReady();
     return this.exec<SyncMediaRow>(
-      `SELECT * FROM sync_media_queue ORDER BY operation_id DESC;`,
+      `SELECT * FROM sync_media_queue WHERE operation_id IN (SELECT operation_id FROM sync_operations WHERE owner_technician_id = (SELECT technician_id FROM cached_session WHERE id = 1)) ORDER BY operation_id DESC;`,
     );
+  }
+
+  async releaseSyncedMedia(uri: string): Promise<void> { await nativeSqlite?.removeQueuedMedia?.(uri).catch(() => false); }
+
+  async getUnownedPendingCount(): Promise<number> {
+    await this.ensureReady();
+    const rows = await this.exec<{count: number}>(`SELECT COUNT(*) AS count FROM sync_operations WHERE owner_technician_id IS NULL AND sync_status != 'SYNCED';`);
+    return Number(rows[0]?.count || 0);
   }
 
   async retryOperation(operationId: string): Promise<void> {
     await this.ensureReady();
     await this.exec(
-      `UPDATE sync_operations SET sync_status = ?, last_error = NULL WHERE operation_id = ?;`,
+      `UPDATE sync_operations SET sync_status = ?, last_error = NULL WHERE operation_id = ? AND owner_technician_id = (SELECT technician_id FROM cached_session WHERE id = 1);`,
       [SyncStatus.PENDING, operationId],
     );
     await this.exec(

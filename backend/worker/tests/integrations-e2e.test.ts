@@ -7,7 +7,13 @@ vi.mock('cloudflare:workers', () => ({
 
 import {
   BusinessDivision,
+  PdfTemplateType,
+  DOCUMENT_STUDIO_CATALOG,
+  editableContractData,
+  resolveDefaultDocumentTemplate,
   GstSupplyType,
+  QuotationItemType,
+  freshQuoteLayout,
   InvoiceStatus,
   JobPriority,
   JobType,
@@ -522,6 +528,65 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     vi.unstubAllGlobals();
   });
 
+
+  it('Document Studio: department templates, draft edit, authorization, archive, revisions, audit and PDF access', async () => {
+    const pool=new InMemoryMongoPool(),{token}=await seedAdminUser(pool),env=makeEnv(pool,{withSupabase:true});
+    const call=(path:string,method='GET',body?:unknown,access=token)=>app.request('https://api.test/api/v1/document-studio'+path,{method,headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},...(body!==undefined?{body:JSON.stringify(body)}:{})},env);
+    const div=BusinessDivision.LIFTS_ELEVATORS;
+    expect(DOCUMENT_STUDIO_CATALOG.length).toBeGreaterThanOrEqual(46);
+    for(const d of Object.values(BusinessDivision)){const fields=resolveDefaultDocumentTemplate(PdfTemplateType.QUOTATION,d).optionalFields.map(f=>f.key);expect(fields).toContain(d===div?'liftCapacity':d===BusinessDivision.CCTV_SECURITY?'cameraType':'electricalLoad');}
+    const payload={templateType:PdfTemplateType.QUOTATION,division:div,title:'Studio test quotation',referenceCode:'TEST',partySnapshot:{name:'Demo recipient'},projectSnapshot:{projectName:'Demo site'},fieldValues:{liftCapacity:'6 persons'},items:[{description:'Supply',quantity:1,unitPrice:10000}],gstRatePercent:18,terms:['Test terms']};
+    const preview=await call('/preview-pdf','POST',payload);expect(preview.status).toBe(200);expect(await preview.text()).toContain('DRAFT-PREVIEW');expect(pool.collections.get('studioDocuments')||[]).toHaveLength(0);
+    const created=await call('/documents','POST',payload);expect(created.status).toBe(201);const doc=(await created.json() as {data:{_id:string;documentNumber:string;editVersion:number}}).data, path='/documents/'+doc._id;
+    expect(doc.documentNumber).toMatch(/^LCW-DOC-QUO/);
+    expect((await call(path+'/issue','POST',{})).status).toBe(409);
+    expect((await call(path+'/pdf?mode=email')).status).toBe(409);
+    expect((await call(path,'PATCH',{...payload,title:'Updated draft',editVersion:doc.editVersion})).status).toBe(200);
+    expect((await call(path,'PATCH',{...payload,editVersion:doc.editVersion})).status).toBe(409);
+    const approved=await call(path+'/approve','POST',{});expect(approved.status,await approved.clone().text()).toBe(200);
+    expect((await call(path+'/approve','POST',{})).status).toBe(409);
+    const issued=await call(path+'/issue','POST',{});expect(issued.status,await issued.clone().text()).toBe(200);
+    const pdf=await call(path+'/pdf?mode=download');expect(pdf.status).toBe(200);const issuedBytes=await pdf.text();expect(issuedBytes).toContain(doc.documentNumber);expect(issuedBytes).toContain('Authorized signatory: Sravan Admin');
+    const duplicate=await call(path+'/duplicate','POST',{});expect(duplicate.status,await duplicate.clone().text()).toBe(201);
+    const rev=await call(path+'/revise','POST',{});expect(rev.status,await rev.clone().text()).toBe(201);const revision=(await rev.json() as {data:{revisionNumber:number;status:string;documentNumber:string}}).data;expect(revision.revisionNumber).toBe(2);expect(revision.status).toBe('DRAFT');expect(revision.documentNumber).not.toBe(doc.documentNumber);
+    expect(await (await call(path+'/pdf?mode=download')).text()).toBe(issuedBytes);
+    const staffRole=new ObjectId(),staffId=new ObjectId();
+    pool.collections.get('roles')!.push({_id:staffRole,name:'EMPLOYEE',permissionKeys:['quotations.read','quotations.write']});
+    pool.collections.get('users')!.push({_id:staffId,fullName:'CCTV staff',mobile:'9000000001',userType:UserType.CRM_STAFF,department:'CCTV',roleId:staffRole,status:UserStatus.ACTIVE});
+    const scoped=await signJwtHs256({sub:String(staffId),userType:UserType.CRM_STAFF},'a'.repeat(64),3600);
+    expect((await call(path,'GET',undefined,scoped)).status).toBe(403);
+    expect((await call(path+'/pdf','GET',undefined,scoped)).status).toBe(403);
+    expect((await call(path+'/cancel','POST',{reason:'Unauthorized'},scoped)).status).toBe(403);
+    const list=await call('/documents','GET',undefined,scoped);expect(list.status).toBe(200);expect((await list.json() as {data:{data:unknown[]}}).data.data).toHaveLength(0);
+    expect((await call(path+'/cancel','POST',{reason:'Test cancelled'})).status).toBe(200);
+    expect((await call(path+'/pdf?mode=email')).status).toBe(409);
+    expect(pool.collections.get('auditLogs')?.some(r=>r.action==='STUDIO_ISSUED')).toBe(true);
+    expect(pool.collections.get('invoices')||[]).toHaveLength(0);
+  });
+
+  it('Works contracts: three department PDFs, canonical data, bounded fields, issued archive', async()=>{
+    const pool=new InMemoryMongoPool(),{token}=await seedAdminUser(pool),env=makeEnv(pool,{withSupabase:true});
+    const call=(path:string,method='GET',body?:unknown)=>app.request('https://api.test/api/v1/document-studio'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body!==undefined?{body:JSON.stringify(body)}:{})},env);
+    for(const division of [BusinessDivision.LIFTS_ELEVATORS,BusinessDivision.CCTV_SECURITY,BusinessDivision.ELECTRICAL]){
+      const contractData=editableContractData(division);
+      const project=contractData.projectDetails as Record<string,unknown>;
+      if(division===BusinessDivision.LIFTS_ELEVATORS){Object.assign(project,{elevatorCategory:'Passenger Lift',numberOfElevators:'1'});Object.assign(contractData.annexureA as object,{capacity:'408 kg'});}
+      else if(division===BusinessDivision.CCTV_SECURITY){Object.assign(project,{systemType:'IP CCTV'});Object.assign(contractData.technicalSpecs as object,{cameraQuantity:'8',cameraTechnology:'IP'});}
+      else {Object.assign(project,{workCategory:'New Installation'});Object.assign(contractData.technicalSpecs as object,{supplyType:'Three Phase',connectedLoad:'15 kW'});}
+      const payload={templateType:PdfTemplateType.AGREEMENT,division,title:'Department contract',referenceCode:'Quotation 001',partySnapshot:{name:'Contract Recipient'},projectSnapshot:{projectName:'Sample project',projectLocation:'Hyderabad'},items:[{description:'Supply',quantity:1,unitPrice:510000}],gstRatePercent:0,terms:['Project-specific term'],contractData};
+      const forged=await call('/documents','POST',{...payload,contractData:{...contractData,agreementCode:'FORGED'}});
+      expect(forged.status).toBe(400);
+      const created=await call('/documents','POST',payload);expect(created.status,await created.clone().text()).toBe(201);
+      const doc=(await created.json() as {data:{_id:string;documentNumber:string}}).data,path='/documents/'+doc._id;
+      expect(doc.documentNumber).toMatch(/^LCW\/(CCTV\/|ELEC\/)?WCA\/\d{4}\/\d+$/);
+      const draft=await call(path+'/pdf');expect(draft.status,await draft.clone().text()).toBe(200);
+      const text=await draft.text();expect(text).toContain('%PDF-1.4');expect(text).toContain(doc.documentNumber);expect(text).toContain('Contract Recipient');expect(text).toContain('5,10,000.00');expect(text).toContain('/GSWatermark');expect(text).toContain('Project-specific term');expect(text.indexOf('Project-specific term')).toBeLessThan(text.indexOf(division===BusinessDivision.LIFTS_ELEVATORS?'FINAL DECLARATION':'FINAL ACCEPTANCE'));
+      const approved=await call(path+'/approve','POST',{});expect(approved.status,await approved.clone().text()).toBe(200);
+      const issued=await call(path+'/issue','POST',{});expect(issued.status,await issued.clone().text()).toBe(200);
+      const pdf=await call(path+'/pdf?mode=download');expect(pdf.status).toBe(200);expect(await pdf.text()).toContain('ISSUED');
+    }
+  });
+
   it('Website public enquiry + Supabase upload -> CRM lead listing, signed attachment & customer conversion (with 503 when unconfigured)', async () => {
     const pool = new InMemoryMongoPool();
     const { token } = await seedAdminUser(pool);
@@ -604,127 +669,71 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     expect(convertJson.data.customer.customerCode).toBe('LCW-CUS-0001');
   });
 
-  it('Technician Register -> CRM Approve -> Website Setup-Password -> Login -> Reset Password -> KYC Approval -> Offline Sync -> Attendance & Deactivation', async () => {
+  it('Technician Register with PIN -> CRM Approve -> Login -> CRM Reset PIN -> KYC Approval -> Offline Sync -> Attendance & Deactivation', async () => {
     const pool = new InMemoryMongoPool();
     const { token: adminToken } = await seedAdminUser(pool);
     const env = makeEnv(pool, { withSupabase: true, nodeEnv: 'test' });
 
-    // 1. Register technician from Android app
-    const regRes = await app.request(
-      'https://api.test/api/v1/auth/technician/register',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fullName: 'Kiran Reddy',
-          mobile: '9502326793',
-          email: 'kiran@example.com',
-          address: 'Madhapur, Hyderabad',
-          experienceYears: 4,
-          skills: ['Elevator AMC', 'CCTV'],
-          preferredDepartment: 'Field Operations',
-          consentAccepted: true,
-        }),
-      },
-      env,
-    );
+    // 1. Submit three synthetic image files and the matching PIN pair.
+    const form = new FormData();
+    const initialPin = '638407';
+    form.append('details', JSON.stringify({
+      fullName:'Kiran Reddy', mobile:'9502326793', email:'kiran@example.com', address:'Madhapur, Hyderabad',
+      experienceYears:4, skills:['Elevator AMC','CCTV'], preferredDepartment:'Lifts & Elevators',consentAccepted:true,
+      pin:initialPin,confirmPin:initialPin,
+    }));
+    form.append('identityType','PASSPORT');
+    const jpeg = new Uint8Array([0xff,0xd8,0xff,0xe0,0,0x10,0x4a,0x46,0x49,0x46,0,1,0,0xff,0xd9]);
+    for (const slot of ['PROFILE_PHOTO','IDENTITY_FRONT','IDENTITY_BACK']) form.append(slot,new File([jpeg],slot+'.jpg',{type:'image/jpeg'}));
+    const regRes=await app.request('https://api.test/api/v1/auth/technician/register',{method:'POST',body:form},env);
     expect(regRes.status).toBe(201);
-    const regJson = (await regRes.json()) as {
-      data: { request: { _id: string; requestCode: string; status: string } };
-    };
+    const regJson=await regRes.json() as {data:{deviceSecret:string;request:{_id:string;requestCode:string;status:string;pinRegistered:boolean;documents:unknown[]}}};
     expect(regJson.data.request.requestCode).toBe('LCW-REG-0001');
     expect(regJson.data.request.status).toBe(TechnicianRegistrationStatus.PENDING_APPROVAL);
+    expect(regJson.data.request.pinRegistered).toBe(true);
+    expect(regJson.data.request.documents).toHaveLength(3);
+    expect(JSON.stringify(regJson.data.request)).not.toContain('registrationPinHash');
+    const initialSecret=regJson.data.deviceSecret;
+    const login=(pin:string, pinDeviceSecret:string)=>app.request('https://api.test/api/v1/auth/technician/login',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mobile:'9502326793',pin,pinDeviceSecret})
+    },env);
+    expect((await login(initialPin,initialSecret)).status).toBe(401);
 
-    // 2. Super Admin approves in CRM
-    const approveRes = await app.request(
-      `https://api.test/api/v1/technician-registration-requests/${regJson.data.request._id}/approve`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ remarks: 'Approved for staging ops' }),
-      },
-      env,
-    );
+    // 2. Approval enables PIN login without an invitation.
+    const approveRes=await app.request(`https://api.test/api/v1/technician-registration-requests/${regJson.data.request._id}/approve`,{
+      method:'POST',headers:{Authorization:`Bearer ${adminToken}`,'Content-Type':'application/json'},body:'{}'
+    },env);
     expect(approveRes.status).toBe(201);
-    const approveJson = (await approveRes.json()) as {
-      data: { technicianId: string; technicianCode: string; setupUrl: string };
-    };
-    const techId = approveJson.data.technicianId;
-    const setupUrl = new URL(approveJson.data.setupUrl);
-    expect(setupUrl.pathname).toBe('/technician/setup-password');
-    const setupToken = setupUrl.searchParams.get('token')!;
-    expect(setupToken.length).toBeGreaterThanOrEqual(32);
+    const approveJson=await approveRes.json() as {data:{technicianId:string;pinReady:boolean;setupUrl?:string}};
+    const techId=approveJson.data.technicianId;
+    expect(approveJson.data.pinReady).toBe(true);
+    expect(approveJson.data.setupUrl).toBeUndefined();
+    const signIn=await login(initialPin,initialSecret);
+    expect(signIn.status).toBe(201);
+    const originalToken=(await signIn.json() as {data:{accessToken:string}}).data.accessToken;
 
-    // 3. Website Setup Password rejects short password & succeeds on 12+ chars
-    const badSetup = await app.request(
-      'https://api.test/api/v1/auth/technician/setup-password',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: setupToken, password: 'short' }),
-      },
-      env,
-    );
-    expect(badSetup.status).toBe(400);
-
-    const okSetup = await app.request(
-      'https://api.test/api/v1/auth/technician/setup-password',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: setupToken, password: 'TechPassword@2026' }),
-      },
-      env,
-    );
-    expect(okSetup.status).toBe(201);
-
-    // 4. Technician forgot/reset password flow works
-    const resetReq = await app.request(
-      'https://api.test/api/v1/auth/password-reset/request',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile: '9502326793' }),
-      },
-      env,
-    );
-    expect(resetReq.status).toBe(201);
-    const resetReqJson = (await resetReq.json()) as { data: { devResetOtp: string } };
-
-    const resetConfirm = await app.request(
-      'https://api.test/api/v1/auth/password-reset/confirm',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mobile: '9502326793',
-          token: resetReqJson.data.devResetOtp,
-          newPassword: 'TechNewPass@2026',
-        }),
-      },
-      env,
-    );
-    expect(resetConfirm.status).toBe(201);
-
-    // 5. Technician logs in with new password
-    const loginRes = await app.request(
-      'https://api.test/api/v1/auth/technician/login',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mobile: '9502326793',
-          password: 'TechNewPass@2026',
-        }),
-      },
-      env,
-    );
+    // 3. Authorized CRM reset revokes existing sessions and device PIN.
+    const reset=await app.request(`https://api.test/api/v1/technicians/${techId}/setup-invitation`,{method:'POST',headers:{Authorization:`Bearer ${adminToken}`}},env);
+    expect(reset.status).toBe(201);
+    const setupToken=new URL((await reset.json() as {data:{setupUrl:string}}).data.setupUrl).searchParams.get('token')!;
+    expect([401,403]).toContain((await login(initialPin,initialSecret)).status);
+    expect([401,403]).toContain((await app.request('https://api.test/api/v1/auth/me',{headers:{Authorization:`Bearer ${originalToken}`}},env)).status);
+    const newPin='482731';
+    const postSetup=(pin:string)=>app.request('https://api.test/api/v1/auth/technician/setup-pin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:setupToken,pin})},env);
+    expect((await postSetup('123')).status).toBe(400);
+    const newSetup=await postSetup(newPin);
+    expect(newSetup.status).toBe(201);
+    const newDeviceSecret=(await newSetup.json() as {data:{deviceSecret:string}}).data.deviceSecret;
+    expect((await postSetup(newPin)).status).toBe(400);
+    const loginRes=await login(newPin,newDeviceSecret);
     expect(loginRes.status).toBe(201);
-    const loginJson = (await loginRes.json()) as { data: { accessToken: string } };
-    const techToken = loginJson.data.accessToken;
+    const techToken=(await loginRes.json() as {data:{accessToken:string}}).data.accessToken;
+    const dossier=await app.request(`https://api.test/api/v1/technicians/${techId}/registration`,{headers:{Authorization:`Bearer ${adminToken}`}},env);
+    expect(dossier.status).toBe(200);
+    const dossierJson=await dossier.json() as {data:{pinStatus:string;request:{documents:unknown[]}}};
+    expect(dossierJson.data.pinStatus).toBe('Enrolled');
+    expect(dossierJson.data.request.documents).toHaveLength(3);
+    expect(JSON.stringify(dossierJson)).not.toContain(newDeviceSecret);
 
     // 6. Technician KYC photo & document upload -> Admin pending review -> Signed URL -> Verify
     const statusRes = await app.request(
@@ -1008,6 +1017,39 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     };
     expect(matsAfterJson.data.items.find((m) => m._id === mat._id)?.currentStock).toBe(14);
 
+    // Signed completion is not a completed job until a supervisor approves it.
+    const post = (path: string, token: string, body: unknown) => app.request('https://api.test/api/v1' + path, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
+    const get = (path: string, token: string) => app.request('https://api.test/api/v1' + path, { headers: { Authorization: 'Bearer ' + token } }, env);
+    const receipt = await post('/sync/push', techToken, { operations: [{ operationId: 'receive-test', entityType: 'MATERIAL_RECEIPT', payload: { materialRequestId: matReqId, receivedQty: 6 } }] });
+    expect((await receipt.json() as { data: { results: Array<{ status: string }> } }).data.results[0].status).toBe('SYNCED');
+    const ret = await post('/sync/push', techToken, { operations: [{ operationId: 'return-test', entityType: 'MATERIAL_RETURN', payload: { materialRequestId: matReqId, quantity: 2 } }] });
+    expect((await ret.json() as { data: { results: Array<{ status: string }> } }).data.results[0].status).toBe('SYNCED');
+    const confirmReturn = await post('/material-requests/' + matReqId + '/return-decision', adminToken, { operationId: 'return-test', decision: 'APPROVED' });
+    expect(confirmReturn.status).toBe(200);
+    const duplicateReturn = await post('/material-requests/' + matReqId + '/return-decision', adminToken, { operationId: 'return-test', decision: 'APPROVED' });
+    expect(duplicateReturn.status).toBe(409);
+    const stock = (pool.collections.get('materials') || []).find(m => String(m._id) === mat._id);
+    expect(stock?.currentStock).toBe(16);
+    const unsigned = await post('/mobile/reports', techToken, { jobId: job._id, reportType: 'COMPLETION_REPORT', summary: 'Done' });
+    expect(unsigned.status).toBe(400);
+    const bypass = await post('/mobile/progress', techToken, { jobId: job._id, progressStatus: 'WORK_COMPLETED' });
+    expect(bypass.status).toBe(400);
+    const signed = await post('/mobile/reports', techToken, { jobId: job._id, reportType: 'COMPLETION_REPORT', summary: 'Completed work', customerSignOffName: 'Test customer', customerSignatureJson: JSON.stringify([[{ x: 4, y: 3 }, { x: 16, y: 8 }]]) });
+    expect(signed.status).toBe(201);
+    const reportId = (await signed.json() as { data: { _id: string } }).data._id;
+    const review = await get('/jobs/' + job._id + '/completion-review', adminToken);
+    expect(review.status).toBe(200);
+    expect((await review.json() as { data: { status: string } }).data.status).toBe('PENDING');
+    expect((pool.collections.get('jobs') || []).find(j => String(j._id) === job._id)?.status).not.toBe('COMPLETED');
+    const denied = await post('/jobs/' + job._id + '/completion-review', techToken, { reportId, decision: 'APPROVED' });
+    expect(denied.status).toBe(403);
+    const accepted = await post('/jobs/' + job._id + '/completion-review', adminToken, { reportId, decision: 'APPROVED' });
+    expect(accepted.status).toBe(200);
+    expect((pool.collections.get('jobs') || []).find(j => String(j._id) === job._id)?.status).toBe('COMPLETED');
+    const activity = await get('/reports/activity', adminToken);
+    expect(activity.status).toBe(200);
+    expect((await get('/reports/activity', techToken)).status).toBe(403);
+
     // 10. Deactivating technician immediately blocks sync pull & login
     const deactivateRes = await app.request(
       `https://api.test/api/v1/technicians/${techId}/status`,
@@ -1032,7 +1074,7 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile: '9502326793', password: 'TechNewPass@2026' }),
+        body: JSON.stringify({ mobile: '9502326793', pin:newPin,pinDeviceSecret:newDeviceSecret }),
       },
       env,
     );
@@ -1044,32 +1086,57 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     const { token: adminToken } = await seedAdminUser(pool);
     const env = makeEnv(pool, { withSupabase: true });
 
-    // Quotation with inline customer
-    const quoRes = await app.request(
-      'https://api.test/api/v1/quotations',
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: '6-Passenger MRL Elevator Supply & Install',
-          newCustomer: {
-            fullName: 'Greenview Villas',
-            primaryMobile: '9700000001',
-            address: 'Gachibowli, Hyderabad',
-          },
-          items: [
-            { title: 'Elevator Equipment', quantity: 1, unitPrice: 1000000 },
-          ],
-          gstRatePercent: 18,
-          supplyType: GstSupplyType.INTRA_STATE,
-          issueImmediately: true,
-        }),
-      },
-      env,
-    );
-    expect(quoRes.status).toBe(201);
-    const quo = ((await quoRes.json()) as { data: { _id: string; grandTotal: number } }).data;
+    // Dynamic quotation saves a draft and cannot be issued without explicit review.
+    const layout = freshQuoteLayout();
+    const payload = {
+      title: '6-Passenger MRL Elevator Supply & Install',
+      division: BusinessDivision.LIFTS_ELEVATORS,
+      newCustomer: { name: 'Greenview Villas', primaryMobile: '9700000001', billingAddress: 'Gachibowli, Hyderabad' },
+      items: [{ itemType: QuotationItemType.MATERIAL, description: 'Elevator Equipment', unit: 'set', quantity: 1, unitPrice: 1000000 }],
+      discountPercent: 0,
+      gstRatePercent: 18,
+      termsAndConditions: 'Subject to signed commercial agreement.',
+      layout,
+    };
+    const headers = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const quoRes = await app.request('https://api.test/api/v1/quotations', {
+      method: 'POST', headers, body: JSON.stringify(payload),
+    }, env);
+    const quoBody = await quoRes.json() as { data: { _id: string; grandTotal: number; status: string; customerId: { _id: string } } };
+    expect(quoRes.status, JSON.stringify(quoBody)).toBe(201);
+    const quo = quoBody.data;
     expect(quo.grandTotal).toBe(1180000);
+    expect(quo.status).toBe('DRAFT');
+
+    const restrictedRole=new ObjectId(),restrictedUser=new ObjectId();
+    pool.collections.get('roles')!.push({_id:restrictedRole,name:'EMPLOYEE',permissionKeys:['quotations.read','quotations.write']});
+    pool.collections.get('users')!.push({_id:restrictedUser,fullName:'CCTV sales',mobile:'9000000002',userType:UserType.CRM_STAFF,department:'CCTV',roleId:restrictedRole,status:UserStatus.ACTIVE});
+    const restrictedToken=await signJwtHs256({sub:String(restrictedUser),userType:UserType.CRM_STAFF},'a'.repeat(64),3600);
+    const restrictedHeaders={Authorization:'Bearer '+restrictedToken,'Content-Type':'application/json'};
+    expect((await app.request('https://api.test/api/v1/quotations/'+quo._id,{headers:restrictedHeaders},env)).status).toBe(403);
+    expect((await app.request('https://api.test/api/v1/quotations/'+quo._id+'/pdf',{headers:restrictedHeaders},env)).status).toBe(403);
+    expect((await app.request('https://api.test/api/v1/quotations?division=LIFTS_ELEVATORS',{headers:restrictedHeaders},env)).status).toBe(403);
+    const restrictedList=await app.request('https://api.test/api/v1/quotations',{headers:restrictedHeaders},env);
+    expect(restrictedList.status).toBe(200);expect((await restrictedList.json() as {data:{data:unknown[]}}).data.data).toHaveLength(0);
+    expect((await app.request('https://api.test/api/v1/quotations/preview-pdf',{method:'POST',headers:restrictedHeaders,body:JSON.stringify(payload)},env)).status).toBe(403);
+
+    const approveUrl = `https://api.test/api/v1/quotations/${quo._id}/approve`;
+    const premature = await app.request(approveUrl, { method: 'POST', headers }, env);
+    expect(premature.status).toBe(400);
+
+    const safety = layout.sections.find(s => s.id === 'safety')!;
+    safety.fields.find(f => f.id === 'ard')!.value = 'Reviewed specification';
+    layout.engineeringReviewed = true;
+    const { newCustomer: _newCustomer, ...edited } = payload;
+    const patched = await app.request(`https://api.test/api/v1/quotations/${quo._id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ ...edited, customerId: quo.customerId._id }),
+    }, env);
+    expect(patched.status, await patched.text()).toBe(200);
+
+    const approved = await app.request(approveUrl, { method: 'POST', headers }, env);
+    const approvedBody = await approved.json() as { data?: { status: string } };
+    expect(approved.status, JSON.stringify(approvedBody)).toBe(200);
+    expect(approvedBody.data?.status).toBe('APPROVED');
 
     const quoPdf = await app.request(
       `https://api.test/api/v1/quotations/${quo._id}/pdf`,
@@ -1078,7 +1145,11 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     );
     expect(quoPdf.status).toBe(200);
     expect(quoPdf.headers.get('Content-Type')).toContain('application/pdf');
-    expect((await quoPdf.text()).startsWith('%PDF-1.4')).toBe(true);
+    const downloaded = new Uint8Array(await quoPdf.arrayBuffer());
+    expect(new TextDecoder().decode(downloaded).startsWith('%PDF-1.4')).toBe(true);
+    const archived = [...supaStore.objects.entries()].find(([key]) => key.startsWith('lcw-private-documents:quotations/'));
+    expect(archived).toBeDefined();
+    expect(downloaded).toEqual(archived![1].data);
 
     // Invoice + Partial payment
     const invRes = await app.request(
@@ -1088,7 +1159,7 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
         headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           quotationId: quo._id,
-          newCustomer: { fullName: 'Greenview Villas', primaryMobile: '9700000001' },
+          customerId: quo.customerId._id,
           items: [{ title: 'Advance Milestone', quantity: 1, unitPrice: 100000 }],
           gstRatePercent: 18,
         }),
@@ -1527,3 +1598,4 @@ describe('LCW Worker End-to-End Integration Audit Suite', () => {
     expect(((await gadsDup.json()) as { data: { duplicate: boolean } }).data.duplicate).toBe(true);
   });
 });
+

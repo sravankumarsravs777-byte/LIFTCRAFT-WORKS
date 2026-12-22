@@ -38,13 +38,10 @@ export function JobDetailsScreen({
   const [site, setSite] = useState<CachedSiteRow | null>(null);
 
   useEffect(() => {
-    offlineDb.getCachedJobById(jobId).then(async (j) => {
-      setJob(j);
-      if (j?.site_id) {
-        setSite(await offlineDb.getCachedSiteById(j.site_id));
-      }
-    });
-  }, [jobId]);
+    const loadCached = () => { void offlineDb.getCachedJobById(jobId).then(async (j) => { setJob(j); if (j?.site_id) setSite(await offlineDb.getCachedSiteById(j.site_id)); }); };
+    loadCached();
+    return navigation.addListener?.('focus', loadCached);
+  }, [jobId, navigation]);
 
   if (!job) {
     return (
@@ -60,7 +57,7 @@ export function JobDetailsScreen({
 
   const division = detectJobDivision(job);
   const canRespond = isJobActionAllowed(job.status, 'ACCEPT');
-  const canWork = isJobActionAllowed(job.status, 'SITE_REPORT');
+  const canWork = isJobActionAllowed(job.status, 'SITE_REPORT') && job.completion_review_status !== 'PENDING';
   const isCompleted = job.status.toUpperCase() === JobStatus.COMPLETED;
 
   async function handleAcceptJob() {
@@ -71,13 +68,14 @@ export function JobDetailsScreen({
       );
       return;
     }
+    const opId = generateOperationId('resp');
     await offlineDb.enqueueOperation({
-      operationId: generateOperationId('resp'),
+      operationId: opId,
       entityType: 'JOB_RESPONSE',
       payload: { jobId: job.id, decision: 'ACCEPT' },
     });
     await offlineDb.updateJobStatusLocally(job.id, JobStatus.IN_PROGRESS);
-    await syncEngine.syncNow().catch(() => {});
+    await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
     setJob({ ...job, status: JobStatus.IN_PROGRESS });
   }
 
@@ -92,8 +90,9 @@ export function JobDetailsScreen({
           text: t('jobs.details.declineConfirm'),
           style: 'destructive',
           onPress: async () => {
+            const opId = generateOperationId('resp');
             await offlineDb.enqueueOperation({
-              operationId: generateOperationId('resp'),
+              operationId: opId,
               entityType: 'JOB_RESPONSE',
               payload: {
                 jobId: job.id,
@@ -101,7 +100,7 @@ export function JobDetailsScreen({
                 reason: 'Declined from technician mobile app',
               },
             });
-            await syncEngine.syncNow().catch(() => {});
+            await syncEngine.syncNow({ pull: false, operationIds: [opId] }).catch(() => {});
             navigation.goBack();
           },
         },
@@ -122,7 +121,9 @@ export function JobDetailsScreen({
         <View style={styles.badgeRow}>
           <LcwBadge text={job.status} />
           <LcwBadge text={job.priority} />
+          {job.completion_review_status && <LcwBadge text={'REVIEW ' + job.completion_review_status} />}
         </View>
+        {!!job.completion_review_note && <Text style={styles.desc}>{job.completion_review_note}</Text>}
         {job.description ? (
           <Text style={styles.desc}>{job.description}</Text>
         ) : null}
@@ -135,6 +136,8 @@ export function JobDetailsScreen({
           </Text>
         )}
       </LcwCard>
+
+      <LcwButton title={t('nav.paymentSlips')} variant="outline" onPress={() => navigation.navigate('PaymentSlips', { projectCode: job.project_code })} />
 
       {canRespond && (
         <LcwCard>

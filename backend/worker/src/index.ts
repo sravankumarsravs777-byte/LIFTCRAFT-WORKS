@@ -4,6 +4,8 @@ import { MongoPoolDO } from './do/mongo-pool.do';
 import { fail, HttpApiError } from './lib/http';
 import { authRoutes } from './routes/auth';
 import { cmsAdminRoutes } from './routes/cms-admin';
+import { quotationRoutes } from './routes/quotations';
+import { documentStudioRoutes } from './routes/document-studio';
 import { commerceRoutes } from './routes/commerce';
 import { enquiriesRoutes } from './routes/enquiries';
 import { healthRoutes } from './routes/health';
@@ -14,6 +16,7 @@ import { publicCmsRoutes } from './routes/public-cms';
 import { parityRoutes } from './routes/parity';
 import { syncRoutes } from './routes/sync';
 import { technicianOnboardingRoutes } from './routes/technician-onboarding';
+import { technicianPaymentRoutes } from './routes/technician-payments';
 import { verificationRoutes } from './routes/verification';
 import type { AppVariables, WorkerEnv } from './types';
 
@@ -115,10 +118,13 @@ export function createApp() {
   v1.route('/', mediaRoutes);
   v1.route('/', enquiriesRoutes);
   v1.route('/', technicianOnboardingRoutes);
+  v1.route('/', technicianPaymentRoutes);
   v1.route('/', verificationRoutes);
   v1.route('/', syncRoutes);
   v1.route('/', operationsRoutes);
+  v1.route('/', quotationRoutes);
   v1.route('/', commerceRoutes);
+  v1.route('/', documentStudioRoutes);
   v1.route('/', integrationsRoutes);
   v1.route('/', parityRoutes);
 
@@ -129,3 +135,4 @@ export function createApp() {
 
 const app = createApp();
 export default app;
+

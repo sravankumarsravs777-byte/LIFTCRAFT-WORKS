@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { LCW_BRAND, VerificationStatus } from '@lcw/shared';
+import { BusinessDivision, LCW_BRAND, VerificationStatus } from '@lcw/shared';
 import { colors } from '../components/LcwUi';
 import { useAppLanguage } from '../i18n/language-context';
 import { useTechnicianAuth } from '../services/auth-context';
@@ -36,6 +36,7 @@ import { LanguageSettingsScreen } from '../screens/account/LanguageSettingsScree
 import { NotificationsScreen } from '../screens/account/NotificationsScreen';
 import { OfflineSyncStatusScreen } from '../screens/account/OfflineSyncStatusScreen';
 import { ProfileScreen } from '../screens/account/ProfileScreen';
+import { PaymentSlipsScreen } from '../screens/account/PaymentSlipsScreen';
 import { SettingsScreen } from '../screens/account/SettingsScreen';
 
 const Stack = createNativeStackNavigator();
@@ -152,21 +153,27 @@ export function RootNavigator() {
               component={CustomersScreen}
               options={{ title: t('nav.customers') }}
             />
+            {session?.specializations?.includes(BusinessDivision.LIFTS_ELEVATORS) && (
             <Stack.Screen
               name="ElevatorsModule"
               component={ElevatorsScreen}
               options={{ title: t('nav.elevators') }}
             />
+            )}
+            {session?.specializations?.includes(BusinessDivision.CCTV_SECURITY) && (
             <Stack.Screen
               name="CctvSecurityModule"
               component={CctvSecurityScreen}
               options={{ title: t('nav.cctvSecurity') }}
             />
+            )}
+            {session?.specializations?.includes(BusinessDivision.ELECTRICAL) && (
             <Stack.Screen
               name="ElectricalModule"
               component={ElectricalScreen}
               options={{ title: t('nav.electrical') }}
             />
+            )}
             <Stack.Screen
               name="QrScanner"
               component={QrScannerScreen}
@@ -232,6 +239,7 @@ export function RootNavigator() {
               component={NotificationsScreen}
               options={{ title: t('nav.notifications') }}
             />
+            <Stack.Screen name="PaymentSlips" component={PaymentSlipsScreen as any} options={{ title: t('nav.paymentSlips') }} />
             <Stack.Screen
               name="Profile"
               component={ProfileScreen}

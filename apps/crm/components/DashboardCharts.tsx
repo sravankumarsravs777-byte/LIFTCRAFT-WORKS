@@ -156,7 +156,7 @@ export function SalesPipelineCard({
               Quotation stages in the loaded proposals
             </p>
           </div>
-          <Link
+          <Link prefetch={false}
             href="/quotations"
             className="text-xs font-semibold text-lcw-orange hover:underline"
           >
@@ -234,7 +234,7 @@ export function LeadConversionChart({
               Enquiry distribution across sales stages
             </p>
           </div>
-          <Link
+          <Link prefetch={false}
             href="/enquiries"
             className="text-xs font-semibold text-lcw-orange hover:underline"
           >

@@ -11,6 +11,7 @@ import {
   LeadPriority,
   LeadStatus,
   normalizeIndianMobile,
+  normalizeEnquiryMobile,
   NotificationType,
   ServiceCategory,
   UserStatus,
@@ -378,7 +379,7 @@ export class EnquiriesService {
       email?: string;
       serviceCategory: ServiceCategory;
       location: string;
-      projectDescription: string;
+      projectDescription?: string;
       attachmentKeys?: string[];
       sourcePage?: string;
       websitePage?: string;
@@ -398,9 +399,9 @@ export class EnquiriesService {
     if (dto.websiteHoneypot && dto.websiteHoneypot.trim().length > 0) {
       throw new BadRequestException('Spam verification failed');
     }
-    const mobile = normalizeIndianMobile(dto.mobile);
+    const mobile = normalizeEnquiryMobile(dto.mobile);
     if (!mobile) {
-      throw new BadRequestException('Valid Indian mobile number is required');
+      throw new BadRequestException('Valid Indian or international phone number is required');
     }
     if (!isValidOptionalEmail(dto.email)) {
       throw new BadRequestException('Invalid email format');
@@ -433,7 +434,7 @@ export class EnquiriesService {
       email: emailNormalized,
       serviceCategory: dto.serviceCategory,
       location: dto.location.trim(),
-      projectDescription: dto.projectDescription.trim(),
+      projectDescription: dto.projectDescription?.trim() || '',
       attachmentKeys: (dto.attachmentKeys || []).slice(0, 5),
       sourcePage: dto.sourcePage?.trim() || dto.websitePage?.trim() || undefined,
       websitePage: dto.websitePage?.trim() || dto.sourcePage?.trim() || undefined,

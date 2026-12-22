@@ -13,6 +13,7 @@ import {
   VerificationStatus,
 } from '@lcw/shared';
 import { createApp } from '../src';
+import { MongoPoolDO } from '../src/do/mongo-pool.do';
 import { hashPasswordPbkdf2, signJwtHs256 } from '../src/lib/crypto';
 import type { WorkerEnv } from '../src/types';
 
@@ -51,6 +52,13 @@ function matches(doc: Doc, filter: Doc): boolean {
       if ('$gt' in operator) {
         return Number(actual) > Number(operator.$gt);
       }
+      if ('$lt' in operator) return Number(actual) < Number(operator.$lt);
+      if ('$lte' in operator) {
+        return Number(actual) <= Number(operator.$lte);
+      }
+      if ('$exists' in operator) {
+        return Object.prototype.hasOwnProperty.call(doc, key) === operator.$exists;
+      }
       if ('$regex' in operator) {
         const pattern = String(operator.$regex);
         const flags = typeof operator.$options === 'string' ? operator.$options : '';
@@ -70,6 +78,7 @@ function applyUpdate(doc: Doc, update: Doc): void {
   const unset = (update.$unset || {}) as Doc;
   const push = (update.$push || {}) as Doc;
   Object.assign(doc, set);
+  for (const [key, value] of Object.entries((update.$inc || {}) as Doc)) doc[key] = Number(doc[key] || 0) + Number(value);
   for (const key of Object.keys(unset)) delete doc[key];
   for (const [key, value] of Object.entries(push)) {
     const existing = Array.isArray(doc[key]) ? doc[key] : [];
@@ -273,6 +282,46 @@ describe('technician onboarding routes', () => {
     env = makeEnv(pool);
   });
 
+  it('requires three photos for the new photo registration before creating any account/request', async () => {
+    const form = new FormData();
+    form.append('details', JSON.stringify(registrationPayload()));
+    form.append('identityType','AADHAAR');
+    const result=await createApp().fetch(new Request('https://api.example.com/api/v1/auth/technician/register',{method:'POST',body:form}),env);
+    expect(result.status).toBe(400);
+    expect(pool.collections.get('technicianRegistrationRequests') || []).toHaveLength(0);
+  });
+
+  it('rejects mismatched PINs before uploading registration photos', async () => {
+    const form = new FormData();
+    form.append('details', JSON.stringify(registrationPayload({ pin: '638407', confirmPin: '638408' })));
+    form.append('identityType','AADHAAR');
+    const result=await createApp().fetch(new Request('https://api.example.com/api/v1/auth/technician/register',{method:'POST',body:form}),env);
+    expect(result.status).toBe(400);
+    expect(pool.collections.get('technicianRegistrationRequests') || []).toHaveLength(0);
+  });
+
+  it('activates an enrolled registration PIN only on CRM approval and never exposes hashes', async () => {
+    const app = createApp();
+    const admin = await adminToken(pool);
+    const pin = '638407', secret = 'synthetic-device-secret-for-test-1234567890';
+    const { sha256Hex } = await import('../src/lib/crypto');
+    const id = new ObjectId();
+    pool.collections.set('technicianRegistrationRequests',[{
+      _id:id, ...registrationPayload({preferredDepartment:'Lifts & Elevators'}), requestCode:'LCW-REG-PIN', status:TechnicianRegistrationStatus.PENDING_APPROVAL,
+      registrationPinHash:await hashPasswordPbkdf2(pin+':'+secret), registrationPinDeviceHash:await sha256Hex(secret), pinRegistered:true, submittedAt:new Date(), createdAt:new Date(), updatedAt:new Date(),
+    }]);
+    const login = () => app.fetch(new Request('https://api.example.com/api/v1/auth/technician/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mobile:'9876543210',password:pin,pinDeviceSecret:secret})}),env);
+    expect((await login()).status).toBe(401);
+    const approved = await app.fetch(new Request('https://api.example.com/api/v1/technician-registration-requests/'+id+'/approve',{method:'POST',headers:{Authorization:'Bearer '+admin}}),env);
+    expect(approved.status).toBe(201);
+    const data = await approved.json() as {data:{pinReady:boolean;setupUrl?:string}};
+    expect(data.data.pinReady).toBe(true);
+    expect(data.data.setupUrl).toBeUndefined();
+    expect(JSON.stringify(data)).not.toContain('registrationPinHash');
+    expect(pool.collections.get('technicianRegistrationRequests')?.[0]?.registrationPinHash).toBeUndefined();
+    expect((await login()).status).toBe(201);
+  });
+
   it('creates a pending registration request without creating a login account', async () => {
     const response = await createApp().fetch(
       new Request('https://api.example.com/api/v1/auth/technician/register', {
@@ -410,6 +459,70 @@ describe('technician onboarding routes', () => {
     expect(pool.collections.get('technicians')).toHaveLength(1);
   });
 
+  it('uses the existing partial unique registration index, not a conflicting sparse index', async () => {
+    const createIndex = vi.fn().mockResolvedValue('index');
+    const fake = { onboardingIndexesInitialized: false, getDb: async () => ({ collection: () => ({ createIndex }) }) };
+    await MongoPoolDO.prototype.ensureTechnicianOnboardingIndexes.call(fake as unknown as MongoPoolDO);
+    expect(createIndex).toHaveBeenCalledWith({ activeRegistrationKey: 1 }, {
+      unique: true, partialFilterExpression: { activeRegistrationKey: { $type: 'string' } },
+    });
+  });
+
+  it('leaves the registration pending if index preflight fails and recovers a stale incomplete approval', async () => {
+    const app = createApp();
+    const token = await adminToken(pool);
+    const submit = await app.fetch(new Request('https://api.example.com/api/v1/auth/technician/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(registrationPayload()),
+    }), env);
+    expect(submit.status).toBe(201);
+    const request = pool.collections.get('technicianRegistrationRequests')![0];
+    const approve = () => app.fetch(new Request(`https://api.example.com/api/v1/technician-registration-requests/${String(request._id)}/approve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}',
+    }), env);
+    pool.ensureTechnicianOnboardingIndexes.mockRejectedValueOnce(new Error('index conflict'));
+    expect((await approve()).status).toBe(500);
+    expect(request.status).toBe(TechnicianRegistrationStatus.PENDING_APPROVAL);
+    expect(pool.collections.get('technicians') || []).toHaveLength(0);
+    request.status = TechnicianRegistrationStatus.APPROVED;
+    request.approvalAttemptStartedAt = new Date(Date.now() - 11 * 60_000);
+    delete request.activeRegistrationKey;
+    const recovered = await approve();
+    expect(recovered.status).toBe(201);
+    expect(request.technicianId).toBeTruthy();
+    expect(pool.collections.get('technicians')).toHaveLength(1);
+    expect((await approve()).status).toBe(200);
+    expect(pool.collections.get('technicians')).toHaveLength(1);
+  });
+
+  it('skips occupied technician codes and safely resumes an orphaned user tied to the same registration', async () => {
+    const app = createApp();
+    const token = await adminToken(pool);
+    const submit = await app.fetch(new Request('https://api.example.com/api/v1/auth/technician/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(registrationPayload()),
+    }), env);
+    expect(submit.status).toBe(201);
+    const request = pool.collections.get('technicianRegistrationRequests')![0];
+    const roleId = pool.collections.get('roles')!.find(r => r.name === UserRole.TECHNICIAN)!._id;
+    const orphanId = new ObjectId();
+    pool.collections.get('users')!.push({
+      _id: orphanId, userType: UserType.TECHNICIAN, status: UserStatus.ACTIVE, roleId,
+      mobile: request.mobile, email: request.email, registrationRequestId: String(request._id), passwordHash: 'unused',
+    });
+    const occupiedId = new ObjectId();
+    pool.collections.set('technicians', [{ _id: occupiedId, technicianCode: 'LCW-TECH-0001',
+      userId: new ObjectId(), mobile: '9000000001', email: 'other@example.com' }]);
+    const approved = await app.fetch(new Request(`https://api.example.com/api/v1/technician-registration-requests/${String(request._id)}/approve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}',
+    }), env);
+    expect(approved.status).toBe(201);
+    expect(pool.collections.get('users')!.filter(u => u.userType === UserType.TECHNICIAN)).toHaveLength(1);
+    const technicians = pool.collections.get('technicians')!;
+    expect(technicians).toHaveLength(2);
+    expect(String(technicians[0]._id)).toBe(String(occupiedId));
+    expect(technicians[1].technicianCode).toBe('LCW-TECH-0002');
+    expect(String(technicians[1].userId)).toBe(String(orphanId));
+  });
+
   it('rejects a request with a mandatory reason and prevents technician login', async () => {
     const app = createApp();
     const submit = await app.fetch(
@@ -481,16 +594,17 @@ describe('technician onboarding routes', () => {
 
     const setupToken = new URL(createJson.data.setupUrl).searchParams.get('token');
     expect(setupToken).toBeTruthy();
-    const setupPassword = 'Manual-Technician-Password!';
+    const setupPin = '638407';
     const setupResponse = await app.fetch(
-      new Request('https://api.example.com/api/v1/auth/technician/setup-password', {
+      new Request('https://api.example.com/api/v1/auth/technician/setup-pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: setupToken, password: setupPassword }),
+        body: JSON.stringify({ token: setupToken, pin: setupPin }),
       }),
       env,
     );
     expect(setupResponse.status).toBe(201);
+    const deviceSecret = (await setupResponse.json() as {data:{deviceSecret:string}}).data.deviceSecret;
 
     const loginResponse = await app.fetch(
       new Request('https://api.example.com/api/v1/auth/technician/login', {
@@ -498,7 +612,7 @@ describe('technician onboarding routes', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mobile: '9876543212',
-          password: setupPassword,
+          password: setupPin, pinDeviceSecret: deviceSecret,
         }),
       }),
       env,
@@ -509,7 +623,29 @@ describe('technician onboarding routes', () => {
     expect(technician?.verificationStatus).toBe(VerificationStatus.VERIFIED);
   });
 
-  it('keeps existing technician login functional after password setup', async () => {
+  it('enrolls a device PIN, rejects PIN-only access, consumes invitation and locks after five failures', async () => {
+    const app = createApp();
+    const admin = await adminToken(pool);
+    const create = await app.fetch(new Request('https://api.example.com/api/v1/technicians', {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+admin},body:JSON.stringify({fullName:'PIN Test',mobile:'9876543214',email:'pin-test@example.com',address:'22 Service Road',joiningDate:'2026-12-12',department:'CCTV & Security',designation:'Technician'})}),env);
+    expect(create.status).toBe(201);
+    const setup = new URL((await create.json() as {data:{setupUrl:string}}).data.setupUrl).searchParams.get('token');
+    const post = (path:string, body:unknown) => app.fetch(new Request('https://api.example.com/api/v1'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
+    const pin = '638407';
+    const enrolled = await post('/auth/technician/setup-pin',{token:setup,pin});
+    expect(enrolled.status).toBe(201);
+    const secret = (await enrolled.json() as {data:{deviceSecret:string}}).data.deviceSecret;
+    expect(secret.length).toBeGreaterThanOrEqual(32);
+    expect((await post('/auth/technician/setup-pin',{token:setup,pin})).status).toBe(400);
+    expect((await post('/auth/technician/login',{mobile:'9876543214',password:pin})).status).toBe(401);
+    expect((await post('/auth/technician/login',{mobile:'9876543214',password:pin,pinDeviceSecret:secret})).status).toBe(201);
+    for(let i=0;i<5;i++) expect((await post('/auth/technician/login',{mobile:'9876543214',password:'000000',pinDeviceSecret:secret})).status).toBe(401);
+    expect((await post('/auth/technician/login',{mobile:'9876543214',password:pin,pinDeviceSecret:secret})).status).toBe(403);
+    const user=pool.collections.get('users')?.find(row=>row.mobile==='9876543214');
+    expect(user?.pinDeviceHash).not.toBe(secret);
+    expect(user?.passwordHash).not.toBe(pin);
+  });
+
+  it('requires existing password-only technicians to enroll a PIN', async () => {
     const password = 'Existing-Technician-Password!';
     const passwordHash = await hashPasswordPbkdf2(password);
     const technicianId = new ObjectId();
@@ -553,11 +689,8 @@ describe('technician onboarding routes', () => {
       }),
       env,
     );
-    expect(response.status).toBe(201);
-    const json = (await response.json()) as {
-      data: { technician: { technicianCode: string } };
-    };
-    expect(json.data.technician.technicianCode).toBe('LCW-TECH-0001');
+    expect(response.status).toBe(403);
+    expect(pool.collections.get('technicians')?.[0]?.technicianCode).toBe('LCW-TECH-0001');
   });
 
   it('accepts firstName + lastName, optional empty emergencyContact, and fractional experienceYears, preserving names on approval', async () => {
@@ -1023,3 +1156,4 @@ describe('technician onboarding routes', () => {
     ]);
   });
 });
+

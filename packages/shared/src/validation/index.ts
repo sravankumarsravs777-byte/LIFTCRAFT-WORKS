@@ -1,3 +1,4 @@
+import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { IdentityDocumentType } from '../enums';
 
 const INDIAN_MOBILE_REGEX = /^(?:\+91|91|0)?([6-9]\d{9})$/;
@@ -127,4 +128,43 @@ export function amountInWordsInr(amount: number): string {
     return `${rupeeWords} and ${twoDigitsToWords(paise)} Paise Only.`;
   }
   return `${rupeeWords} Only.`;
+}
+
+/**
+ * Public enquiries may use international contact numbers; authentication
+ * continues to use the existing Indian-mobile validator.
+ * Keep domestic numbers in their existing 10-digit DB format.
+ */
+export function normalizeEnquiryMobile(input: string): string | null {
+  const trimmed = input.trim();
+  if (!/^[+\d\s()-]+$/.test(trimmed)) return null;
+  const compact = trimmed.replace(/[\s()-]/g, '');
+  if (!compact.startsWith('+')) return normalizeIndianMobile(compact);
+  if (!/^\+[1-9]\d{6,14}$/.test(compact)) return null;
+  if (compact.startsWith('+91')) return normalizeIndianMobile(compact);
+  const parsed = parsePhoneNumberFromString(compact, { extract: false });
+  return parsed?.isValid() && parsed.number === compact ? parsed.number : null;
+}
+
+/**
+ * Edit locally, without a network call. India uses at most 10 digits,
+ * international mode includes the country code (max E.164 15 digits).
+ * Accept formatted phone autofill; do not truncate overlong numbers.
+ * null means keep the previous controlled input value.
+ */
+export function editEnquiryMobile(raw: string, international: boolean): string | null {
+  if (!/^[+\d\s()-]*$/.test(raw)) return null;
+  const compact = raw.replace(/[\s()-]/g, '');
+  if (compact.startsWith('+91') && (!international || compact.length === 13)) {
+    const national = compact.slice(3);
+    return /^\d{0,10}$/.test(national) ? national : null;
+  }
+  if (compact.startsWith('+')) {
+    return /^\+\d{0,15}$/.test(compact) ? compact : null;
+  }
+  if (!/^\d*$/.test(compact)) return null;
+  if (international) return compact.length <= 15 ? '+' + compact : null;
+  if (compact.length <= 10) return compact;
+  // Full domestic number pasted without a plus or with the trunk prefix.
+  return normalizeIndianMobile(compact);
 }
