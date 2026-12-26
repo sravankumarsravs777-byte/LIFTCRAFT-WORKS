@@ -45,25 +45,33 @@ jest.mock('../src/services/secure-storage', () => ({
   },
 }));
 
+import NetInfo from '@react-native-community/netinfo';
 import App from '../App';
 import { LiquidAuthScreen } from '../src/screens/auth/LiquidAuthScreen';
 import { TechnicianAuthProvider } from '../src/services/auth-context';
 import {
+  API_ERROR_MESSAGES,
+  checkServerConnectivity,
   clearAuthTokens,
   getAccessToken,
   getSavedLoginPreference,
   mobileApiFetch,
+  PRODUCTION_API_URL,
   saveAuthTokens,
   saveLoginPreference,
   subscribeAuthSessionExpired,
+  validateApiBaseUrl,
 } from '../src/services/api-client';
 import {
+  ACCOUNT_STATUS_MESSAGES,
   calculatePasswordStrength,
   extractSetupToken,
+  formatTechnicianAccountStatusMessage,
   parseLoginIdentifier,
   requestTechnicianPasswordReset,
   submitTechnicianRegistrationRequest,
   validateAccessRequestInput,
+  validateIndianMobileField,
   validateInviteActivationInput,
 } from '../src/services/auth-flow';
 import { offlineDb } from '../src/database/sqlite';
@@ -121,6 +129,10 @@ describe('Auth helpers and API integration', () => {
     await clearAuthTokens();
     await offlineDb.clearAll();
     jest.restoreAllMocks();
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({
+      isConnected: true,
+      isInternetReachable: true,
+    });
     jest
       .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
       .mockResolvedValue(true);
@@ -169,9 +181,68 @@ describe('Auth helpers and API integration', () => {
     ).toBe(raw);
   });
 
-  test('validateAccessRequestInput and validateInviteActivationInput enforce rules cleanly', () => {
+  test('validateIndianMobileField enforces 10-digit 6-9 Indian numbers strictly', () => {
+    expect(validateIndianMobileField('').valid).toBe(false);
+    expect(validateIndianMobileField('987654321').valid).toBe(false);
+    expect(validateIndianMobileField('98765432101').valid).toBe(false);
+    expect(validateIndianMobileField('5876543210').valid).toBe(false);
+    expect(validateIndianMobileField('98765abc10').valid).toBe(false);
+    expect(validateIndianMobileField('98765@4321').valid).toBe(false);
+    expect(validateIndianMobileField('9876543210')).toEqual({
+      valid: true,
+      normalized: '9876543210',
+    });
+
+    // Optional emergency contact accepts empty, validates non-empty
+    expect(
+      validateIndianMobileField('', { required: false, isEmergency: true }),
+    ).toEqual({ valid: true, normalized: undefined });
+    expect(
+      validateIndianMobileField('6123456789', {
+        required: false,
+        isEmergency: true,
+      }),
+    ).toEqual({ valid: true, normalized: '6123456789' });
+    expect(
+      validateIndianMobileField('12345', {
+        required: false,
+        isEmergency: true,
+      }).valid,
+    ).toBe(false);
+  });
+
+  test('validateAccessRequestInput and validateInviteActivationInput enforce firstName, lastName, optional emergency, email, experience, and consent', () => {
+    const emptyFirst = validateAccessRequestInput({
+      firstName: '   ',
+      lastName: 'Kumar',
+      email: 'sravan@example.com',
+      mobile: '9876543210',
+      emergencyContact: '',
+      address: 'Hyderabad, Telangana',
+      experienceYears: '2',
+      skills: ['Lifts & Elevators'],
+      preferredDepartment: 'Lifts & Elevators',
+      consentAccepted: true,
+    });
+    expect(emptyFirst.valid).toBe(false);
+
+    const emptyLast = validateAccessRequestInput({
+      firstName: 'Sravan',
+      lastName: '',
+      email: 'sravan@example.com',
+      mobile: '9876543210',
+      emergencyContact: '',
+      address: 'Hyderabad, Telangana',
+      experienceYears: '2',
+      skills: ['Lifts & Elevators'],
+      preferredDepartment: 'Lifts & Elevators',
+      consentAccepted: true,
+    });
+    expect(emptyLast.valid).toBe(false);
+
     const invalidReq = validateAccessRequestInput({
-      fullName: 'Sravan Kumar',
+      firstName: 'Sravan',
+      lastName: 'Kumar',
       email: 'bad-email',
       mobile: '9876543210',
       emergencyContact: '9876543211',
@@ -183,18 +254,41 @@ describe('Auth helpers and API integration', () => {
     });
     expect(invalidReq.valid).toBe(false);
 
-    const validReq = validateAccessRequestInput({
-      fullName: 'Sravan Kumar',
-      email: 'sravan@example.com',
+    const validOptionalEmergency = validateAccessRequestInput({
+      firstName: 'శ్రవణ్',
+      lastName: 'Kumar',
+      email: '  Sravan@Example.COM ',
       mobile: '+91 98765 43210',
-      emergencyContact: '9876543211',
+      emergencyContact: '',
       address: 'Madhapur, Hyderabad',
-      experienceYears: '4',
-      skills: ['Elevators & Lifts'],
-      preferredDepartment: 'Lifts & Elevators',
+      experienceYears: '2.5',
+      skills: ['CCTV & Security'],
+      preferredDepartment: 'CCTV & Security',
       consentAccepted: true,
     });
-    expect(validReq.valid).toBe(true);
+    expect(validOptionalEmergency.valid).toBe(true);
+    if (validOptionalEmergency.valid) {
+      expect(validOptionalEmergency.payload.firstName).toBe('శ్రవణ్');
+      expect(validOptionalEmergency.payload.lastName).toBe('Kumar');
+      expect(validOptionalEmergency.payload.fullName).toBe('శ్రవణ్ Kumar');
+      expect(validOptionalEmergency.payload.email).toBe('sravan@example.com');
+      expect(validOptionalEmergency.payload.emergencyContact).toBeUndefined();
+      expect(validOptionalEmergency.payload.experienceYears).toBe(2.5);
+    }
+
+    const uncheckedConsent = validateAccessRequestInput({
+      firstName: 'Sravan',
+      lastName: 'Kumar',
+      email: 'sravan@example.com',
+      mobile: '9876543210',
+      emergencyContact: '',
+      address: 'Madhapur, Hyderabad',
+      experienceYears: '3',
+      skills: ['Electrical Services'],
+      preferredDepartment: 'Electrical Services',
+      consentAccepted: false,
+    });
+    expect(uncheckedConsent.valid).toBe(false);
 
     const mismatchInvite = validateInviteActivationInput({
       rawToken: 'x'.repeat(36),
@@ -203,6 +297,21 @@ describe('Auth helpers and API integration', () => {
       termsAccepted: true,
     });
     expect(mismatchInvite.valid).toBe(false);
+  });
+
+  test('formatTechnicianAccountStatusMessage maps pending, approved, rejected, and suspended states', () => {
+    expect(formatTechnicianAccountStatusMessage('PENDING_APPROVAL')).toBe(
+      ACCOUNT_STATUS_MESSAGES.pending,
+    );
+    expect(formatTechnicianAccountStatusMessage('APPROVED')).toBe(
+      ACCOUNT_STATUS_MESSAGES.approved,
+    );
+    expect(formatTechnicianAccountStatusMessage('REJECTED')).toBe(
+      ACCOUNT_STATUS_MESSAGES.rejected,
+    );
+    expect(formatTechnicianAccountStatusMessage('SUSPENDED')).toBe(
+      ACCOUNT_STATUS_MESSAGES.suspended,
+    );
   });
 
   test('rememberMe keeps non-persistent tokens out of secureStorage and never saves passwords', async () => {
@@ -246,8 +355,45 @@ describe('Auth helpers and API integration', () => {
       new TypeError('Network request failed'),
     );
     await expect(mobileApiFetch('/jobs')).rejects.toThrow(
-      'Unable to reach the LCW server',
+      API_ERROR_MESSAGES.serverUnavailable,
     );
+
+    // Offline NetInfo distinguishes internet outage from server unavailable
+    (NetInfo.fetch as jest.Mock).mockResolvedValueOnce({
+      isConnected: false,
+      isInternetReachable: false,
+    });
+    await expect(mobileApiFetch('/jobs')).rejects.toThrow(
+      API_ERROR_MESSAGES.noInternet,
+    );
+
+    // Release URL validator rejects debug http/loopback URLs
+    expect(validateApiBaseUrl('http://10.0.2.2:4000/api/v1', false).valid).toBe(
+      false,
+    );
+    expect(validateApiBaseUrl(PRODUCTION_API_URL, false)).toEqual({
+      valid: true,
+      url: PRODUCTION_API_URL,
+    });
+
+    // Connectivity diagnostic verifies /health JSON payload accurately
+    (globalThis as any).fetch = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: { status: 'ok' } }),
+    });
+    const okDiag = await checkServerConnectivity(PRODUCTION_API_URL);
+    expect(okDiag.ok).toBe(true);
+    expect(okDiag.kind).toBe('CONNECTED');
+
+    (globalThis as any).fetch = jest.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: async () => ({ success: false }),
+    });
+    const downDiag = await checkServerConnectivity(PRODUCTION_API_URL);
+    expect(downDiag.ok).toBe(false);
+    expect(downDiag.kind).toBe('SERVER_UNAVAILABLE');
   });
 
   test('forgot password handles Worker 404 honestly and registration rejects duplicate 409', async () => {
@@ -272,13 +418,14 @@ describe('Auth helpers and API integration', () => {
 
     await expect(
       submitTechnicianRegistrationRequest({
+        firstName: 'Sravan',
+        lastName: 'Kumar',
         fullName: 'Sravan Kumar',
         mobile: '9876543210',
         email: 'sravan@example.com',
         address: 'Hyderabad, Telangana',
-        emergencyContact: '9876543211',
         experienceYears: 3,
-        skills: ['Elevators & Lifts'],
+        skills: ['Lifts & Elevators'],
         preferredDepartment: 'Lifts & Elevators',
         consentAccepted: true,
       }),
@@ -292,6 +439,10 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     await clearAuthTokens();
     await offlineDb.clearAll();
     jest.restoreAllMocks();
+    (NetInfo.fetch as jest.Mock).mockResolvedValue({
+      isConnected: true,
+      isInternetReachable: true,
+    });
     jest
       .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
       .mockResolvedValue(true);
@@ -327,7 +478,12 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     },
   );
 
-  test('switches between Login, Create Account, and Forgot Password and toggles password visibility', async () => {
+  test('switches between Login, Create Account, and Forgot Password, renders +91 and First/Last name fields, and toggles password visibility', async () => {
+    (globalThis as any).fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: { status: 'ok' } }),
+    });
     let tree!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
@@ -336,7 +492,10 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
         </TechnicianAuthProvider>,
       );
       activeTrees.push(tree);
+      await Promise.resolve();
     });
+
+    expect(collectText(tree.root)).toContain('🇮🇳 +91');
 
     // Toggle password visibility on Login
     const inputsBefore = tree.root.findAllByType(TextInput);
@@ -369,6 +528,12 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     expect(allText).toContain('Join the LCW service workforce.');
     expect(allText).toContain('Request Access');
     expect(allText).toContain('Activate Invite');
+    expect(allText).toContain('First Name *');
+    expect(allText).toContain('Last Name *');
+    expect(allText).toContain('Emergency Contact Mobile (Optional)');
+    expect(allText).toContain('Lifts & Elevators');
+    expect(allText).toContain('CCTV & Security');
+    expect(allText).toContain('Electrical Services');
 
     // Switch to Activate Invite sub-tab
     const inviteTab = findButtonByText(tree.root, 'Activate Invite');
@@ -390,12 +555,27 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
     expect(collectText(tree.root)).toContain('Welcome Back');
   });
 
-  test('shows invalid credentials error and navigates to Dashboard on verified login', async () => {
-    (globalThis as any).fetch = jest.fn().mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-      json: async () => ({ success: false, message: 'Invalid credentials' }),
-    });
+  test('shows invalid credentials and suspended account errors, and navigates to Dashboard on verified login', async () => {
+    (globalThis as any).fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: { status: 'ok' } }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ success: false, message: 'Invalid credentials' }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: async () => ({
+          success: false,
+          message: 'Account is inactive or suspended',
+        }),
+      });
 
     let tree!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
@@ -427,7 +607,16 @@ describe('LiquidAuthScreen UI, responsiveness, transitions, and navigation', () 
       await signInBtn.props.onPress();
     });
 
-    expect(collectText(tree.root)).toContain('Invalid credentials');
+    expect(collectText(tree.root)).toContain(
+      'Invalid credentials. Please try again.',
+    );
+
+    await ReactTestRenderer.act(async () => {
+      await signInBtn.props.onPress();
+    });
+    expect(collectText(tree.root)).toContain(
+      'Your account is currently suspended. Contact LCW support.',
+    );
 
     // Now simulate successful verified login + /auth/me + sync
     (globalThis as any).fetch = jest.fn(async (url: string) => {

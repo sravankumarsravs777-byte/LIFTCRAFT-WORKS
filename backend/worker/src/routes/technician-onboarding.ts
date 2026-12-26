@@ -1,4 +1,4 @@
-﻿import {
+import {
   BusinessDivision,
   IdentityDocumentType,
   isValidOptionalEmail,
@@ -72,11 +72,13 @@ interface RegistrationRequestRecord {
   [key: string]: unknown;
   _id: unknown;
   requestCode: string;
+  firstName?: string;
+  lastName?: string;
   fullName: string;
   mobile: string;
   email?: string;
   address: string;
-  emergencyContact: string;
+  emergencyContact?: string;
   experienceYears: number;
   skills: string[];
   preferredDepartment: string;
@@ -109,17 +111,26 @@ interface CreatedTechnicianAccount {
   technicianCode: string;
 }
 
-const registrationSchema = z.object({
-  fullName: z.string().trim().min(3).max(120),
-  mobile: z.string().trim().min(10).max(15),
-  email: z.string().trim().email(),
-  address: z.string().trim().min(5).max(500),
-  emergencyContact: z.string().trim().min(10).max(15),
-  experienceYears: z.number().int().min(0).max(60),
-  skills: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
-  preferredDepartment: z.string().trim().min(2).max(100),
-  consentAccepted: z.literal(true),
-});
+const registrationSchema = z
+  .object({
+    firstName: z.string().trim().min(1).max(60).optional(),
+    lastName: z.string().trim().min(1).max(60).optional(),
+    fullName: z.string().trim().min(2).max(120).optional(),
+    mobile: z.string().trim().min(10).max(15),
+    email: z.string().trim().email(),
+    address: z.string().trim().min(5).max(500),
+    emergencyContact: z.string().trim().max(15).optional().or(z.literal('')),
+    experienceYears: z.number().finite().min(0).max(60),
+    skills: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
+    preferredDepartment: z.string().trim().min(2).max(100),
+    consentAccepted: z.literal(true),
+  })
+  .refine(
+    (data) =>
+      (Boolean(data.firstName?.trim()) && Boolean(data.lastName?.trim())) ||
+      Boolean(data.fullName?.trim()),
+    { message: 'First name and last name are required' },
+  );
 
 const registrationStatusSchema = z.object({
   requestId: z.string().trim().min(1),
@@ -137,7 +148,7 @@ const manualTechnicianSchema = z.object({
   mobile: z.string().trim().min(10).max(15),
   email: z.string().trim().email(),
   address: z.string().trim().min(5).max(500),
-  emergencyContact: z.string().trim().min(10).max(15),
+  emergencyContact: z.string().trim().max(15).optional().or(z.literal('')),
   joiningDate: z.string().trim().min(10).max(10),
   department: z.string().trim().min(2).max(100),
   designation: z.string().trim().min(2).max(100),
@@ -155,7 +166,7 @@ const updateTechnicianSchema = z.object({
   mobile: z.string().trim().min(10).max(15).optional(),
   email: z.string().trim().email().optional(),
   address: z.string().trim().min(5).max(500).optional(),
-  emergencyContact: z.string().trim().min(10).max(15).optional(),
+  emergencyContact: z.string().trim().max(15).optional().or(z.literal('')),
   joiningDate: z.string().trim().min(10).max(10).optional(),
   department: z.string().trim().min(2).max(100).optional(),
   designation: z.string().trim().min(2).max(100).optional(),
@@ -259,11 +270,13 @@ async function ensureNoDuplicateIdentity(
 async function createTechnicianAccount(
   db: WorkerDb,
   input: {
+    firstName?: string;
+    lastName?: string;
     fullName: string;
     mobile: string;
     email: string;
     address: string;
-    emergencyContact: string;
+    emergencyContact?: string;
     joiningDate?: string;
     department: string;
     designation?: string;
@@ -314,7 +327,9 @@ async function createTechnicianAccount(
     'TECH',
     LCW_ID_PREFIXES.TECHNICIAN,
   );
-  const { firstName, lastName } = splitFullName(input.fullName);
+  const split = splitFullName(input.fullName);
+  const firstName = input.firstName?.trim() || split.firstName;
+  const lastName = input.lastName?.trim() || split.lastName;
   const technicianInsert = await db.insertOne(COLLECTIONS.TECHNICIANS, {
     technicianCode,
     userId: userInsert.insertedId,
@@ -324,7 +339,7 @@ async function createTechnicianAccount(
     mobile: input.mobile,
     email: input.email,
     address: input.address,
-    emergencyContact: input.emergencyContact,
+    ...(input.emergencyContact ? { emergencyContact: input.emergencyContact } : {}),
     joiningDate: input.joiningDate,
     department: input.department,
     designation: input.designation,
@@ -402,15 +417,34 @@ technicianOnboardingRoutes.post(
       return fail(c, 400, 'Complete and valid registration details are required', 'BadRequestException');
     }
     const dto = parsed.data;
+    const splitFromFull = dto.fullName ? splitFullName(dto.fullName) : undefined;
+    const firstName = (dto.firstName || splitFromFull?.firstName || '').trim();
+    const lastName = (dto.lastName || splitFromFull?.lastName || '').trim();
+    if (!firstName || !lastName) {
+      return fail(c, 400, 'First name and last name are required', 'BadRequestException');
+    }
+    const fullName = `${firstName} ${lastName}`.trim();
+
     const mobile = normalizeIndianMobile(dto.mobile);
-    if (!mobile || !normalizeIndianMobile(dto.emergencyContact)) {
-      return fail(c, 400, 'Valid Indian mobile numbers are required', 'BadRequestException');
+    if (!mobile) {
+      return fail(c, 400, 'Valid 10-digit Indian mobile number is required', 'BadRequestException');
+    }
+    const rawEmergency = dto.emergencyContact?.trim() || '';
+    const emergencyContact = rawEmergency ? normalizeIndianMobile(rawEmergency) : undefined;
+    if (rawEmergency && !emergencyContact) {
+      return fail(
+        c,
+        400,
+        'Emergency contact must be a valid 10-digit Indian mobile number',
+        'BadRequestException',
+      );
     }
     if (!isValidOptionalEmail(dto.email)) {
       return fail(c, 400, 'Invalid email address', 'BadRequestException');
     }
 
-    const email = dto.email.toLowerCase();
+    const email = dto.email.trim().toLowerCase();
+    const experienceYears = Math.round(dto.experienceYears * 100) / 100;
     const db = new WorkerDb(c.env);
     await db.ensureTechnicianOnboardingIndexes();
     const existingRequest = await db.findOne<RegistrationRequestRecord>(
@@ -443,12 +477,14 @@ technicianOnboardingRoutes.post(
       COLLECTIONS.TECHNICIAN_REGISTRATION_REQUESTS,
       {
         requestCode,
-        fullName: dto.fullName,
+        firstName,
+        lastName,
+        fullName,
         mobile,
         email,
         address: dto.address,
-        emergencyContact: normalizeIndianMobile(dto.emergencyContact),
-        experienceYears: dto.experienceYears,
+        ...(emergencyContact ? { emergencyContact } : {}),
+        experienceYears,
         skills: dto.skills,
         preferredDepartment: dto.preferredDepartment,
         status: TechnicianRegistrationStatus.PENDING_APPROVAL,
@@ -647,8 +683,13 @@ technicianOnboardingRoutes.post(
     }
     const dto = parsed.data;
     const mobile = normalizeIndianMobile(dto.mobile);
-    if (!mobile || !normalizeIndianMobile(dto.emergencyContact)) {
-      return fail(c, 400, 'Valid Indian mobile numbers are required', 'BadRequestException');
+    if (!mobile) {
+      return fail(c, 400, 'Valid Indian mobile number is required', 'BadRequestException');
+    }
+    const rawEmergency = dto.emergencyContact?.trim() || '';
+    const emergencyContact = rawEmergency ? normalizeIndianMobile(rawEmergency) : undefined;
+    if (rawEmergency && !emergencyContact) {
+      return fail(c, 400, 'Invalid emergency contact mobile number', 'BadRequestException');
     }
     const email = dto.email.toLowerCase();
     const db = new WorkerDb(c.env);
@@ -677,7 +718,7 @@ technicianOnboardingRoutes.post(
         mobile,
         email,
         address: dto.address,
-        emergencyContact: normalizeIndianMobile(dto.emergencyContact)!,
+        emergencyContact: emergencyContact || undefined,
         joiningDate: dto.joiningDate,
         department: dto.department,
         designation: dto.designation,
@@ -740,7 +781,6 @@ technicianOnboardingRoutes.patch(
     for (const key of [
       'fullName',
       'address',
-      'emergencyContact',
       'joiningDate',
       'department',
       'designation',
@@ -748,6 +788,16 @@ technicianOnboardingRoutes.patch(
       'specializations',
     ] as const) {
       if (dto[key] !== undefined) $set[key] = dto[key];
+    }
+    if (dto.emergencyContact !== undefined) {
+      const trimmedEmergency = dto.emergencyContact.trim();
+      if (trimmedEmergency) {
+        const normalizedEmergency = normalizeIndianMobile(trimmedEmergency);
+        if (!normalizedEmergency) {
+          return fail(c, 400, 'Invalid emergency contact mobile number', 'BadRequestException');
+        }
+        $set.emergencyContact = normalizedEmergency;
+      }
     }
     if (dto.fullName) {
       const names = splitFullName(dto.fullName);
@@ -1120,6 +1170,8 @@ technicianOnboardingRoutes.post(
     let created: CreatedTechnicianAccount;
     try {
       created = await createTechnicianAccount(db, {
+        firstName: request.firstName,
+        lastName: request.lastName,
         fullName: request.fullName,
         mobile: request.mobile,
         email: request.email || '',

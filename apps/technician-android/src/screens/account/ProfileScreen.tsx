@@ -22,6 +22,8 @@ import { offlineDb } from '../../database/sqlite';
 import { useAppLanguage } from '../../i18n/language-context';
 import { getLanguageMeta } from '../../i18n/types';
 import {
+  checkServerConnectivity,
+  ConnectivityDiagnosticResult,
   getMobileApiBaseUrl,
   PRODUCTION_API_URL,
   setMobileApiBaseUrl,
@@ -33,8 +35,11 @@ export function ProfileScreen({ navigation }: { navigation?: any }) {
   const { t } = useTranslation();
   const { language } = useAppLanguage();
   const { session, logout } = useTechnicianAuth();
-  const [apiUrl, setApiUrl] = useState('');
+  const [apiUrl, setApiUrl] = useState(PRODUCTION_API_URL);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [connectivity, setConnectivity] = useState<ConnectivityDiagnosticResult | null>(null);
+  const [checkingConn, setCheckingConn] = useState(false);
+  const isDevBuild = typeof __DEV__ !== 'undefined' && __DEV__;
   const [notifStatusKey, setNotifStatusKey] = useState<
     'notifNotChecked' | 'notifGranted' | 'notifDenied' | 'notifLegacy'
   >('notifNotChecked');
@@ -80,6 +85,17 @@ export function ProfileScreen({ navigation }: { navigation?: any }) {
         ? 'notifGranted'
         : 'notifDenied',
     );
+  }
+
+  async function handleCheckServer() {
+    if (checkingConn) return;
+    setCheckingConn(true);
+    try {
+      const diag = await checkServerConnectivity();
+      setConnectivity(diag);
+    } finally {
+      setCheckingConn(false);
+    }
   }
 
   return (
@@ -163,37 +179,57 @@ export function ProfileScreen({ navigation }: { navigation?: any }) {
         <Text style={styles.sectionTitle}>
           {t('account.profile.serverSection')}
         </Text>
-        <View style={styles.presetRow}>
-          <View style={styles.presetCol}>
-            <LcwButton
-              title={t('account.profile.useProdBtn')}
-              onPress={() => saveApiUrl(PRODUCTION_API_URL)}
-              variant="outline"
-            />
-          </View>
-          <View style={styles.presetCol}>
-            <LcwButton
-              title={t('account.profile.useStagingBtn')}
-              onPress={() => saveApiUrl(STAGING_API_URL)}
-              variant="outline"
-            />
-          </View>
-        </View>
-        <LcwInput
-          label={t('account.profile.apiInputLabel')}
-          value={apiUrl}
-          onChangeText={setApiUrl}
-          autoCapitalize="none"
-          placeholder={PRODUCTION_API_URL}
-        />
-        {savedNotice && (
-          <Text style={styles.saved}>{t('account.profile.apiSaved')}</Text>
+        <Text style={styles.info}>
+          {isDevBuild ? `Active API: ${apiUrl}` : `Production API: ${PRODUCTION_API_URL}`}
+        </Text>
+        {connectivity && (
+          <Text style={connectivity.ok ? styles.saved : styles.info}>
+            {connectivity.ok
+              ? `${connectivity.message} (${connectivity.latencyMs ?? 0}ms)`
+              : connectivity.message}
+          </Text>
         )}
         <LcwButton
-          title={t('account.profile.saveApiBtn')}
-          onPress={() => saveApiUrl(apiUrl)}
-          variant="blue"
+          title={checkingConn ? 'Checking Server...' : 'Test Server Connection'}
+          onPress={handleCheckServer}
+          loading={checkingConn}
+          variant="outline"
         />
+        {isDevBuild && (
+          <>
+            <View style={styles.presetRow}>
+              <View style={styles.presetCol}>
+                <LcwButton
+                  title={t('account.profile.useProdBtn')}
+                  onPress={() => saveApiUrl(PRODUCTION_API_URL)}
+                  variant="outline"
+                />
+              </View>
+              <View style={styles.presetCol}>
+                <LcwButton
+                  title={t('account.profile.useStagingBtn')}
+                  onPress={() => saveApiUrl(STAGING_API_URL)}
+                  variant="outline"
+                />
+              </View>
+            </View>
+            <LcwInput
+              label={t('account.profile.apiInputLabel')}
+              value={apiUrl}
+              onChangeText={setApiUrl}
+              autoCapitalize="none"
+              placeholder={PRODUCTION_API_URL}
+            />
+            {savedNotice && (
+              <Text style={styles.saved}>{t('account.profile.apiSaved')}</Text>
+            )}
+            <LcwButton
+              title={t('account.profile.saveApiBtn')}
+              onPress={() => saveApiUrl(apiUrl)}
+              variant="blue"
+            />
+          </>
+        )}
       </LcwCard>
 
       <LcwButton title={t('common.signOut')} onPress={logout} variant="navy" />

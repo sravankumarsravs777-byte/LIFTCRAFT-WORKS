@@ -27,12 +27,14 @@ export interface PasswordStrengthResult {
 }
 
 export interface TechnicianRegistrationRequestPayload {
+  firstName: string;
+  lastName: string;
   fullName: string;
   employeeReference?: string;
   mobile: string;
   email: string;
   address: string;
-  emergencyContact: string;
+  emergencyContact?: string;
   experienceYears: number;
   skills: string[];
   preferredDepartment: string;
@@ -43,6 +45,8 @@ export interface TechnicianRegistrationRequestRecord {
   _id?: string;
   id?: string;
   requestCode: string;
+  firstName?: string;
+  lastName?: string;
   fullName: string;
   mobile: string;
   email: string;
@@ -50,6 +54,8 @@ export interface TechnicianRegistrationRequestRecord {
   status: string;
   submittedAt?: string;
   reviewNotes?: string;
+  rejectionReason?: string;
+  informationRequest?: string;
 }
 
 export interface RegistrationRequestResponse {
@@ -57,9 +63,101 @@ export interface RegistrationRequestResponse {
   duplicate?: boolean;
 }
 
+export const ACCOUNT_STATUS_MESSAGES = {
+  pending: 'Your account request is awaiting administrator approval.',
+  approved: 'Your account is approved. You can sign in.',
+  rejected: 'Your account request was not approved. Contact your administrator.',
+  suspended: 'Your account is currently suspended. Contact LCW support.',
+} as const;
+
+export function formatTechnicianAccountStatusMessage(status?: string): string {
+  const normalized = (status || '').trim().toUpperCase();
+  if (normalized === 'REJECTED') {
+    return ACCOUNT_STATUS_MESSAGES.rejected;
+  }
+  if (normalized === 'SUSPENDED' || normalized === 'INACTIVE') {
+    return ACCOUNT_STATUS_MESSAGES.suspended;
+  }
+  if (
+    normalized === 'APPROVED' ||
+    normalized === 'VERIFIED' ||
+    normalized === 'ACTIVE'
+  ) {
+    return ACCOUNT_STATUS_MESSAGES.approved;
+  }
+  return ACCOUNT_STATUS_MESSAGES.pending;
+}
+
+/**
+ * Strips leading +91/whitespace when pasting a full Indian number into a 10-digit
+ * field, while preserving any typed characters so validation can reject non-digits clearly.
+ */
+export function normalizeTypedMobileInput(raw: string): string {
+  const trimmed = raw.trim();
+  const withoutPrefix = trimmed.startsWith('+91')
+    ? trimmed.slice(3).trim()
+    : trimmed;
+  return withoutPrefix.replace(/\s+/g, '');
+}
+
+/**
+ * Strictly validates an Indian 10-digit mobile number starting with 6, 7, 8, or 9.
+ * Accepts pasted `+91 <10 digits>` only when formatted solely with digits/spaces;
+ * rejects alphabets, special characters, <10 digits, and >10 digits.
+ */
+export function validateIndianMobileField(
+  raw: string,
+  options: { required?: boolean; isEmergency?: boolean } = {},
+):
+  | { valid: true; normalized: string | undefined }
+  | { valid: false; message: string } {
+  const required = options.required ?? true;
+  const trimmed = raw.trim();
+
+  if (!trimmed) {
+    if (!required) {
+      return { valid: true, normalized: undefined };
+    }
+    return {
+      valid: false,
+      message: translate('auth.validation.invalidRequestMobile'),
+    };
+  }
+
+  const candidate = normalizeTypedMobileInput(trimmed);
+  if (/[A-Za-z]/.test(candidate) || /[^0-9]/.test(candidate)) {
+    return {
+      valid: false,
+      message: options.isEmergency
+        ? translate('auth.validation.invalidEmergencyMobile')
+        : 'Enter digits only (10-digit Indian mobile number starting with 6, 7, 8, or 9).',
+    };
+  }
+  if (candidate.length !== 10 || !/^[6-9]\d{9}$/.test(candidate)) {
+    return {
+      valid: false,
+      message: options.isEmergency
+        ? translate('auth.validation.invalidEmergencyMobile')
+        : 'Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.',
+    };
+  }
+
+  const normalized = normalizeIndianMobile(candidate);
+  if (!normalized) {
+    return {
+      valid: false,
+      message: options.isEmergency
+        ? translate('auth.validation.invalidEmergencyMobile')
+        : translate('auth.validation.invalidRequestMobile'),
+    };
+  }
+
+  return { valid: true, normalized };
+}
+
 /**
  * Resolves login input against the deployed backend requirement
- * (`POST /api/v1/auth/technician/login` currently requires an Indian mobile number).
+ * (`POST /api/v1/auth/technician/login` authenticates via a 10-digit Indian mobile number).
  */
 export function parseLoginIdentifier(raw: string): LoginIdentifierResult {
   const trimmed = raw.trim();
@@ -69,11 +167,6 @@ export function parseLoginIdentifier(raw: string): LoginIdentifierResult {
       kind: 'empty',
       message: translate('auth.validation.enterMobile'),
     };
-  }
-
-  const normalized = normalizeIndianMobile(trimmed);
-  if (normalized) {
-    return { valid: true, kind: 'mobile', normalized };
   }
 
   if (trimmed.includes('@')) {
@@ -90,6 +183,11 @@ export function parseLoginIdentifier(raw: string): LoginIdentifierResult {
       kind: 'employee_id',
       message: translate('auth.validation.empIdNotEnabled'),
     };
+  }
+
+  const strict = validateIndianMobileField(trimmed, { required: true });
+  if (strict.valid && strict.normalized) {
+    return { valid: true, kind: 'mobile', normalized: strict.normalized };
   }
 
   return {
@@ -152,45 +250,76 @@ export function extractSetupToken(raw: string): string {
 
 /** Validates an access request payload against backend onboarding constraints. */
 export function validateAccessRequestInput(input: {
-  fullName: string;
+  firstName?: string;
+  lastName?: string;
+  fullName?: string;
   email: string;
   mobile: string;
-  emergencyContact: string;
+  emergencyContact?: string;
   address: string;
   experienceYears: string;
   skills: string[];
   preferredDepartment: string;
   consentAccepted: boolean;
 }):
-  | { valid: true; payload: Omit<TechnicianRegistrationRequestPayload, 'employeeReference'> }
+  | {
+      valid: true;
+      payload: Omit<TechnicianRegistrationRequestPayload, 'employeeReference'>;
+    }
   | { valid: false; message: string } {
-  const fullName = input.fullName.trim();
-  if (fullName.length < 3 || fullName.length > 120) {
-    return {
-      valid: false,
-      message: translate('auth.validation.fullNameRange'),
-    };
+  let firstName = (input.firstName ?? '').trim();
+  let lastName = (input.lastName ?? '').trim();
+
+  if (input.firstName !== undefined || input.lastName !== undefined) {
+    if (!firstName || firstName.length > 60) {
+      return {
+        valid: false,
+        message: 'First Name is required (1 to 60 characters).',
+      };
+    }
+    if (!lastName || lastName.length > 60) {
+      return {
+        valid: false,
+        message: 'Last Name is required (1 to 60 characters).',
+      };
+    }
+  } else {
+    const legacyFull = (input.fullName ?? '').trim();
+    if (legacyFull.length < 3 || legacyFull.length > 120) {
+      return {
+        valid: false,
+        message: translate('auth.validation.fullNameRange'),
+      };
+    }
+    const parts = legacyFull.split(/\s+/);
+    firstName = parts[0] || legacyFull;
+    lastName = parts.slice(1).join(' ') || legacyFull;
   }
+
+  const fullName = `${firstName} ${lastName}`.trim();
 
   const email = input.email.trim().toLowerCase();
   if (!email || !isValidOptionalEmail(email)) {
     return { valid: false, message: translate('auth.validation.invalidEmail') };
   }
 
-  const mobile = normalizeIndianMobile(input.mobile.trim());
-  if (!mobile) {
+  const mobileCheck = validateIndianMobileField(input.mobile, { required: true });
+  if (!mobileCheck.valid) {
+    return { valid: false, message: mobileCheck.message };
+  }
+  if (!mobileCheck.normalized) {
     return {
       valid: false,
       message: translate('auth.validation.invalidRequestMobile'),
     };
   }
 
-  const emergencyContact = normalizeIndianMobile(input.emergencyContact.trim());
-  if (!emergencyContact) {
-    return {
-      valid: false,
-      message: translate('auth.validation.invalidEmergencyMobile'),
-    };
+  const emergencyCheck = validateIndianMobileField(
+    input.emergencyContact || '',
+    { required: false, isEmergency: true },
+  );
+  if (!emergencyCheck.valid) {
+    return { valid: false, message: emergencyCheck.message };
   }
 
   const address = input.address.trim();
@@ -201,26 +330,29 @@ export function validateAccessRequestInput(input: {
     };
   }
 
-  const exp = Number.parseInt(input.experienceYears.trim() || '0', 10);
-  if (Number.isNaN(exp) || exp < 0 || exp > 60) {
+  const expRaw = input.experienceYears.trim();
+  if (!expRaw || !/^\d+(?:\.\d{1,2})?$/.test(expRaw)) {
+    return {
+      valid: false,
+      message: translate('auth.validation.experienceRange'),
+    };
+  }
+  const exp = Number(expRaw);
+  if (!Number.isFinite(exp) || exp < 0 || exp > 60) {
     return {
       valid: false,
       message: translate('auth.validation.experienceRange'),
     };
   }
 
-  const skills = input.skills.map((s) => s.trim()).filter(Boolean);
-  if (skills.length === 0) {
-    return {
-      valid: false,
-      message: 'Select at least one service division or skill.',
-    };
-  }
-
   const preferredDepartment = input.preferredDepartment.trim();
   if (preferredDepartment.length < 2) {
-    return { valid: false, message: 'Select your preferred department.' };
+    return { valid: false, message: 'Select your primary service department.' };
   }
+
+  const mergedSkills = Array.from(
+    new Set([preferredDepartment, ...input.skills.map((s) => s.trim()).filter(Boolean)]),
+  );
 
   if (!input.consentAccepted) {
     return {
@@ -232,13 +364,17 @@ export function validateAccessRequestInput(input: {
   return {
     valid: true,
     payload: {
+      firstName,
+      lastName,
       fullName,
-      mobile,
+      mobile: mobileCheck.normalized,
       email,
       address,
-      emergencyContact,
-      experienceYears: exp,
-      skills,
+      ...(emergencyCheck.normalized
+        ? { emergencyContact: emergencyCheck.normalized }
+        : {}),
+      experienceYears: Math.round(exp * 100) / 100,
+      skills: mergedSkills,
       preferredDepartment,
       consentAccepted: true,
     },
