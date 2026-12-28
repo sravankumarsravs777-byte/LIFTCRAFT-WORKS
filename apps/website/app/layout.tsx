@@ -15,6 +15,7 @@ import { LCW_CONTACT } from '../lib/contact-config';
 
 export const metadata: Metadata = {
   metadataBase: new URL(LCW_CONTACT.website),
+  ...(process.env.NEXT_PUBLIC_LCW_PREVIEW === 'true' ? { robots: { index: false, follow: false } } : {}),
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
