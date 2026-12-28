@@ -18,6 +18,7 @@ interface ImageGallerySectionProps {
   maxItems?: number;
   liveProjects?: PublicPortfolioProject[];
   referenceItems?: GalleryMediaItem[];
+  excludedSources?: string[];
 }
 
 interface ExtendedGalleryItem extends GalleryMediaItem {
@@ -55,6 +56,7 @@ export function ImageGallerySection({
   maxItems,
   liveProjects,
   referenceItems,
+  excludedSources = [],
 }: ImageGallerySectionProps) {
   const [division, setDivision] = useState<'all' | MediaDivision>(
     initialDivision,
@@ -130,12 +132,21 @@ export function ImageGallerySection({
       ...liveGalleryItems,
       ...(referenceItems ?? GALLERY_ITEMS).map((item) => ({ ...item, mediaKind: 'image' as const })),
     ];
+    // Keep the actual project copy first and prevent repeated illustrative photos.
+    const excluded = new Set(excludedSources);
+    const seen = new Set<string>();
+    const unique = merged.filter(item => {
+      const key = item.src.trim().split('#')[0];
+      if (seen.has(key) || (!item.isActualProject && excluded.has(item.src))) return false;
+      seen.add(key);
+      return true;
+    });
     const base =
       division === 'all'
-        ? merged
-        : merged.filter((item) => item.division === division);
+        ? unique
+        : unique.filter((item) => item.division === division);
     return maxItems ? base.slice(0, maxItems) : base;
-  }, [liveGalleryItems, division, maxItems, referenceItems]);
+  }, [liveGalleryItems, division, maxItems, referenceItems, excludedSources]);
 
   useEffect(() => {
     if (!lightboxItem) return;
@@ -161,9 +172,6 @@ export function ImageGallerySection({
     <div>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-2xl">
-          <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
-            Visual Portfolio
-          </p>
           <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-lcw-navy sm:text-3xl">
             {heading}
           </h2>
@@ -191,6 +199,7 @@ export function ImageGallerySection({
           </div>
         )}
       </div>
+      {visibleItems.length === 0 && <p className="mt-6 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">No published project or reference media in this category yet.</p>}
 
       <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {visibleItems.map((item) => (

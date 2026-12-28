@@ -58,7 +58,7 @@ const FAQ_ITEMS: FaqItem[] = [
 ];
 
 export function FaqAccordion({ items = FAQ_ITEMS }: FaqAccordionProps) {
-  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [openIndex, setOpenIndex] = useState<number | null>(0);
   const accordionId = useId();
 
   return (

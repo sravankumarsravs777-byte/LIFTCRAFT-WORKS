@@ -36,7 +36,7 @@ interface CombinedProjectCard {
   location: string;
   scope: string;
   summary: string;
-  image: string;
+  image?: string;
   galleryItems: Array<{ url: string; caption: string }>;
   videoItems: Array<{ url: string; thumbnailUrl?: string; caption: string }>;
   beforeAfterPairs: Array<{ label: string; beforeUrl: string; afterUrl: string }>;
@@ -54,20 +54,19 @@ export function ProjectsGalleryClient({
   const [activeProject, setActiveProject] = useState<CombinedProjectCard | null>(
     null,
   );
+  const [loadingProjects, setLoadingProjects] = useState(false);
 
   useEffect(() => {
     setLiveProjects(cmsProjects);
   }, [cmsProjects]);
 
-  useEffect(() => {
-    getPublishedPortfolio()
-      .then((rows) => {
-        if (Array.isArray(rows)) {
-          setLiveProjects(rows);
-        }
-      })
-      .catch(() => {});
-  }, []);
+  async function refreshProjects() {
+    setLoadingProjects(true);
+    try {
+      const rows = await getPublishedPortfolio();
+      if (Array.isArray(rows)) setLiveProjects(rows);
+    } finally { setLoadingProjects(false); }
+  }
 
   useEffect(() => {
     if (!activeProject) return;
@@ -90,8 +89,7 @@ export function ProjectsGalleryClient({
       summary: p.description,
       image:
         resolveCmsMediaUrl(p.coverImageUrl) ||
-        resolveCmsMediaUrl(p.galleryItems?.[0]?.url) ||
-        '/images/svc-passenger.jpg',
+        resolveCmsMediaUrl(p.galleryItems?.[0]?.url),
       galleryItems: (p.galleryItems || [])
         .map((g) => ({
           url: resolveCmsMediaUrl(g.url) || '',
@@ -124,6 +122,7 @@ export function ProjectsGalleryClient({
   return (
     <>
       <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={refreshProjects} disabled={loadingProjects} className="min-h-[42px] rounded-full border border-lcw-blue px-4 py-2 text-xs font-bold text-lcw-blue">{loadingProjects ? 'Loading…' : 'Refresh projects'}</button>
         {DIVISION_FILTERS.map((div) => (
           <button
             key={div}
@@ -180,13 +179,15 @@ export function ProjectsGalleryClient({
             id={item.id}
             className="overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm transition-shadow hover:shadow-card"
           >
-            <div className="relative h-56 w-full overflow-hidden bg-lcw-navy">
+            <div className="relative h-56 w-full overflow-hidden bg-slate-100">
+              {item.image ? (
               <img
                 src={item.image}
                 alt={item.title}
                 loading="lazy"
                 className="h-full w-full object-cover"
               />
+              ) : <div className="grid h-full place-items-center text-sm text-slate-500">Project photo not published</div>}
               {item.isLiveCms && (
                 <span className="absolute left-3 top-3 rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm">
                   Real LCW Project

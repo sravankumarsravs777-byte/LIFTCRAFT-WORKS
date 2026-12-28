@@ -18,6 +18,8 @@ import { CmsVideo } from './CmsVideo';
 import { CmsSections, usePublishedPage } from './CmsPageSections';
 import { resolveCmsMediaUrl } from '../lib/cms-api';
 import { VideoTestimonialsSection } from './VideoTestimonialsSection';
+import { ServiceImageCarousel } from './ServiceImageCarousel';
+import { featuredServiceSlugs, getServiceImages } from '../lib/service-media';
 
 interface ServicePageTemplateProps {
   service: ServiceDetail;
@@ -47,6 +49,7 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
     faqs: faqs?.items ? faqs.items.map(i => ({question: i.label, answer: i.description || ''})) : defaults.faqs,
   };
   const pageUrl = `${LCW_CONTACT.website}/services/${service.slug}`;
+  const showHeroMedia = (featuredServiceSlugs as readonly string[]).includes(service.slug) || Boolean(resolveCmsMediaUrl(hero?.mediaUrl));
   const divisionAnchor = getServiceAnchorForDivision(service.divisionGroup);
   const relatedServices = service.relatedSlugs
     .map((slug) => getServiceBySlug(slug))
@@ -93,7 +96,7 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
           />
 
           <div className="mt-6 grid items-center gap-8 lg:grid-cols-12">
-            <div className="lg:col-span-7">
+            <div className={showHeroMedia ? 'lg:col-span-7' : 'lg:col-span-12'}>
               <span className="inline-block rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-bold uppercase tracking-widest text-blue-300">
                 {service.divisionLabel} &bull; Hyderabad &amp; Telangana
               </span>
@@ -127,17 +130,11 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
               </div>
             </div>
 
-            <div className="lg:col-span-5">
+            {showHeroMedia && <div className="lg:col-span-5">
               <div className="overflow-hidden rounded-2xl border border-white/15 bg-lcw-navy-light shadow-floating">
-                <div className="aspect-[4/3] w-full overflow-hidden">
-                  <img
-                    src={service.image}
-                    alt={service.imageAlt}
-                    className="h-full w-full object-cover"
-                  />
-                </div>
+                <ServiceImageCarousel images={getServiceImages(service.slug, service.image, resolveCmsMediaUrl(hero?.mediaUrl))} title={service.title} className="aspect-[4/3]" eager />
               </div>
-            </div>
+            </div>}
           </div>
         </div>
       </section>

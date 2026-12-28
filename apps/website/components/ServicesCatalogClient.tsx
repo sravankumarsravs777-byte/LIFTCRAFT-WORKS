@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import React, { useEffect, useState } from 'react';
 import { ServiceAnchorId } from '../lib/services-navigation';
+import { ServiceImageCarousel } from './ServiceImageCarousel';
+import { featuredServiceSlugs, getServiceImages } from '../lib/service-media';
 
 export interface ServiceCatalogCard {
   slug: string;
@@ -111,7 +113,7 @@ export function ServicesCatalogClient({ groups }: ServicesCatalogClientProps) {
 
       {/* Category Sections */}
       <div className="mt-10 space-y-14">
-        {visibleGroups.map((group, idx) => {
+        {visibleGroups.map((group) => {
           const isExpanded = Boolean(expandedGroups[group.id]);
           const cards = isExpanded
             ? [...group.primaryServices, ...group.extraServices]
@@ -127,9 +129,6 @@ export function ServicesCatalogClient({ groups }: ServicesCatalogClientProps) {
               {/* Clean Division Header */}
               <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
-                    Division 0{idx + 1}
-                  </p>
                   <h2
                     id={`heading-${group.id}`}
                     className="mt-1 text-2xl font-extrabold tracking-tight text-lcw-navy sm:text-3xl"
@@ -161,20 +160,8 @@ export function ServicesCatalogClient({ groups }: ServicesCatalogClientProps) {
                     key={svc.slug}
                     className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-lcw-blue/50 hover:shadow-card"
                   >
-                    <Link
-                      href={`/services/${svc.slug}`}
-                      className="relative block aspect-[16/10] w-full overflow-hidden bg-lcw-navy"
-                    >
-                      <img
-                        src={svc.image}
-                        alt={svc.imageAlt}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                      <span className="absolute left-3 top-3 rounded-full bg-lcw-navy/85 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-lcw-white backdrop-blur-sm">
-                        {group.shortTitle}
-                      </span>
-                    </Link>
+                    {(featuredServiceSlugs as readonly string[]).includes(svc.slug) &&
+                      <ServiceImageCarousel images={getServiceImages(svc.slug, svc.image)} title={svc.title} className="aspect-video" />}
 
                     <div className="flex flex-1 flex-col justify-between p-5 sm:p-6">
                       <div>
@@ -190,28 +177,6 @@ export function ServicesCatalogClient({ groups }: ServicesCatalogClientProps) {
                           {svc.summary}
                         </p>
 
-                        <ul className="mt-4 space-y-2 border-t border-slate-100 pt-4">
-                          {svc.features.slice(0, 3).map((feature) => (
-                            <li
-                              key={feature}
-                              className="flex items-start gap-2 text-xs leading-relaxed text-slate-700"
-                            >
-                              <svg
-                                className="mt-0.5 h-4 w-4 shrink-0 text-lcw-blue"
-                                viewBox="0 0 20 20"
-                                fill="currentColor"
-                                aria-hidden="true"
-                              >
-                                <path
-                                  fillRule="evenodd"
-                                  d="M16.704 5.29a1 1 0 010 1.42l-7.25 7.25a1 1 0 01-1.415 0L4.296 10.22a1 1 0 011.414-1.415l3.036 3.035 6.543-6.55a1 1 0 011.415 0z"
-                                  clipRule="evenodd"
-                                />
-                              </svg>
-                              <span>{feature}</span>
-                            </li>
-                          ))}
-                        </ul>
                       </div>
 
                       <div className="mt-5 grid grid-cols-2 gap-2.5 pt-2">

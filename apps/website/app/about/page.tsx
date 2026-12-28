@@ -3,7 +3,6 @@ import Link from 'next/link';
 import React from 'react';
 import { LCW_BRAND } from '@lcw/shared';
 import { LCW_CONTACT } from '../../lib/contact-config';
-import { PORTFOLIO_ITEMS } from '../../lib/services-data';
 
 export const metadata: Metadata = {
   title: 'LIFTCRAFT WORKS | About Us – Integrated Engineering Solutions',
@@ -476,7 +475,7 @@ export default function AboutPage() {
                 Projects &amp; Experience
               </p>
               <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-lcw-navy sm:text-3xl">
-                Representative Engineering Deployments
+                Project Portfolio
               </h2>
             </div>
             <Link
@@ -487,33 +486,7 @@ export default function AboutPage() {
             </Link>
           </div>
 
-          <div className="mt-8 grid gap-6 md:grid-cols-2">
-            {PORTFOLIO_ITEMS.map((item) => (
-              <article
-                key={item.id}
-                className="overflow-hidden rounded-2xl border border-slate-200 bg-lcw-bg/60 shadow-sm"
-              >
-                <div className="h-48 w-full overflow-hidden bg-lcw-navy">
-                  <img
-                    src={item.image}
-                    alt={item.title}
-                    loading="lazy"
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-                <div className="p-6">
-                  <p className="text-xs font-bold uppercase tracking-wider text-lcw-blue">
-                    {item.division}
-                  </p>
-                  <h3 className="mt-1.5 text-lg font-bold text-lcw-navy">{item.title}</h3>
-                  <p className="mt-1 text-xs font-semibold text-slate-500">
-                    {item.location} &bull; {item.scope}
-                  </p>
-                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600">{item.summary}</p>
-                </div>
-              </article>
-            ))}
-          </div>
+          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-slate-600">Explore project photographs and installation details published by our team.</p>
         </div>
       </section>
 
