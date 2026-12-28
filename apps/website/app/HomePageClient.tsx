@@ -86,13 +86,12 @@ export default function HomePage() {
   });
   // The four homepage divisions are a high-level guide; the original 18 images
   // remain in the individual service sliders and the service catalogue.
-  const cardPhoto = (slug: string, fallback: string) => cards.find(card => card.slug === slug)?.images[0] || fallback;
   const divisionPhoto = (key: string, fallback: string) => { const url = resolveCmsMediaUrl(sections.get(key)?.mediaUrl); return url && !isVideo(url) ? url : fallback; };
   const divisionCards = [
-    { number: '01', title: 'Lifts & Elevators', description: sections.get('division-elevators')?.body || 'Passenger, home, hospital and goods lifts for your building.', href: '/services#elevators', image: divisionPhoto('division-elevators', cardPhoto('passenger-elevators', '/images/services/passenger-elevators/1.webp')), imageAlt: 'Modern stainless steel passenger elevators', imagePosition: 'center' },
-    { number: '02', title: 'CCTV & Security Systems', description: sections.get('division-cctv')?.body || sections.get('card-cctv-security')?.body || 'Security camera installation, surveillance and access control.', href: '/services#cctv', image: divisionPhoto('division-cctv', cardPhoto('cctv-security', '/images/services/cctv-security/1.webp')), imageAlt: 'Building security camera installed on a modern facade', imagePosition: '70% center' },
-    { number: '03', title: 'Electrical Services', description: sections.get('division-electrical')?.body || sections.get('card-electrical-services')?.body || 'Electrical installations, distribution panels and power systems.', href: '/services#electrical', image: divisionPhoto('division-electrical', cardPhoto('electrical-services', '/images/services/electrical-services/1.webp')), imageAlt: 'Commercial electrical distribution and control panels', imagePosition: 'center' },
-    { number: '04', title: 'Maintenance & Technical Support', description: sections.get('division-maintenance')?.body || 'Lift repair, AMC, inspections and ongoing technical support.', href: '/amc-services', image: divisionPhoto('division-maintenance', '/images/services/electrical-services/3.webp'), imageAlt: 'Technician inspecting industrial electrical equipment', imagePosition: '78% center' },
+    { title: 'Lifts & Elevators', description: sections.get('division-elevators')?.body || 'Passenger, home, hospital and goods lifts for your building.', href: '/services#elevators', image: divisionPhoto('division-elevators', '/images/divisions/elevators.webp'), imageAlt: 'Glass-door elevator in a modern limestone foyer', imagePosition: 'center' },
+    { title: 'CCTV & Security Systems', description: sections.get('division-cctv')?.body || sections.get('card-cctv-security')?.body || 'Security camera installation, surveillance and access control.', href: '/services#cctv', image: divisionPhoto('division-cctv', '/images/divisions/cctv-security.webp'), imageAlt: 'CCTV security camera at a modern office entrance', imagePosition: 'center' },
+    { title: 'Electrical Services', description: sections.get('division-electrical')?.body || sections.get('card-electrical-services')?.body || 'Electrical installations, distribution panels and power systems.', href: '/services#electrical', image: divisionPhoto('division-electrical', '/images/divisions/electrical-services.webp'), imageAlt: 'Modern electrical distribution room with switchgear and control panels', imagePosition: 'center' },
+    { title: 'Maintenance & Technical Support', description: sections.get('division-maintenance')?.body || 'Lift repair, AMC, inspections and ongoing technical support.', href: '/amc-services', image: divisionPhoto('division-maintenance', '/images/divisions/maintenance.webp'), imageAlt: 'Indian lift technician carrying out a routine elevator inspection', imagePosition: 'center' },
   ];
   const aboutMedia = resolveCmsMediaUrl(about?.mediaUrl);
   const aboutImage = aboutMedia && !isVideo(aboutMedia) ? aboutMedia : '/images/services/home-elevators/2.webp';
@@ -144,7 +143,7 @@ export default function HomePage() {
         <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-slate-600">{services?.body || 'Lift installation and repair, CCTV camera installation, and electrical services for homes, businesses and industry in Hyderabad.'}</p>
       </div>
       <div className="mt-5 grid items-stretch gap-x-6 gap-y-8 overflow-visible pt-7 sm:grid-cols-2 lg:grid-cols-4 lg:gap-x-7">
-        {divisionCards.map(card => <PremiumDivisionCard key={card.number} {...card} />)}
+        {divisionCards.map(card => <PremiumDivisionCard key={card.href} {...card} />)}
       </div>
       <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
         <Link href="/services/passenger-elevators" className={secondary}>Passenger lifts</Link>

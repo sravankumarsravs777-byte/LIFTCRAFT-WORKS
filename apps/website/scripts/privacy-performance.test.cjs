@@ -99,8 +99,14 @@ test('cinematic homepage has four distinct division cards and accessible links',
   assert.match(source, /Moving People\./);
   assert.match(source, /Powering Buildings\./);
   assert.match(source, /Building Trust\./);
-  const html = renderToStaticMarkup(React.createElement(PremiumDivisionCard, { number:'01',title:'Lifts & Elevators',description:'Lift installation',href:'/services#elevators',image:slides['passenger-elevators'][0],imageAlt:'Lift cabin' }));
-  assert.match(html,/srcSet="[^"]+-640\.webp 640w/);
+  const html = renderToStaticMarkup(React.createElement(PremiumDivisionCard, { title:'Lifts & Elevators',description:'Lift installation',href:'/services#elevators',image:'/images/divisions/elevators.webp',imageAlt:'Lift cabin' }));
+  assert.match(html,/srcSet="[^"]+-480\.webp 480w, [^"]+\.webp 768w/);
+  assert.match(html,/width="768" height="1024"/);
+  assert.doesNotMatch(html,/>0[1-4]</);
+  for (const slug of ['elevators', 'cctv-security', 'electrical-services', 'maintenance']) {
+    assert.ok(source.includes('/images/divisions/' + slug + '.webp'));
+    for (const suffix of ['', '-480']) assert.ok(fs.existsSync(path.join(__dirname, '../public/images/divisions', slug + suffix + '.webp')));
+  }
   assert.match(html,/href="\/services#elevators"/);
   assert.match(html,/alt="Lift cabin"/);
   assert.match(html,/loading="lazy"/);
