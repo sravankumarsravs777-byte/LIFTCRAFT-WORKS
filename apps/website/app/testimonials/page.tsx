@@ -28,7 +28,7 @@ export default function TestimonialsPage() {
 
   return (
     <div className="bg-lcw-bg text-lcw-navy">
-      <section className="bg-lcw-navy py-14 text-lcw-white">
+      <section className="lcw-subpage-hero bg-lcw-navy py-14 text-lcw-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <Breadcrumbs
             tone="dark"

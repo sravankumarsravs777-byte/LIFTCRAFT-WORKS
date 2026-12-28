@@ -60,7 +60,13 @@ function CategoryIcon({ id }: { id: ServiceAnchorId }) {
   }
 }
 
-export function Navbar() {
+export function Navbar({ cinematic = false }: { cinematic?: boolean } = {}) {
+  const pathname = usePathname();
+  if (!cinematic && pathname === '/') return null;
+  return <NavbarContent cinematic={cinematic} />;
+}
+
+function NavbarContent({ cinematic }: { cinematic: boolean }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
@@ -182,7 +188,7 @@ export function Navbar() {
 
   const navLinkClass = (active: boolean) =>
     `inline-flex min-h-[40px] items-center rounded-lg px-2 text-sm font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue ${
-      active ? 'text-lcw-blue' : 'text-lcw-navy hover:text-lcw-blue'
+      cinematic ? (active ? 'text-white underline underline-offset-[6px] decoration-blue-300' : 'text-white hover:text-blue-200') : active ? 'text-lcw-blue' : 'text-lcw-navy hover:text-lcw-blue'
     }`;
 
   function handleServicesTriggerKeyDown(
@@ -211,7 +217,7 @@ export function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-lcw-white/95 shadow-sm backdrop-blur-md">
+    <header className={cinematic ? "relative z-50 rounded-t-[28px] bg-transparent" : "sticky top-0 z-50 border-b border-slate-200/80 bg-lcw-white/95 shadow-sm backdrop-blur-md"}>
       {/* Shared interaction wrapper keeps header bar and mega menu in one seamless boundary */}
       <div
         ref={megaZoneRef}
@@ -233,7 +239,7 @@ export function Navbar() {
 
           {/* Center: Primary Navigation */}
           <nav
-            className="hidden items-center gap-1 lg:flex xl:gap-3"
+            className={cinematic ? "hidden flex-1 items-center justify-center gap-5 lg:flex xl:gap-8" : "hidden items-center gap-1 lg:flex xl:gap-3"}
             aria-label="Primary Navigation"
           >
             <Link href="/" className={navLinkClass(isActive('/'))}>
@@ -245,7 +251,7 @@ export function Navbar() {
                 isActive('/about') || isActive('/about-us'),
               )}
             >
-              About Us
+              {cinematic ? 'About' : 'About Us'}
             </Link>
 
             {/* Services Trigger Container extends vertically to touch top-full mega menu boundary with zero gap */}
@@ -286,7 +292,7 @@ export function Navbar() {
                 }}
                 onKeyDown={handleServicesTriggerKeyDown}
                 className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue ${
-                  pathname.startsWith('/services') || servicesOpen
+                  cinematic ? (servicesOpen ? 'bg-white/15 text-white' : 'text-white hover:bg-white/10') : pathname.startsWith('/services') || servicesOpen
                     ? 'bg-lcw-bg text-lcw-blue'
                     : 'text-lcw-navy hover:bg-lcw-bg/70 hover:text-lcw-blue'
                 }`}
@@ -315,6 +321,7 @@ export function Navbar() {
             >
               Projects
             </Link>
+            {!cinematic && <>
             <Link
               href="/testimonials"
               className={navLinkClass(isActive('/testimonials'))}
@@ -330,6 +337,7 @@ export function Navbar() {
             <Link href="/blog" className={navLinkClass(isActive('/blog'))}>
               Blog
             </Link>
+            </>}
             <Link
               href="/contact"
               className={navLinkClass(isActive('/contact'))}
@@ -476,7 +484,7 @@ export function Navbar() {
       {/* Mobile & Tablet Drawer (< 1024px) — Full Viewport Height with Tap-to-Expand Accordions */}
       {mobileOpen && (
         <div
-          className="fixed inset-x-0 top-[73px] z-50 h-[calc(100dvh-73px)] overflow-y-auto border-t border-slate-200 bg-lcw-white px-4 py-4 pb-24 shadow-lg lg:hidden"
+          className={cinematic ? "fixed inset-x-0 top-[84px] z-50 h-[calc(100dvh-84px)] overflow-y-auto border-t border-slate-200 bg-lcw-white px-4 py-4 pb-24 shadow-lg lg:hidden" : "fixed inset-x-0 top-[73px] z-50 h-[calc(100dvh-73px)] overflow-y-auto border-t border-slate-200 bg-lcw-white px-4 py-4 pb-24 shadow-lg lg:hidden"}
           role="dialog"
           aria-label="Mobile Navigation"
         >
@@ -501,7 +509,7 @@ export function Navbar() {
                   : 'text-lcw-navy hover:bg-lcw-bg'
               }`}
             >
-              About Us
+              {cinematic ? 'About' : 'About Us'}
             </Link>
 
             {/* Tap-to-Expand 3-Category Services Accordion */}

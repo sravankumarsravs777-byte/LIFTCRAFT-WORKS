@@ -90,3 +90,26 @@ test('local SEO copy is distinct, natural and includes customer-intent terms', (
   assert.match(copy['elevator-amc-services'].intro, /Annual Maintenance Contract/);
   assert.match(copy['industrial-electrical-services'].title, /Industrial Electrical Contractors/);
 });
+
+test('cinematic homepage has four distinct division cards and accessible links', () => {
+  const { PremiumDivisionCard } = require('../components/PremiumDivisionCard.tsx');
+  const source = fs.readFileSync(path.join(__dirname,'../app/HomePageClient.tsx'),'utf8');
+  for (const title of ['Lifts & Elevators','CCTV & Security Systems','Electrical Services','Maintenance & Technical Support']) assert.ok(source.includes("title: '" + title + "'"));
+  assert.match(source, /<Navbar cinematic \/>/);
+  assert.match(source, /Moving People\./);
+  assert.match(source, /Powering Buildings\./);
+  assert.match(source, /Building Trust\./);
+  const html = renderToStaticMarkup(React.createElement(PremiumDivisionCard, { number:'01',title:'Lifts & Elevators',description:'Lift installation',href:'/services#elevators',image:slides['passenger-elevators'][0],imageAlt:'Lift cabin' }));
+  assert.match(html,/srcSet="[^"]+-640\.webp 640w/);
+  assert.match(html,/href="\/services#elevators"/);
+  assert.match(html,/alt="Lift cabin"/);
+  assert.match(html,/loading="lazy"/);
+});
+
+test('floating-card hover is fine-pointer only, transform-only and accessible to reduced motion', () => {
+  const css = fs.readFileSync(path.join(__dirname,'../styles/globals.css'),'utf8');
+  assert.match(css, /transition: transform 400ms/);
+  assert.match(css, /@media \(hover: hover\) and \(pointer: fine\)[\s\S]+?\.lcw-premium-card:hover[\s\S]+?transform: translateY\(-18px\) scale\(1\.05\)/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]+?\.lcw-premium-card:hover, \.lcw-premium-card:hover \.lcw-premium-card-image\s*\{\s*transform: none;/);
+  assert.match(css, /\.lcw-premium-card:focus-within/);
+});

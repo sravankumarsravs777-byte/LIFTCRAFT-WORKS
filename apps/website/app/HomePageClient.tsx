@@ -8,7 +8,8 @@ import { CmsSections, usePublishedPage } from '../components/CmsPageSections';
 import { FaqAccordion } from '../components/FaqAccordion';
 import { HeroEnquiryCard } from '../components/HeroEnquiryCard';
 import { ImageGallerySection } from '../components/ImageGallerySection';
-import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
+import { Navbar } from '../components/Navbar';
+import { PremiumDivisionCard } from '../components/PremiumDivisionCard';
 import { VideoTestimonialsSection } from '../components/VideoTestimonialsSection';
 import { TechnicianShowcase } from '../components/TechnicianShowcase';
 import { readPublishedPortfolio, readPublishedTestimonials, resolveCmsMediaUrl, PublicPortfolioProject, PublicTestimonial } from '../lib/cms-api';
@@ -83,7 +84,22 @@ export default function HomePage() {
     const override = sections.get('card-' + slug);
     return [{ slug, title: override?.heading || service.shortTitle, summary: override?.body || shortSummary[slug], images: getServiceImages(slug, service.image, resolveCmsMediaUrl(override?.mediaUrl)) }];
   });
-  const excludedImages = [heroImage, '/images/hero-elevator.jpg', '/images/hero-elevator-lcw.webp', '/images/hero-elevator-lcw-mobile.webp', '/images/hero-elevator-lcw-1280.webp', ...cards.flatMap(card => card.images.flatMap(src => [src, src.replace(/\.webp$/, '-640.webp')])), ...SERVICE_PAGES.map(service => service.image)];
+  // The four homepage divisions are a high-level guide; the original 18 images
+  // remain in the individual service sliders and the service catalogue.
+  const cardPhoto = (slug: string, fallback: string) => cards.find(card => card.slug === slug)?.images[0] || fallback;
+  const divisionPhoto = (key: string, fallback: string) => { const url = resolveCmsMediaUrl(sections.get(key)?.mediaUrl); return url && !isVideo(url) ? url : fallback; };
+  const divisionCards = [
+    { number: '01', title: 'Lifts & Elevators', description: sections.get('division-elevators')?.body || 'Passenger, home, hospital and goods lifts for your building.', href: '/services#elevators', image: divisionPhoto('division-elevators', cardPhoto('passenger-elevators', '/images/services/passenger-elevators/1.webp')), imageAlt: 'Modern stainless steel passenger elevators', imagePosition: 'center' },
+    { number: '02', title: 'CCTV & Security Systems', description: sections.get('division-cctv')?.body || sections.get('card-cctv-security')?.body || 'Security camera installation, surveillance and access control.', href: '/services#cctv', image: divisionPhoto('division-cctv', cardPhoto('cctv-security', '/images/services/cctv-security/1.webp')), imageAlt: 'Building security camera installed on a modern facade', imagePosition: '70% center' },
+    { number: '03', title: 'Electrical Services', description: sections.get('division-electrical')?.body || sections.get('card-electrical-services')?.body || 'Electrical installations, distribution panels and power systems.', href: '/services#electrical', image: divisionPhoto('division-electrical', cardPhoto('electrical-services', '/images/services/electrical-services/1.webp')), imageAlt: 'Commercial electrical distribution and control panels', imagePosition: 'center' },
+    { number: '04', title: 'Maintenance & Technical Support', description: sections.get('division-maintenance')?.body || 'Lift repair, AMC, inspections and ongoing technical support.', href: '/amc-services', image: divisionPhoto('division-maintenance', '/images/services/electrical-services/3.webp'), imageAlt: 'Technician inspecting industrial electrical equipment', imagePosition: '78% center' },
+  ];
+  const aboutMedia = resolveCmsMediaUrl(about?.mediaUrl);
+  const aboutImage = aboutMedia && !isVideo(aboutMedia) ? aboutMedia : '/images/services/home-elevators/2.webp';
+  const aboutVideo = resolveCmsMediaUrl(about?.videoUrl) || (isVideo(aboutMedia) ? aboutMedia : undefined);
+  const aboutOriginal = /^\/images\/services\/[a-z-]+\/[123]\.webp$/.test(aboutImage);
+
+  const excludedImages = [heroImage, aboutImage, ...divisionCards.map(card => card.image), '/images/hero-elevator.jpg', '/images/hero-elevator-lcw.webp', '/images/hero-elevator-lcw-mobile.webp', '/images/hero-elevator-lcw-1280.webp', ...cards.flatMap(card => card.images.flatMap(src => [src, src.replace(/\.webp$/, '-640.webp')])), ...SERVICE_PAGES.map(service => service.image)];
   const references: GalleryMediaItem[] = (gallery?.items || []).flatMap((item, index) => {
     const src = resolveCmsMediaUrl(item.href);
     if (!src || excludedImages.includes(src)) return [];
@@ -91,24 +107,29 @@ export default function HomePage() {
     return [{ id: 'reference-' + index, division, divisionLabel: division === 'cctv' ? 'CCTV Services' : division === 'electrical' ? 'Electrical Services' : 'Lift Services', category: 'Reference visual', title: item.label, alt: item.label, caption: item.description || '', src, isActualProject: false }];
   });
 
-  return <div className="bg-white">
-    <section className="relative mx-3 mt-3 flex min-h-[470px] max-w-[1440px] flex-col justify-end overflow-hidden rounded-[26px] bg-lcw-navy text-white sm:mx-6 sm:min-h-[500px] sm:rounded-[36px] lg:mx-8 lg:min-h-[540px] min-[1504px]:mx-auto">
-      <div className="absolute inset-0">
+  return <div className="bg-white pt-3 sm:pt-5">
+    <section className="relative isolate mx-3 flex min-h-[580px] max-w-[1440px] flex-col rounded-[28px] bg-lcw-navy text-white sm:mx-6 sm:min-h-[610px] sm:rounded-[36px] lg:mx-8 lg:min-h-[640px] min-[1504px]:mx-auto">
+      <div className="absolute inset-0 -z-10 overflow-hidden rounded-[inherit]">
         <picture className="block h-full w-full">
           {heroImage === '/images/hero-elevator-lcw.webp' && <source media="(max-width: 639px)" srcSet="/images/hero-elevator-lcw-mobile.webp" />}
-          <img src={heroImage} srcSet={heroImage === '/images/hero-elevator-lcw.webp' ? '/images/hero-elevator-lcw-1280.webp 1280w, /images/hero-elevator-lcw.webp 1920w' : undefined} sizes="(min-width: 1504px) 1440px, 100vw" width={1920} height={819} alt={hero?.mediaAlt || 'Panoramic glass elevator in a modern building atrium'} className="h-full w-full object-cover object-center" loading="eager" fetchPriority="high" />
+          <img src={heroImage} srcSet={heroImage === '/images/hero-elevator-lcw.webp' ? '/images/hero-elevator-lcw-1280.webp 1280w, /images/hero-elevator-lcw.webp 1920w' : undefined} sizes="(min-width: 1504px) 1440px, 100vw" width={1920} height={819} alt={hero?.mediaAlt || 'Panoramic glass elevator inside a modern commercial building'} className="h-full w-full object-cover object-center" loading="eager" fetchPriority="high" />
         </picture>
-        <div className="absolute inset-0 bg-gradient-to-t from-[#06172f]/95 via-[#06172f]/55 to-[#06172f]/10" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#071a32]/80 via-[#071a32]/20 to-[#071a32]/75" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#071a32]/25 via-[#071a32]/20 to-[#071a32]/25" />
       </div>
-      <div className="relative mx-auto w-full max-w-4xl px-5 pb-12 pt-20 text-center sm:px-10 sm:pb-16 lg:pb-20">
-        <p className="mx-auto text-xs font-semibold uppercase tracking-[0.2em] text-blue-100">{hero?.subheading || 'Installation, repair & maintenance'}</p>
-        <h1 className="mt-4 text-[2.2rem] font-extrabold leading-[1.12] tracking-tight sm:text-5xl lg:text-[3.55rem]">
-          {hero?.heading && hero.heading !== 'Moving People. Powering Buildings. Building Trust.' ? hero.heading : <>Lifts, CCTV &amp; electrical services <span className="block text-blue-200">in Hyderabad.</span></>}
+      <Navbar cinematic />
+      <div className="relative flex flex-1 flex-col items-center justify-center px-5 pb-12 pt-12 text-center sm:px-10 sm:pb-20 lg:pt-14">
+        {hero?.subheading && !/^ENGINEERING/i.test(hero.subheading) && <p className="mb-3 text-xs font-semibold tracking-wide text-blue-100">{hero.subheading}</p>}
+        <h1 className="mx-auto max-w-4xl text-[clamp(1.7rem,8.4vw,2.45rem)] font-extrabold leading-[1.06] tracking-tight [text-shadow:0_2px_22px_rgba(7,26,50,.6)] sm:text-6xl lg:text-[4rem]">
+          <span className="block">Moving People.</span>
+          <span className="block">Powering Buildings.</span>
+          <span className="block text-blue-100">Building Trust.</span>
         </h1>
-        <p className="mx-auto mt-5 max-w-2xl text-sm leading-relaxed text-slate-100 sm:text-lg">{hero?.body || 'From home lifts and passenger elevators to lift repairs, CCTV camera installation and electrical work, we help you find the right solution for your building.'}</p>
-        <div className="mt-7 flex flex-wrap justify-center gap-3">
-          <a href={safeCmsUrl(hero?.ctaHref) || '#services'} className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-white px-6 py-3 text-sm font-bold text-lcw-navy hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">{hero?.ctaLabel || 'Explore our services'} <span aria-hidden="true" className="ml-2">&rarr;</span></a>
-          <a href="#quick-project-enquiry" className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-white/60 bg-lcw-navy/30 px-6 py-3 text-sm font-bold text-white hover:bg-white/15">Get a quote</a>
+        <p className="mx-auto mt-6 max-w-2xl text-base font-medium leading-relaxed text-white [text-shadow:0_2px_12px_rgba(7,26,50,.7)] sm:text-lg">Reliable Elevator, CCTV &amp; Electrical Solutions. Engineered for Safety. Built on Trust.</p>
+        {hero?.body && hero.body !== 'Reliable elevator, security and electrical solutions engineered to make every building safer, smarter and more efficient.' && hero.body !== 'Reliable Elevator, CCTV & Electrical Solutions. Engineered for Safety. Built on Trust.' && <p className="mx-auto mt-3 max-w-xl text-sm text-slate-100">{hero.body}</p>}
+        <div className="mt-8 flex w-full flex-wrap justify-center gap-3">
+          <a href={safeCmsUrl(hero?.ctaHref) || '#services'} className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-white px-6 py-3 text-sm font-bold text-lcw-navy transition-colors hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Explore Our Services <span aria-hidden="true" className="ml-2">&rarr;</span></a>
+          <a href="#quick-project-enquiry" className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-white/70 bg-lcw-navy/30 px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Get a Free Consultation</a>
         </div>
       </div>
     </section>
@@ -116,81 +137,85 @@ export default function HomePage() {
     {heroVideo && <div className={sectionInner + ' py-10'}><CmsVideo key={heroVideo} src={heroVideo} poster={heroImage} title={hero?.heading || 'LiftCraft Works'} /></div>}
     {capabilityItems?.length ? <section className={sectionInner + ' grid gap-4 border-b border-slate-200 py-6 sm:grid-cols-2 lg:grid-cols-4'}>{capabilityItems.map(item => <div key={item.label}><p className="font-bold text-lcw-navy">{item.value || item.label}</p>{item.value && <p className="text-sm text-slate-600">{item.label}</p>}</div>)}</section> : null}
 
-    <section id="services" className={sectionInner + ' scroll-mt-24 py-12 lg:py-16'}>
-      <div className="mx-auto max-w-2xl text-center">
-        <h2 className={heading}>{services?.heading || 'Find the right service for your building'}</h2>
-        <p className="mt-3 text-base text-slate-600">{services?.body || 'Lift installation, security cameras and electrical work for homes, businesses and industry.'}</p>
+    <section id="services" className={sectionInner + ' scroll-mt-5 py-14 lg:py-20'}>
+      <div className="mx-auto max-w-3xl text-center">
+        <p className="text-xs font-bold uppercase tracking-[0.22em] text-lcw-blue">What we do</p>
+        <h2 className={heading + ' mt-3'}>Complete Building Solutions. <span className="block">One Trusted Partner.</span></h2>
+        <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-slate-600">{services?.body || 'Lift installation and repair, CCTV camera installation, and electrical services for homes, businesses and industry in Hyderabad.'}</p>
       </div>
-      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        {cards.map(card => <article key={card.slug} className="group relative isolate overflow-hidden rounded-2xl bg-lcw-navy shadow-sm">
-          <ServiceImageCarousel images={card.images} title={card.title} className="aspect-[5/4] sm:aspect-[3/4] xl:aspect-[5/7]" controlsPlacement="top" imageSizes="(min-width: 1280px) 195px, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-[#07192e] via-[#07192e]/90 to-transparent px-4 pb-4 pt-16 text-white">
-            <h3 className="text-base font-bold leading-tight sm:text-lg xl:text-base">{card.title}</h3>
-            <p className="mt-1.5 min-h-[3rem] text-xs leading-relaxed text-slate-100">{card.summary}</p>
-            <Link href={'/services/' + card.slug} className="pointer-events-auto mt-3 flex min-h-[44px] items-center justify-center rounded-full bg-white px-3 py-2 text-sm font-semibold text-lcw-navy hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Explore <span className="sr-only">{card.title}</span> <span aria-hidden="true" className="ml-1">&rarr;</span></Link>
-          </div>
-        </article>)}
+      <div className="mt-5 grid items-stretch gap-x-6 gap-y-8 overflow-visible pt-7 sm:grid-cols-2 lg:grid-cols-4 lg:gap-x-7">
+        {divisionCards.map(card => <PremiumDivisionCard key={card.number} {...card} />)}
       </div>
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-3"><Link href="/services" className={secondary}>All services &rarr;</Link><Link href="/services/elevator-repair-services" className={secondary}>Lift repair</Link><Link href="/amc-services" className={secondary}>Lift maintenance &amp; AMC</Link></div>
-    </section>
-    <section id="quick-project-enquiry" className={sectionInner + ' scroll-mt-24 pb-14 lg:pb-20'}>
-      <div className="grid items-center gap-6 rounded-[28px] bg-[#edf3f9] p-5 sm:p-8 lg:grid-cols-2 lg:gap-12 lg:p-10">
-        <div className="lg:pl-4">
-          <h2 className={heading}>Tell us what you need.</h2>
-          <p className="mt-4 max-w-lg leading-relaxed text-slate-700">Planning a lift for an existing home, a warehouse goods lift, or a new building? Need lift repair, CCTV installation or an electrical contractor in Hyderabad? Share your location and requirements so our team can help you plan the next step.</p>
-          <div className="mt-5 flex flex-wrap gap-3"><a href={LCW_CONTACT.phoneHref} className={secondary}>Call our team</a><a href={LCW_CONTACT.whatsappHref} target="_blank" rel="noopener noreferrer" className={secondary}>WhatsApp us</a></div>
-        </div>
-        <HeroEnquiryCard />
+      <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
+        <Link href="/services/passenger-elevators" className={secondary}>Passenger lifts</Link>
+        <Link href="/services/home-elevators" className={secondary}>Home lifts</Link>
+        <Link href="/services/hospital-elevators" className={secondary}>Hospital lifts</Link>
+        <Link href="/services/goods-elevators" className={secondary}>Warehouse goods lifts</Link>
+        <Link href="/services/elevator-repair-services" className={secondary}>Lift repair</Link>
       </div>
     </section>
 
-    <section id="why-lcw" className="bg-lcw-navy py-14 text-white lg:py-16">
+    <section id="about-lcw" className={sectionInner + ' pb-14 lg:pb-20'}>
+      <div className="grid overflow-hidden rounded-[28px] border border-slate-200 bg-white lg:grid-cols-2">
+        <div className="relative min-h-[250px] overflow-hidden sm:min-h-[380px]">
+          <img src={aboutImage} srcSet={aboutOriginal ? `${aboutImage.replace(/\.webp$/, '-640.webp')} 640w, ${aboutImage} 1280w` : undefined} sizes="(min-width: 1024px) 50vw, 100vw" width={1280} height={720} loading="lazy" decoding="async" alt={about?.mediaAlt || 'Example of a carefully designed modern residential elevator'} className="absolute inset-0 h-full w-full object-cover" />
+        </div>
+        <div className="flex flex-col justify-center p-7 sm:p-10 lg:p-12">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-lcw-blue">About LiftCraft Works</p>
+          <h2 className={heading + ' mt-3'}>{about?.heading || 'One partner for every building.'}</h2>
+          <p className="mt-4 max-w-lg leading-relaxed text-slate-600">{about?.body || 'From home elevators and passenger lifts to CCTV security and electrical installations, LiftCraft Works supports building projects across Hyderabad and Telangana.'}</p>
+          <div className="mt-5 flex flex-wrap gap-2">{industries.map(item => <span key={item} className="rounded-full bg-blue-50 px-3 py-2 text-xs font-medium text-lcw-navy">{item}</span>)}</div>
+          <Link href="/about" className={primary + ' mt-7 self-start'}>About LiftCraft Works &rarr;</Link>
+        </div>
+      </div>
+    </section>
+
+    <section id="why-lcw" className="bg-[#f1f6fc] py-14 lg:py-20">
       <div className={sectionInner}>
-        <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{why?.heading || 'Why LiftCraft Works?'}</h2>
-        <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {(why?.items?.slice(0, 4).map(item => ({ title: item.label, description: item.description })) || quality).map(item => <div key={item.title} className="border-t border-white/25 pt-4">
-            <span aria-hidden="true" className="mb-3 inline-grid h-8 w-8 place-items-center rounded-full bg-blue-500/25 text-lg text-blue-200">✓</span><h3 className="font-bold">{item.title}</h3><p className="mt-2 text-sm leading-relaxed text-slate-300">{item.description}</p>
+        <div className="mx-auto max-w-2xl text-center">
+          <h2 className={heading}>{why?.heading || 'Why choose LCW?'}</h2>
+          <p className="mt-3 text-slate-600">Our safety &amp; quality commitment extends from site assessment to ongoing support.</p>
+        </div>
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {(why?.items?.slice(0, 4).map(item => ({ title: item.label, description: item.description })) || quality).map(item => <div key={item.title} className="rounded-[20px] border border-blue-100 bg-white p-6 shadow-sm">
+            <span aria-hidden="true" className="mb-4 inline-grid h-10 w-10 place-items-center rounded-full bg-blue-100 text-xl font-bold text-lcw-blue">&#10003;</span><h3 className="text-lg font-bold text-lcw-navy">{item.title}</h3><p className="mt-2 text-sm leading-relaxed text-slate-600">{item.description}</p>
           </div>)}
         </div>
       </div>
     </section>
-
-    <section id="process" className={sectionInner + ' py-14'}>
-      <h2 className={heading}>{sections.get('process')?.heading || 'How we work'}</h2>
-      <ol className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{steps.map((step, index) => <li key={index} className="flex min-h-20 items-center gap-4 rounded-xl bg-slate-50 p-4"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-blue-100 font-bold text-lcw-blue">{index + 1}</span><span className="font-semibold text-lcw-navy">{step}</span></li>)}</ol>
+    <section id="projects" className={sectionInner + ' py-14 lg:py-20'}>
+      <ImageGallerySection heading={gallery?.heading || portfolio?.heading || 'Our projects & installation gallery'} subtitle={gallery?.body || 'Project and installation photography.'} liveProjects={projects} contentState={projectsState} referenceItems={references} excludedSources={excludedImages} maxItems={9} />
+      <div className="mt-6 flex justify-center"><Link href="/projects" className={secondary}>View our projects &rarr;</Link></div>
     </section>
-
-    <section id="projects" className="bg-slate-50 py-14 lg:py-16">
+    <section id="process" className="bg-[#f1f6fc] py-14 lg:py-20">
       <div className={sectionInner}>
-        <ImageGallerySection heading={gallery?.heading || portfolio?.heading || 'Engineering & installation gallery'} subtitle={gallery?.body || 'Project and installation photography.'} liveProjects={projects} contentState={projectsState} referenceItems={references} excludedSources={excludedImages} maxItems={9} />
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <Link href="/projects" className="text-sm font-semibold text-lcw-blue hover:underline">View projects →</Link>
-        </div>
+        <div className="mx-auto max-w-2xl text-center"><h2 className={heading}>{sections.get('process')?.heading || 'Our work process'}</h2><p className="mt-3 text-slate-600">Clear steps from your initial enquiry to installation and ongoing service.</p></div>
+        <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{steps.map((step, index) => <li key={index} className="flex min-h-28 items-center gap-4 rounded-[20px] border border-blue-100 bg-white p-5"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-lcw-blue font-bold text-white">{String(index + 1).padStart(2, '0')}</span><span className="font-semibold text-lcw-navy">{step}</span></li>)}</ol>
       </div>
     </section>
-    <section id="customer-stories" className={sectionInner + ' py-10'}>
-      <VideoTestimonialsSection maxItems={3} heading={testimonials?.heading || 'Customer stories'} subtitle={testimonials?.body || 'Feedback from our customers.'} liveTestimonials={stories} contentState={storiesState} compact showFilters={false} showViewAllLink />
+
+    <section id="customer-stories" className={sectionInner + ' py-14 lg:py-20'}>
+      <VideoTestimonialsSection maxItems={3} heading={testimonials?.heading || 'Customer testimonials'} subtitle={testimonials?.body || 'Feedback from our customers.'} liveTestimonials={stories} contentState={storiesState} compact showFilters={false} showViewAllLink />
     </section>
-    <CmsSections sections={(page?.sections || []).filter(s => s.key.startsWith('custom-') || (!['hero', 'gallery', 'technician-app'].includes(s.key) && !s.key.startsWith('card-') && (s.videoUrl || s.mediaUrl))).map(s => s.key.startsWith('custom-') ? s : { ...s, heading: undefined, subheading: undefined, body: undefined, items: undefined, ctaHref: undefined, ctaLabel: undefined })} />
-    <section className={sectionInner + ' grid gap-8 border-t border-slate-200 py-14 lg:grid-cols-2 lg:items-start'}>
-      <div><h2 className={heading}>{about?.heading || 'One partner for your building.'}</h2><p className="mt-4 max-w-lg leading-relaxed text-slate-600">{about?.body || 'LiftCraft Works provides elevator, security and electrical solutions in Hyderabad and beyond.'}</p><Link href="/about" className="mt-5 inline-block font-semibold text-lcw-blue hover:underline">About LiftCraft Works →</Link></div>
-      <div><h3 className="text-xl font-bold text-lcw-navy">{sections.get('sectors')?.heading || 'Industries we serve'}</h3><div className="mt-4 flex flex-wrap gap-2">{industries.map(item => <span key={item} className="rounded-full bg-slate-100 px-4 py-2 text-sm text-slate-700">{item}</span>)}</div></div>
-    </section>
+    <CmsSections sections={(page?.sections || []).filter(s => s.key.startsWith('custom-') || (!['hero', 'gallery', 'about', 'technician-app'].includes(s.key) && !s.key.startsWith('card-') && !s.key.startsWith('division-') && (s.videoUrl || s.mediaUrl))).map(s => s.key.startsWith('custom-') ? s : { ...s, heading: undefined, subheading: undefined, body: undefined, items: undefined, ctaHref: undefined, ctaLabel: undefined })} />
+    {aboutVideo && <div className={sectionInner + ' pb-10'}><CmsVideo src={aboutVideo} poster={aboutImage} title="About LiftCraft Works" /></div>}
     <details className={sectionInner + ' border-t border-slate-200 py-6'}>
       <summary className="cursor-pointer text-lg font-bold text-lcw-navy">Maintenance &amp; technician service support</summary>
       <TechnicianShowcase section={sections.get('technician-app')} />
     </details>
     <section id="faq" className="mx-auto max-w-4xl px-4 py-14 sm:px-6">
-      <h2 className={heading}>Answers before you build</h2>
+      <h2 className={heading + ' text-center'}>Answers before you build</h2>
       <div className="mt-7"><FaqAccordion items={faq?.items?.map(i => ({ question: i.label, answer: i.description || '' }))} /></div>
     </section>
-    <section className="bg-lcw-navy py-14 text-white">
-      <div className={sectionInner + ' grid gap-8 lg:grid-cols-2 lg:items-start'}>
-        <div><h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{cta?.heading || 'Let’s discuss your project.'}</h2><p className="mt-3 max-w-lg text-slate-200">{cta?.body || 'Tell us about your requirements and project location.'}</p>
-          <div className="mt-6 flex flex-wrap gap-3"><Link href={safeCmsUrl(cta?.ctaHref) || '/quote'} className={primary}>{cta?.ctaLabel || 'Get a quote'}</Link><a href={LCW_CONTACT.whatsappHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center rounded-full border border-white/50 px-5 py-2 text-sm font-bold hover:bg-white/10">WhatsApp</a><a href={LCW_CONTACT.phoneHref} className="inline-flex min-h-[44px] items-center px-3 text-sm font-semibold">Call us</a></div>
-          <Link href="/quote" className="mt-4 inline-block text-sm text-blue-200 hover:underline">Detailed quote with site photo upload →</Link>
+    <section id="quick-project-enquiry" className={sectionInner + ' scroll-mt-5 pb-14 lg:pb-20'}>
+      <div className="grid items-center gap-6 rounded-[28px] border border-blue-100 bg-[#edf3f9] p-5 sm:p-8 lg:grid-cols-2 lg:gap-12 lg:p-10">
+        <div className="lg:pl-4">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-lcw-blue">Get in touch</p>
+          <h2 className={heading + ' mt-3'}>{cta?.heading || "Let's discuss your project."}</h2>
+          <p className="mt-4 max-w-lg leading-relaxed text-slate-700">{cta?.body || 'Planning a lift for an existing home, a warehouse goods lift, or a new building? Need lift repair, CCTV installation or an electrical contractor in Hyderabad? Share your location and requirements for a free consultation.'}</p>
+          <div className="mt-6 flex flex-wrap gap-3"><a href={LCW_CONTACT.phoneHref} className={secondary}>Call our team</a><a href={LCW_CONTACT.whatsappHref} target="_blank" rel="noopener noreferrer" className={secondary}>WhatsApp us</a><Link href={safeCmsUrl(cta?.ctaHref) || '/quote'} className={primary}>{cta?.ctaLabel || 'Detailed quote'}</Link></div>
         </div>
-        <Link href="#quick-project-enquiry" className="justify-self-start rounded-full border border-white/40 px-6 py-3 text-sm font-semibold text-white hover:bg-white/10 lg:justify-self-end">Quick project enquiry</Link>
+        <HeroEnquiryCard />
       </div>
     </section>
   </div>;

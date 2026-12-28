@@ -84,7 +84,7 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
       {service.faqs.length > 0 && <JsonLd data={getFaqSchema(service.faqs)} />}
 
       {/* 1. Hero Section with Large Professional Service Image */}
-      <section className="bg-lcw-navy py-12 text-lcw-white sm:py-16">
+      <section className="lcw-subpage-hero bg-lcw-navy py-12 text-lcw-white sm:py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <Breadcrumbs
             tone="dark"
