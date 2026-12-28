@@ -1,3 +1,4 @@
+
 import type { Metadata } from 'next';
 import { LCW_BRAND } from '@lcw/shared';
 import '../styles/globals.css';
@@ -12,6 +13,7 @@ import {
 import { ManagedPageContent } from '../components/CmsPageSections';
 import { Navbar } from '../components/Navbar';
 import { CookieConsentBanner } from '../components/CookieConsent';
+import { GoogleAnalytics } from '../components/GoogleAnalytics';
 import { LCW_CONTACT } from '../lib/contact-config';
 
 export const metadata: Metadata = {
@@ -61,6 +63,7 @@ export default function RootLayout({
         <FloatingContactButtons />
         <BackToTopButton />
         <CookieConsentBanner />
+        <GoogleAnalytics />
       </body>
     </html>
   );
