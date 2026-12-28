@@ -1,1 +1,32 @@
-{}
+{
+  "passenger-elevators": [
+    "/images/services/passenger-elevators/1.webp",
+    "/images/services/passenger-elevators/2.webp",
+    "/images/services/passenger-elevators/3.webp"
+  ],
+  "home-elevators": [
+    "/images/services/home-elevators/1.webp",
+    "/images/services/home-elevators/2.webp",
+    "/images/services/home-elevators/3.webp"
+  ],
+  "hospital-elevators": [
+    "/images/services/hospital-elevators/1.webp",
+    "/images/services/hospital-elevators/2.webp",
+    "/images/services/hospital-elevators/3.webp"
+  ],
+  "goods-elevators": [
+    "/images/services/goods-elevators/1.webp",
+    "/images/services/goods-elevators/2.webp",
+    "/images/services/goods-elevators/3.webp"
+  ],
+  "cctv-security": [
+    "/images/services/cctv-security/1.webp",
+    "/images/services/cctv-security/2.webp",
+    "/images/services/cctv-security/3.webp"
+  ],
+  "electrical-services": [
+    "/images/services/electrical-services/1.webp",
+    "/images/services/electrical-services/2.webp",
+    "/images/services/electrical-services/3.webp"
+  ]
+}
