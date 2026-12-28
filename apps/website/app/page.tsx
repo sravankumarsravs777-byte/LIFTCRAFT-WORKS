@@ -75,7 +75,7 @@ export default function HomePage() {
     return () => { active = false; };
   }, []);
   const media = resolveCmsMediaUrl(hero?.mediaUrl);
-  const heroImage = media && !isVideo(media) ? media : '/images/hero-elevator.jpg';
+  const heroImage = media && !isVideo(media) && media !== '/images/hero-elevator.jpg' ? media : '/images/hero-elevator-lcw.webp';
   const heroVideo = resolveCmsMediaUrl(hero?.videoUrl) || (isVideo(media) ? media : undefined);
   const cards = featuredServiceSlugs.flatMap(slug => {
     const service = SERVICE_PAGES.find(s => s.slug === slug);
@@ -83,7 +83,7 @@ export default function HomePage() {
     const override = sections.get('card-' + slug);
     return [{ slug, title: override?.heading || service.shortTitle, summary: override?.body || shortSummary[slug], images: getServiceImages(slug, service.image, resolveCmsMediaUrl(override?.mediaUrl)) }];
   });
-  const excludedImages = [heroImage, ...cards.flatMap(card => card.images), ...SERVICE_PAGES.map(service => service.image)];
+  const excludedImages = [heroImage, '/images/hero-elevator.jpg', '/images/hero-elevator-lcw.webp', ...cards.flatMap(card => card.images), ...SERVICE_PAGES.map(service => service.image)];
   const references: GalleryMediaItem[] = (gallery?.items || []).flatMap((item, index) => {
     const src = resolveCmsMediaUrl(item.href);
     if (!src || excludedImages.includes(src)) return [];
@@ -92,21 +92,102 @@ export default function HomePage() {
   });
 
   return <div className="bg-white">
-    <section className="relative isolate overflow-hidden bg-lcw-navy text-white">
-      <img className="absolute inset-0 -z-20 h-full w-full object-cover object-center" src={heroImage} alt={hero?.mediaAlt || 'Modern elevator installation'} loading="eager" fetchPriority="high" />
-      <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#071A32]/95 via-[#071A32]/75 to-[#071A32]/25" />
-      <div className={sectionInner + ' flex min-h-[450px] items-center py-20 lg:min-h-[540px]'}>
-        <div className="max-w-2xl">
-          <p className="text-sm font-semibold tracking-wide text-blue-200">{hero?.subheading || 'Elevators · Security · Electrical'}</p>
-          <h1 className="mt-5 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl lg:text-6xl">{hero?.heading || 'Engineering better buildings.'}</h1>
-          <p className="mt-5 max-w-lg text-base leading-relaxed text-slate-200 sm:text-lg">{hero?.body || 'Integrated lift, CCTV and electrical solutions, from installation to ongoing support.'}</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link href={safeCmsUrl(hero?.ctaHref) || '#services'} className={primary}>{hero?.ctaLabel || 'Explore Services'} <span aria-hidden="true" className="ml-2">→</span></Link>
-            <Link href="/quote" className="inline-flex min-h-[44px] items-center rounded-full border border-white/60 px-6 py-3 text-sm font-semibold text-white hover:bg-white/15">Get a Quote</Link>
+    <section className="relative overflow-hidden bg-lcw-navy text-lcw-white">
+        {/* Full-bleed architectural background (supports CRM uploaded photo OR MP4 video) */}
+        <div className="absolute inset-0">
+          <img src={heroImage} alt={hero?.mediaAlt || 'Modern architectural elevator inside a commercial building'} className="h-full w-full object-cover object-center" loading="eager" fetchPriority="high" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#071A32]/80 via-[#071A32]/54 to-[#071A32]/35" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#071A32]/55 via-transparent to-[#071A32]/18" />
+        </div>
+
+        <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
+          <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
+            {/* Left Side: 50-55% Content */}
+            <div className="lcw-fade-in lg:col-span-7">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 backdrop-blur-md">
+                <span className="h-2 w-2 rounded-full bg-blue-400" />
+                <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-100">
+                  {hero?.subheading || 'ENGINEERING • INSTALLATION • MAINTENANCE'}
+                </span>
+              </div>
+
+              {hero?.heading &&
+              hero.heading !== 'Moving People. Powering Buildings. Building Trust.' ? (
+                <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl lg:text-[3.35rem]">
+                  {hero.heading}
+                </h1>
+              ) : (
+                <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl lg:text-[3.35rem]">
+                  <span className="block">Moving People.</span>
+                  <span className="block">
+                    <span className="text-blue-400">Powering</span> Buildings.
+                  </span>
+                  <span className="block">
+                    Building <span className="text-blue-400">Trust.</span>
+                  </span>
+                </h1>
+              )}
+
+              <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-200 sm:text-lg">
+                {hero?.body ||
+                  'Reliable elevator, security and electrical solutions engineered to make every building safer, smarter and more efficient.'}
+              </p>
+
+              <div className="mt-8 flex flex-wrap items-center gap-4">
+                <a
+                  href={safeCmsUrl(hero?.ctaHref) || '#services'}
+                  className="inline-flex items-center gap-2 rounded-full bg-lcw-blue px-6 py-3.5 text-sm font-bold text-lcw-white shadow-lg transition-all hover:bg-blue-700"
+                >
+                  {hero?.ctaLabel || 'Explore Our Services'}
+                  <span aria-hidden="true">&rarr;</span>
+                </a>
+                <Link
+                  href="/quote"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-6 py-3.5 text-sm font-bold text-lcw-white backdrop-blur-sm transition-colors hover:border-white/60 hover:bg-white/20"
+                >
+                  Request a Quote
+                </Link>
+              </div>
+
+              {/* Compact 3 Service Highlights below CTA */}
+              <div className="mt-9 grid max-w-xl grid-cols-1 gap-3 border-t border-white/15 pt-6 sm:grid-cols-3">
+                <Link
+                  href="/services/passenger-elevators"
+                  className="group flex items-center gap-2.5 rounded-xl bg-white/10 px-3.5 py-2.5 backdrop-blur-sm transition-colors hover:bg-white/20"
+                >
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-blue-400" />
+                  <span className="text-xs font-bold tracking-wide text-white group-hover:text-blue-200">
+                    Elevator Solutions
+                  </span>
+                </Link>
+                <Link
+                  href="/services/cctv-security"
+                  className="group flex items-center gap-2.5 rounded-xl bg-white/10 px-3.5 py-2.5 backdrop-blur-sm transition-colors hover:bg-white/20"
+                >
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-blue-400" />
+                  <span className="text-xs font-bold tracking-wide text-white group-hover:text-blue-200">
+                    Security Systems
+                  </span>
+                </Link>
+                <Link
+                  href="/services/electrical-services"
+                  className="group flex items-center gap-2.5 rounded-xl bg-white/10 px-3.5 py-2.5 backdrop-blur-sm transition-colors hover:bg-white/20"
+                >
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-blue-400" />
+                  <span className="text-xs font-bold tracking-wide text-white group-hover:text-blue-200">
+                    Electrical Services
+                  </span>
+                </Link>
+              </div>
+            </div>
+
+            {/* Right Side: 45-50% Floating White Quick Enquiry Card */}
+            <div id="quick-project-enquiry" className="lcw-fade-in scroll-mt-24 lg:col-span-5">
+              <HeroEnquiryCard />
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
     {heroVideo && <div className={sectionInner + ' py-10'}><CmsVideo key={heroVideo} src={heroVideo} poster={heroImage} title={hero?.heading || 'LiftCraft Works'} /></div>}
     {capabilityItems?.length ? <section className={sectionInner + ' grid gap-4 border-b border-slate-200 py-6 sm:grid-cols-2 lg:grid-cols-4'}>{capabilityItems.map(item => <div key={item.label}><p className="font-bold text-lcw-navy">{item.value || item.label}</p>{item.value && <p className="text-sm text-slate-600">{item.label}</p>}</div>)}</section> : null}
 
@@ -174,7 +255,7 @@ export default function HomePage() {
           <div className="mt-6 flex flex-wrap gap-3"><Link href={safeCmsUrl(cta?.ctaHref) || '/quote'} className={primary}>{cta?.ctaLabel || 'Get a quote'}</Link><a href={LCW_CONTACT.whatsappHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center rounded-full border border-white/50 px-5 py-2 text-sm font-bold hover:bg-white/10">WhatsApp</a><a href={LCW_CONTACT.phoneHref} className="inline-flex min-h-[44px] items-center px-3 text-sm font-semibold">Call us</a></div>
           <Link href="/quote" className="mt-4 inline-block text-sm text-blue-200 hover:underline">Detailed quote with site photo upload →</Link>
         </div>
-        <details className="rounded-2xl bg-white text-lcw-navy p-4 sm:p-5"><summary className="cursor-pointer font-bold">Quick project enquiry</summary><div className="mt-3"><HeroEnquiryCard /></div></details>
+        <Link href="#quick-project-enquiry" className="justify-self-start rounded-full border border-white/40 px-6 py-3 text-sm font-semibold text-white hover:bg-white/10 lg:justify-self-end">Quick project enquiry</Link>
       </div>
     </section>
   </div>;
