@@ -20,6 +20,7 @@ import { resolveCmsMediaUrl } from '../lib/cms-api';
 import { VideoTestimonialsSection } from './VideoTestimonialsSection';
 import { ServiceImageCarousel } from './ServiceImageCarousel';
 import { featuredServiceSlugs, getServiceImages } from '../lib/service-media';
+import { LOCAL_SERVICE_COPY } from '../lib/local-service-copy';
 
 interface ServicePageTemplateProps {
   service: ServiceDetail;
@@ -35,10 +36,13 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
   const applications = sections.get('applications');
   const process = sections.get('process');
   const faqs = sections.get('faqs');
+  const copy = LOCAL_SERVICE_COPY[defaults.slug];
   const service: ServiceDetail = {
     ...defaults,
-    title: hero?.heading || defaults.title,
-    heroDescription: hero?.body || defaults.heroDescription,
+    seoTitle: copy?.title || defaults.seoTitle,
+    metaDescription: copy?.description || defaults.metaDescription,
+    title: hero?.heading || copy?.heading || defaults.title,
+    heroDescription: hero?.body || copy?.intro || defaults.heroDescription,
     image: resolveCmsMediaUrl(hero?.mediaUrl) || defaults.image,
     imageAlt: hero?.mediaAlt || defaults.imageAlt,
     overview: overview?.body || defaults.overview,

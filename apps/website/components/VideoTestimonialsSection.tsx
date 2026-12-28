@@ -182,11 +182,11 @@ export function VideoTestimonialsSection({
       </div>
 
       {currentState !== 'ready' ? (
-        <p role="status" className="mt-6 text-sm text-slate-500">{currentState === 'loading' ? 'Loading published customer stories…' : 'Customer stories are temporarily unavailable. Refresh this page to try again.'}</p>
+        <p role="status" className={compact ? 'mt-6 flex min-h-[76px] items-center rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600' : 'mt-8 flex min-h-[220px] items-center justify-center rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600'}>{currentState === 'loading' ? 'Loading published customer stories…' : 'Customer stories are temporarily unavailable. Refresh this page to try again.'}</p>
       ) : visibleVideos.length === 0 && compact ? (
-        <p className="mt-5 text-sm text-slate-500">No published customer stories yet.</p>
+        <p role="status" className="mt-6 flex min-h-[76px] items-center rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No published customer stories yet.</p>
       ) : visibleVideos.length === 0 ? (
-        <div className="mt-8 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-lcw-white px-6 py-12 text-center">
+        <div className="mt-8 flex min-h-[220px] flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-lcw-white px-6 py-12 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-lcw-bg p-2">
             <img
               src={LCW_BRAND.ASSETS.SYMBOL_LOGO}

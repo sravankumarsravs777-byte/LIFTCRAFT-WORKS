@@ -233,7 +233,7 @@ export function Navbar() {
 
           {/* Center: Primary Navigation */}
           <nav
-            className="hidden items-center gap-3 lg:flex xl:gap-4"
+            className="hidden items-center gap-1 lg:flex xl:gap-3"
             aria-label="Primary Navigation"
           >
             <Link href="/" className={navLinkClass(isActive('/'))}>
@@ -319,13 +319,13 @@ export function Navbar() {
               href="/testimonials"
               className={navLinkClass(isActive('/testimonials'))}
             >
-              Testimonials
+              Customer Stories
             </Link>
             <Link
               href="/amc-services"
               className={navLinkClass(isActive('/amc-services'))}
             >
-              AMC
+              Maintenance
             </Link>
             <Link href="/blog" className={navLinkClass(isActive('/blog'))}>
               Blog
@@ -340,12 +340,6 @@ export function Navbar() {
 
           {/* Right: Dual CTA Buttons */}
           <div className="hidden items-center gap-2.5 lg:flex">
-            <Link
-              href="/contact"
-              className="inline-flex min-h-[40px] items-center rounded-full border border-slate-300 bg-lcw-white px-4 py-2 text-sm font-semibold text-lcw-navy transition-colors hover:border-lcw-navy hover:bg-lcw-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue"
-            >
-              Contact Us
-            </Link>
             <Link
               href="/quote"
               className="inline-flex min-h-[40px] items-center rounded-full bg-lcw-blue px-5 py-2 text-sm font-semibold text-lcw-white shadow-sm transition-all hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue focus-visible:ring-offset-2"
@@ -634,7 +628,7 @@ export function Navbar() {
                   : 'text-lcw-navy hover:bg-lcw-bg'
               }`}
             >
-              Testimonials
+              Customer Stories
             </Link>
             <Link
               href="/amc-services"
@@ -645,7 +639,7 @@ export function Navbar() {
                   : 'text-lcw-navy hover:bg-lcw-bg'
               }`}
             >
-              AMC Services
+              Maintenance &amp; AMC
             </Link>
             <Link
               href="/blog"

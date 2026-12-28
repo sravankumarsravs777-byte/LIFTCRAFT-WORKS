@@ -21,15 +21,15 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     category: 'Home Elevators',
-    question: 'Can I install a home elevator in an existing house?',
+    question: 'Can I install a lift in an already constructed house?',
     answer:
       'Often, yes. We assess the available space, structure, pit, headroom and power supply before recommending a suitable home lift. Requirements depend on the model and site conditions.',
   },
   {
     category: 'Maintenance Services',
-    question: 'Do you provide maintenance and AMC support?',
+    question: 'Do you provide lift repair and AMC maintenance in Hyderabad?',
     answer:
-      'Yes. We offer preventive servicing and Annual Maintenance Contracts (AMC). Visit frequency, parts coverage and breakdown support depend on the selected service agreement.',
+      'Yes. We offer lift repair, preventive servicing and Annual Maintenance Contracts (AMC). Visit frequency, parts coverage and breakdown support depend on the selected service agreement.',
   },
   {
     category: 'CCTV Installation',
@@ -45,9 +45,9 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     category: 'Project Quotations',
-    question: 'How can I get a quotation, and what affects the price?',
+    question: 'How much does a home lift cost in Hyderabad?',
     answer:
-      'Contact our team by phone or WhatsApp with your location and project details. Pricing and estimated installation time depend on the equipment, site conditions and scope of work. We confirm these after reviewing your requirements.',
+      'Home lift cost depends on floors served, lift capacity, available shaft space, equipment and site work. Send your location and requirements for a site-specific quote; we confirm the scope and installation estimate after reviewing the site.',
   },
   {
     category: 'Service Support',

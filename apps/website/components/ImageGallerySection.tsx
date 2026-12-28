@@ -204,11 +204,9 @@ export function ImageGallerySection({
           </div>
         )}
       </div>
-      {contentState === 'loading' && <p role="status" className="mt-6 text-sm text-slate-500">Loading published installations…</p>}
-      {contentState === 'unavailable' && <p role="status" className="mt-6 text-sm text-slate-500">Project photography is temporarily unavailable. Refresh this page to try again.</p>}
-      {contentState === 'ready' && visibleItems.length === 0 && <p className="mt-6 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">No published project media in this category yet.</p>}
+      {(contentState !== 'ready' || visibleItems.length === 0) && <p role="status" className="mt-6 flex min-h-[76px] items-center rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">{contentState === 'loading' ? 'Loading published installations…' : contentState === 'unavailable' ? 'Project photography is temporarily unavailable. Refresh this page to try again.' : 'No published project media in this category yet.'}</p>}
 
-      <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className={visibleItems.length ? 'mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3' : 'hidden'}>
         {visibleItems.map((item) => (
           <button
             key={item.id}

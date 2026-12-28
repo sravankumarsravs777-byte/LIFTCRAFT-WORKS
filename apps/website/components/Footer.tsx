@@ -2,6 +2,7 @@ import Link from 'next/link';
 import React from 'react';
 import { LCW_CONTACT } from '../lib/contact-config';
 import { BrandLogo } from './BrandLogo';
+import { CookieSettingsButton } from './CookieConsent';
 
 const FOOTER_HIGHLIGHT_SERVICES = [
   { slug: 'passenger-elevators', title: 'Passenger Elevators' },
@@ -168,6 +169,7 @@ export function Footer() {
             <Link href="/privacy-policy" className="transition-colors hover:text-blue-300">
               Privacy Policy
             </Link>
+            <CookieSettingsButton className="transition-colors hover:text-blue-300 underline-offset-2 hover:underline" />
             <Link
               href="/terms-and-conditions"
               className="transition-colors hover:text-blue-300"

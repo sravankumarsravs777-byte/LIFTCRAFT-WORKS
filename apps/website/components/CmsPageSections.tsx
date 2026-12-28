@@ -38,7 +38,7 @@ export function CmsSections({ sections }: { sections: PublicWebsiteSection[] }) 
           {s.ctaLabel && href && <a className="mt-5 inline-block rounded-lg bg-lcw-blue px-5 py-3 text-sm font-bold text-white" href={href}>{s.ctaLabel}</a>}
         </div>
         {video ? <CmsVideo key={video} src={video} title={s.heading || 'LCW video'} poster={media && media !== video ? media : undefined} className="aspect-video w-full rounded-xl" /> :
-          media ? <img className="w-full rounded-xl object-cover" src={media} alt={s.mediaAlt || s.heading || ''} loading="lazy" /> : null}
+          media ? <img className="aspect-video w-full rounded-xl bg-slate-100 object-contain" src={media} alt={s.mediaAlt || s.heading || ''} loading="lazy" decoding="async" /> : null}
       </div>
     </section>;
   })}</>;

@@ -1,5 +1,6 @@
 import React from 'react';
 import { LCW_CONTACT } from '../../lib/contact-config';
+import { CookieSettingsButton } from '../../components/CookieConsent';
 
 export default function PrivacyPolicyPage() {
   return (
@@ -94,6 +95,18 @@ export default function PrivacyPolicyPage() {
             Technicians and customers may request data correction or account/data
             deletion by contacting us using the details below.
           </p>
+        </section>
+
+        <section id="cookie-policy" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="text-base font-bold text-lcw-navy">Cookie and browser storage preferences</h2>
+          <p className="mt-2">We store your privacy choices on this device for up to 180 days. Essential website functions and enquiries remain available if you reject optional storage.</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li><strong>Analytics:</strong> If enabled, blog visits are counted through LCW's public website API.</li>
+            <li><strong>Enquiry attribution:</strong> If enabled, referral URLs and campaign parameters may be included with an enquiry. Session storage remembers those details during the browser session.</li>
+            <li><strong>External videos:</strong> If enabled, YouTube content loads only when you request playback. The external provider may receive connection information and use its own storage.</li>
+          </ul>
+          <p className="mt-3">You can change or withdraw optional choices at any time. Previously transmitted information is not removed by changing this preference.</p>
+          <CookieSettingsButton className="mt-3 inline-flex rounded-xl border border-lcw-blue px-4 py-2 font-semibold text-lcw-blue hover:bg-blue-50" />
         </section>
 
         <section>

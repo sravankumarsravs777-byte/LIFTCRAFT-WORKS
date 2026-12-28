@@ -23,9 +23,7 @@ export function BrandLogo({
   const [imgError, setImgError] = useState(false);
 
   if (!imgError) {
-    const src = symbolOnly
-      ? LCW_BRAND.ASSETS.SYMBOL_LOGO
-      : LCW_BRAND.ASSETS.HORIZONTAL_LOGO;
+    const src = symbolOnly ? '/brand/lcw-logo-symbol-small.webp' : '/brand/lcw-logo-horizontal-small.webp';
     const sizeClass = symbolOnly
       ? compact
         ? 'h-8 w-8 object-contain'
@@ -43,6 +41,9 @@ export function BrandLogo({
         <img
           src={src}
           alt={LCW_BRAND.COMPANY_NAME}
+          width={symbolOnly ? 128 : 320}
+          height={symbolOnly ? 128 : 108}
+          decoding="async"
           className={sizeClass}
           onError={() => setImgError(true)}
         />
