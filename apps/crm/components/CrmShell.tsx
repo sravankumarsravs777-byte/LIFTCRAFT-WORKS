@@ -84,8 +84,8 @@ const SIDEBAR_GROUPS: NavGroup[] = [
     title: 'Website CMS (Super Admin)',
     items: [
       { href: '/cms', label: 'Website CMS', icon: 'cms', permission: 'cms.read', superAdminOnly: true },
-      { href: '/portfolio', label: 'Portfolio Projects', icon: 'portfolio', permission: 'portfolio.read', superAdminOnly: true },
-      { href: '/testimonials-cms', label: 'Testimonials & YouTube', icon: 'customers', permission: 'testimonials.read', superAdminOnly: true },
+      { href: '/portfolio', label: 'Installation Gallery', icon: 'portfolio', permission: 'portfolio.read', superAdminOnly: true },
+      { href: '/testimonials-cms', label: 'Customer Stories', icon: 'customers', permission: 'testimonials.read', superAdminOnly: true },
       { href: '/media-library', label: 'Media Library', icon: 'media', permission: 'media.read', superAdminOnly: true },
       { href: '/blog-cms', label: 'Blog CMS', icon: 'blog', permission: 'blog.read', superAdminOnly: true },
       { href: '/seo', label: 'SEO Manager', icon: 'seo', permission: 'seo.read', superAdminOnly: true },

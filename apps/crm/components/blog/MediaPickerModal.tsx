@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MediaFolder, UPLOAD_LIMITS } from '@lcw/shared';
-import { apiFetch, getApiBaseUrl, getStoredTokens } from '../../modules/api-client';
+import { apiFetch, authorizedFetch, getApiBaseUrl } from '../../modules/api-client';
 
 export interface MediaAssetItem {
   _id: string;
@@ -32,6 +32,7 @@ interface MediaPickerModalProps {
   defaultFolder?: MediaFolder;
   defaultMimeGroup?: '' | 'image' | 'video' | 'pdf';
   title?: string;
+  rejectDuplicateUploads?: boolean;
 }
 
 function readImageDimensions(file: File): Promise<{ width?: number; height?: number }> {
@@ -77,6 +78,7 @@ export function MediaPickerModal({
   defaultFolder = MediaFolder.BLOGS,
   defaultMimeGroup = '',
   title = 'Media Library Picker',
+  rejectDuplicateUploads = false,
 }: MediaPickerModalProps) {
   const [items, setItems] = useState<MediaAssetItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -141,7 +143,6 @@ export function MediaPickerModal({
     setUploading(true);
     setUploadError(null);
     try {
-      const { accessToken } = getStoredTokens();
       let lastUploaded: MediaAssetItem | null = null;
       for (const file of files) {
         if (file.size > UPLOAD_LIMITS.MAX_VIDEO_BYTES) {
@@ -152,18 +153,19 @@ export function MediaPickerModal({
         const formData = new FormData();
         formData.append('file', file);
         formData.append('folder', uploadFolder);
+        if (rejectDuplicateUploads) formData.append('rejectDuplicate', 'true');
         formData.append('title', file.name.replace(/\.[^.]+$/, ''));
         if (dims.width) formData.append('width', String(dims.width));
         if (dims.height) formData.append('height', String(dims.height));
         if (durationSeconds) formData.append('durationSeconds', String(durationSeconds));
 
-        const res = await fetch(`${getApiBaseUrl()}/media/upload`, {
+        const res = await authorizedFetch('/media/upload', {
           method: 'POST',
-          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
           body: formData,
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.success === false) {
+          if (res.status === 409) throw new Error('This file already exists. Select the existing media item instead.');
           throw new Error(
             Array.isArray(json.message)
               ? json.message.join(', ')

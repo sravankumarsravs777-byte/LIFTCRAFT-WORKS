@@ -322,14 +322,14 @@ export default function WebsiteCmsPage() {
             icon="apps"
           />
           <StatCard
-            label="Portfolio"
+            label="Installation Gallery"
             value={stats.portfolio.total}
             hint={`${stats.portfolio.published} published`}
             icon="projects"
             href="/portfolio"
           />
           <StatCard
-            label="Testimonials"
+            label="Customer Stories"
             value={stats.testimonials.total}
             hint={`${stats.testimonials.published} approved & live`}
             icon="leads"

@@ -15,8 +15,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
 import {
   apiFetch,
+  authorizedFetch,
   getApiBaseUrl,
-  getStoredTokens,
 } from '../../modules/api-client';
 
 interface PortfolioRow {
@@ -88,7 +88,7 @@ export default function PortfolioManagerPage() {
   const [newVideoUrl, setNewVideoUrl] = useState('');
   const [newVideoCaption, setNewVideoCaption] = useState('');
   const [featured, setFeatured] = useState(true);
-  const [publishNow, setPublishNow] = useState(true);
+  const [publishNow, setPublishNow] = useState(false);
 
   const [pickerTarget, setPickerTarget] = useState<MediaPickerTarget>(null);
   const [deleteTarget, setDeleteTarget] = useState<PortfolioRow | null>(null);
@@ -113,7 +113,7 @@ export default function PortfolioManagerPage() {
     setNewVideoUrl('');
     setNewVideoCaption('');
     setFeatured(true);
-    setPublishNow(true);
+    setPublishNow(false);
     setModalOpen(true);
   }
 
@@ -147,23 +147,34 @@ export default function PortfolioManagerPage() {
     setModalOpen(true);
   }
 
+  const mediaKey = (url: string) => resolveMediaPreviewUrl(url.trim(), apiOrigin).split('#')[0];
+
+  function addGalleryPhoto(url: string, caption: string) {
+    const key = mediaKey(url);
+    if (!key) return;
+    if (key === mediaKey(coverImageUrl) || galleryUrls.some(item => mediaKey(item.url) === key)) {
+      showToast('This photo is already attached to this project.', 'error');
+      return;
+    }
+    setGalleryUrls(prev => [...prev, { url: url.trim(), caption }]);
+  }
+
   async function uploadDirectFile(file: File, target: 'cover' | 'gallery' | 'video') {
     setUploadingMedia(true);
     try {
-      const { accessToken } = getStoredTokens();
       const formData = new FormData();
       formData.append('file', file);
       formData.append('folder', MediaFolder.PORTFOLIO);
+      formData.append('rejectDuplicate', 'true');
       formData.append('title', title.trim() || file.name.replace(/\.[^.]+$/, ''));
 
-      const res = await fetch(`${getApiBaseUrl()}/media/upload`, {
+      const res = await authorizedFetch('/media/upload', {
         method: 'POST',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
         body: formData,
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || json.success === false) {
-        throw new Error(json?.message || 'Upload failed');
+        throw new Error(res.status === 409 ? 'This file already exists. Pick it from the Media Library.' : json?.message || 'Upload failed');
       }
 
       const publicUrl = json.data?.publicUrl as string;
@@ -173,10 +184,7 @@ export default function PortfolioManagerPage() {
         setCoverImageUrl(publicUrl);
         showToast('Cover photo uploaded & attached', 'success');
       } else if (target === 'gallery') {
-        setGalleryUrls((prev) => [
-          ...prev,
-          { url: publicUrl, caption: title.trim() || file.name.replace(/\.[^.]+$/, '') },
-        ]);
+        addGalleryPhoto(publicUrl, title.trim() || file.name.replace(/\.[^.]+$/, ''));
         showToast('Project photo uploaded to gallery', 'success');
       } else if (target === 'video') {
         setVideoItems((prev) => [
@@ -211,6 +219,13 @@ export default function PortfolioManagerPage() {
       const nextStatus = publishNow
         ? WebsiteContentStatus.PUBLISHED
         : WebsiteContentStatus.DRAFT;
+      const seen = new Set([mediaKey(coverImageUrl)]);
+      const distinctGallery = galleryUrls.filter(g => {
+        const key = mediaKey(g.url);
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
 
       const payload = {
         title,
@@ -218,8 +233,8 @@ export default function PortfolioManagerPage() {
         category: formCategory,
         location,
         description,
-        coverImageUrl: coverImageUrl || undefined,
-        galleryItems: galleryUrls.map((g, idx) => ({
+        coverImageUrl: coverImageUrl.trim(),
+        galleryItems: distinctGallery.map((g, idx) => ({
           url: g.url,
           caption: g.caption,
           sortOrder: idx,
@@ -596,10 +611,7 @@ export default function PortfolioManagerPage() {
                 type="button"
                 onClick={() => {
                   if (!newGalleryUrl.trim()) return;
-                  setGalleryUrls((p) => [
-                    ...p,
-                    { url: newGalleryUrl.trim(), caption: newGalleryCaption.trim() },
-                  ]);
+                  addGalleryPhoto(newGalleryUrl, newGalleryCaption.trim());
                   setNewGalleryUrl('');
                   setNewGalleryCaption('');
                 }}
@@ -619,9 +631,7 @@ export default function PortfolioManagerPage() {
                     alt=""
                     className="h-8 w-10 rounded object-cover"
                   />
-                  <span className="truncate">
-                    {idx + 1}. {g.caption || g.url}
-                  </span>
+                  <input aria-label={`Photo ${idx + 1} caption`} value={g.caption} onChange={e => setGalleryUrls(prev => prev.map((item, i) => i === idx ? { ...item, caption: e.target.value } : item))} placeholder={`Photo ${idx + 1} caption`} className="min-w-0 rounded border border-slate-200 px-2 py-1 text-xs" />
                 </div>
                 <div className="flex shrink-0 gap-1">
                   <button
@@ -782,6 +792,7 @@ export default function PortfolioManagerPage() {
         open={Boolean(pickerTarget)}
         onClose={() => setPickerTarget(null)}
         defaultFolder={MediaFolder.PORTFOLIO}
+        rejectDuplicateUploads
         defaultMimeGroup={pickerTarget === 'video' ? 'video' : 'image'}
         title={
           pickerTarget === 'video'
@@ -792,10 +803,7 @@ export default function PortfolioManagerPage() {
           if (pickerTarget === 'cover') {
             setCoverImageUrl(asset.publicUrl);
           } else if (pickerTarget === 'gallery') {
-            setGalleryUrls((p) => [
-              ...p,
-              { url: asset.publicUrl, caption: asset.caption || asset.title },
-            ]);
+            addGalleryPhoto(asset.publicUrl, asset.caption || asset.title);
           } else if (pickerTarget === 'video') {
             setVideoItems((p) => [
               ...p,

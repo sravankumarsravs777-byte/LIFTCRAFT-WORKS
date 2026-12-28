@@ -62,7 +62,7 @@ export function Footer() {
             </li>
             <li>
               <Link href="/testimonials" className="transition-colors hover:text-blue-300">
-                Video Testimonials
+                Customer Stories
               </Link>
             </li>
             <li>

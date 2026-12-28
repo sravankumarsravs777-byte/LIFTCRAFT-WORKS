@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { safeCmsUrl } from '@lcw/shared';
 import { CmsVideo } from '../components/CmsVideo';
 import { CmsSections, usePublishedPage } from '../components/CmsPageSections';
@@ -11,7 +11,7 @@ import { ImageGallerySection } from '../components/ImageGallerySection';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { VideoTestimonialsSection } from '../components/VideoTestimonialsSection';
 import { TechnicianShowcase } from '../components/TechnicianShowcase';
-import { getPublishedPortfolio, getPublishedTestimonials, resolveCmsMediaUrl, PublicPortfolioProject, PublicTestimonial } from '../lib/cms-api';
+import { readPublishedPortfolio, readPublishedTestimonials, resolveCmsMediaUrl, PublicPortfolioProject, PublicTestimonial } from '../lib/cms-api';
 import { LCW_CONTACT } from '../lib/contact-config';
 import type { GalleryMediaItem } from '../lib/gallery-data';
 import { SERVICE_PAGES } from '../lib/services-data';
@@ -35,7 +35,7 @@ const quality = [
   { title: 'Quality equipment', description: 'Solutions selected for each project.' },
   { title: 'Reliable support', description: 'Maintenance and AMC options.' },
 ];
-const process = ['Consultation', 'Planning & design', 'Installation', 'Maintenance & support'];
+const workflowSteps = ['Consultation', 'Planning & design', 'Installation', 'Maintenance & support'];
 const sectors = ['Residential', 'Commercial', 'Healthcare', 'Industrial', 'Hospitality', 'Education & retail'];
 const isVideo = (url?: string) => Boolean(url && /\.(mp4|webm|mov)(?:[?#]|$)/i.test(url));
 
@@ -51,25 +51,29 @@ export default function HomePage() {
   const about = sections.get('about');
   const faq = sections.get('faqs');
   const cta = sections.get('cta');
-  const steps = sections.get('process')?.items?.slice(0, 4).map(i => i.label) || process;
+  const steps = sections.get('process')?.items?.slice(0, 4).map(i => i.label) || workflowSteps;
   const industries = sections.get('sectors')?.items?.map(i => i.label) || sectors;
   const capabilityItems = sections.get('capabilities')?.items;
   const [projects, setProjects] = useState<PublicPortfolioProject[]>([]);
   const [stories, setStories] = useState<PublicTestimonial[]>([]);
-  const [loadingProjects, setLoadingProjects] = useState(false);
-  const [loadingTestimonials, setLoadingTestimonials] = useState(false);
-  const [projectsRequested, setProjectsRequested] = useState(false);
-  const [storiesRequested, setStoriesRequested] = useState(false);
-  async function loadProjects() {
-    setLoadingProjects(true);
-    try { setProjects(await getPublishedPortfolio(undefined, 6)); setProjectsRequested(true); }
-    finally { setLoadingProjects(false); }
-  }
-  async function loadStories() {
-    setLoadingTestimonials(true);
-    try { setStories(await getPublishedTestimonials(undefined, 3)); setStoriesRequested(true); }
-    finally { setLoadingTestimonials(false); }
-  }
+  const [projectsState, setProjectsState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const [storiesState, setStoriesState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  // A page entry/refresh reads published CMS content once. No timer, polling,
+  // focus-triggered refetch, draft reads or automatic writes.
+  useEffect(() => {
+    let active = true;
+    void readPublishedPortfolio(undefined, 6).then(rows => {
+      if (!active) return;
+      setProjects(rows ?? []);
+      setProjectsState(rows === null ? 'unavailable' : 'ready');
+    });
+    void readPublishedTestimonials(undefined, 3).then(rows => {
+      if (!active) return;
+      setStories(rows ?? []);
+      setStoriesState(rows === null ? 'unavailable' : 'ready');
+    });
+    return () => { active = false; };
+  }, []);
   const media = resolveCmsMediaUrl(hero?.mediaUrl);
   const heroImage = media && !isVideo(media) ? media : '/images/hero-elevator.jpg';
   const heroVideo = resolveCmsMediaUrl(hero?.videoUrl) || (isVideo(media) ? media : undefined);
@@ -142,17 +146,14 @@ export default function HomePage() {
 
     <section id="projects" className="bg-slate-50 py-14 lg:py-16">
       <div className={sectionInner}>
-        <ImageGallerySection heading={gallery?.heading || portfolio?.heading || 'Engineering & installation gallery'} subtitle={gallery?.body || 'Project and installation photography.'} liveProjects={projects} referenceItems={references} excludedSources={excludedImages} maxItems={9} />
+        <ImageGallerySection heading={gallery?.heading || portfolio?.heading || 'Engineering & installation gallery'} subtitle={gallery?.body || 'Project and installation photography.'} liveProjects={projects} contentState={projectsState} referenceItems={references} excludedSources={excludedImages} maxItems={9} />
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <button type="button" disabled={loadingProjects} onClick={loadProjects} className={secondary}>{loadingProjects ? 'Loading…' : projectsRequested ? 'Refresh projects' : 'Load recent projects'}</button>
           <Link href="/projects" className="text-sm font-semibold text-lcw-blue hover:underline">View projects →</Link>
         </div>
       </div>
     </section>
-    <section className={sectionInner + ' py-10'}>
-      <div className="flex flex-wrap items-center justify-between gap-4"><h2 className={heading}>{testimonials?.heading || 'Customer stories'}</h2><button className={secondary} type="button" disabled={loadingTestimonials} onClick={loadStories}>{loadingTestimonials ? 'Loading…' : storiesRequested ? 'Refresh stories' : 'Load customer stories'}</button></div>
-      {storiesRequested && stories.length === 0 && <p className="mt-4 text-sm text-slate-500">No published stories available.</p>}
-      <VideoTestimonialsSection maxItems={3} heading={testimonials?.heading || 'Customer video testimonials'} subtitle={testimonials?.body} liveTestimonials={stories} hideWhenEmpty showViewAllLink />
+    <section id="customer-stories" className={sectionInner + ' py-10'}>
+      <VideoTestimonialsSection maxItems={3} heading={testimonials?.heading || 'Customer stories'} subtitle={testimonials?.body || 'Feedback from our customers.'} liveTestimonials={stories} contentState={storiesState} compact showFilters={false} showViewAllLink />
     </section>
     <CmsSections sections={(page?.sections || []).filter(s => s.key.startsWith('custom-') || (!['hero', 'gallery', 'technician-app'].includes(s.key) && !s.key.startsWith('card-') && (s.videoUrl || s.mediaUrl))).map(s => s.key.startsWith('custom-') ? s : { ...s, heading: undefined, subheading: undefined, body: undefined, items: undefined, ctaHref: undefined, ctaLabel: undefined })} />
     <section className={sectionInner + ' grid gap-8 border-t border-slate-200 py-14 lg:grid-cols-2 lg:items-start'}>

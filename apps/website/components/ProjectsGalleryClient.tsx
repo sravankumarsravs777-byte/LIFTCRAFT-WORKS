@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CmsVideo } from './CmsVideo';
 import { BusinessDivision, LCW_BRAND } from '@lcw/shared';
 import {
-  getPublishedPortfolio,
+  readPublishedPortfolio,
   PublicPortfolioProject,
   resolveCmsMediaUrl,
 } from '../lib/cms-api';
@@ -54,19 +54,17 @@ export function ProjectsGalleryClient({
   const [activeProject, setActiveProject] = useState<CombinedProjectCard | null>(
     null,
   );
-  const [loadingProjects, setLoadingProjects] = useState(false);
+  const [readState, setReadState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
 
   useEffect(() => {
-    setLiveProjects(cmsProjects);
-  }, [cmsProjects]);
-
-  async function refreshProjects() {
-    setLoadingProjects(true);
-    try {
-      const rows = await getPublishedPortfolio();
-      if (Array.isArray(rows)) setLiveProjects(rows);
-    } finally { setLoadingProjects(false); }
-  }
+    let active = true;
+    void readPublishedPortfolio().then(rows => {
+      if (!active) return;
+      setLiveProjects(rows ?? []);
+      setReadState(rows === null ? 'unavailable' : 'ready');
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!activeProject) return;
@@ -122,7 +120,6 @@ export function ProjectsGalleryClient({
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={refreshProjects} disabled={loadingProjects} className="min-h-[42px] rounded-full border border-lcw-blue px-4 py-2 text-xs font-bold text-lcw-blue">{loadingProjects ? 'Loading…' : 'Refresh projects'}</button>
         {DIVISION_FILTERS.map((div) => (
           <button
             key={div}
@@ -139,7 +136,9 @@ export function ProjectsGalleryClient({
         ))}
       </div>
 
-      {filtered.length === 0 ? (
+      {readState !== 'ready' ? (
+        <p role="status" className="mt-8 text-sm text-slate-600">{readState === 'loading' ? 'Loading published projects…' : 'Projects are temporarily unavailable. Refresh this page to try again.'}</p>
+      ) : filtered.length === 0 ? (
         <div className="mt-8 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-lcw-white px-6 py-12 text-center shadow-sm">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-lcw-bg p-2">
             <img

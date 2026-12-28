@@ -15,8 +15,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { useServerTable } from '../../hooks/usePaginatedQuery';
 import {
   apiFetch,
+  authorizedFetch,
   getApiBaseUrl,
-  getStoredTokens,
 } from '../../modules/api-client';
 
 interface TestimonialRow {
@@ -30,6 +30,7 @@ interface TestimonialRow {
   quote: string;
   videoUrl?: string;
   thumbnailUrl?: string;
+  photoUrl?: string;
   captionsVtt?: string;
   consentApproved: boolean;
   featured: boolean;
@@ -109,7 +110,7 @@ export default function TestimonialsCmsPage() {
     setProjectReference(row.projectReference || '');
     setQuote(row.quote);
     setVideoUrl(row.videoUrl || '');
-    setThumbnailUrl(row.thumbnailUrl || '');
+    setThumbnailUrl(row.photoUrl || row.thumbnailUrl || '');
     setCaptionsVtt(row.captionsVtt || '');
     setConsentApproved(Boolean(row.consentApproved));
     setFeatured(Boolean(row.featured));
@@ -120,23 +121,22 @@ export default function TestimonialsCmsPage() {
   async function uploadDirectFile(file: File, target: 'video' | 'thumbnail') {
     setUploading(true);
     try {
-      const { accessToken } = getStoredTokens();
       const formData = new FormData();
       formData.append('file', file);
       formData.append('folder', MediaFolder.TESTIMONIALS);
+      formData.append('rejectDuplicate', 'true');
       formData.append(
         'title',
         customerDisplayName.trim() || file.name.replace(/\.[^.]+$/, ''),
       );
 
-      const res = await fetch(`${getApiBaseUrl()}/media/upload`, {
+      const res = await authorizedFetch('/media/upload', {
         method: 'POST',
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
         body: formData,
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || json.success === false) {
-        throw new Error(json?.message || 'Upload failed');
+        throw new Error(res.status === 409 ? 'This file already exists. Pick it from the Media Library.' : json?.message || 'Upload failed');
       }
       const publicUrl = json.data?.publicUrl as string;
       if (!publicUrl) throw new Error('Missing uploaded media URL');
@@ -146,7 +146,7 @@ export default function TestimonialsCmsPage() {
         showToast('Customer video uploaded & attached', 'success');
       } else {
         setThumbnailUrl(publicUrl);
-        showToast('Thumbnail image uploaded & attached', 'success');
+        showToast('Story photo uploaded & attached', 'success');
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Upload failed', 'error');
@@ -163,14 +163,16 @@ export default function TestimonialsCmsPage() {
         category,
         customerDisplayName,
         serviceCategory,
-        projectReference: projectReference || undefined,
-        projectLocation: projectLocation || undefined,
+        projectReference: projectReference.trim(),
+        projectLocation: projectLocation.trim(),
         quote,
-        videoUrl: videoUrl || undefined,
-        thumbnailUrl: thumbnailUrl || undefined,
-        captionsVtt: captionsVtt || undefined,
+        videoUrl: videoUrl.trim(),
+        photoUrl: thumbnailUrl.trim(),
+        thumbnailUrl: thumbnailUrl.trim(),
+        captionsVtt: captionsVtt.trim(),
         consentApproved,
         featured,
+        ...((!consentApproved || (editingId && canApprove && !publishNow)) ? { status: WebsiteContentStatus.DRAFT } : {}),
       };
 
       let targetId = editingId;
@@ -196,7 +198,7 @@ export default function TestimonialsCmsPage() {
             featured,
           }),
         });
-        showToast('Testimonial saved & published LIVE to Website Front Page!', 'success');
+        showToast('Customer story published. It appears on the next website visit or refresh.', 'success');
       } else {
         showToast(
           editingId ? 'Testimonial updated' : 'Testimonial saved to review queue',
@@ -215,14 +217,21 @@ export default function TestimonialsCmsPage() {
 
   async function handleApproval(row: TestimonialRow, publish: boolean) {
     try {
-      await apiFetch(`/cms/testimonials/${row._id}/approve`, {
-        method: 'POST',
-        body: JSON.stringify({
-          consentApproved: publish ? true : row.consentApproved,
-          publish,
-          featured: row.featured,
-        }),
-      });
+      if (publish) {
+        if (!canApprove || !row.consentApproved) throw new Error('Record customer consent before publishing.');
+        await apiFetch(`/cms/testimonials/${row._id}/approve`, {
+          method: 'POST',
+          body: JSON.stringify({ consentApproved: row.consentApproved, publish: true, featured: row.featured }),
+        });
+      } else {
+        // The existing approval endpoint does not necessarily clear a published
+        // status when publish=false and consent is still valid. Explicitly unpublish.
+        if (!canWrite) throw new Error('Write permission is required to unpublish.');
+        await apiFetch(`/cms/testimonials/${row._id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: WebsiteContentStatus.UNPUBLISHED }),
+        });
+      }
       showToast(
         publish
           ? `${row.testimonialCode} approved & live on Website Front Page`
@@ -253,12 +262,12 @@ export default function TestimonialsCmsPage() {
       header: 'Customer & Service',
       render: (r) => (
         <div className="flex items-center gap-3">
-          {r.thumbnailUrl && (
+          {(r.photoUrl || r.thumbnailUrl) && (
             <img
               src={
-                r.thumbnailUrl.startsWith('/api/')
-                  ? `${apiOrigin}${r.thumbnailUrl}`
-                  : r.thumbnailUrl
+                (r.photoUrl || r.thumbnailUrl || '').startsWith('/api/')
+                  ? `${apiOrigin}${r.photoUrl || r.thumbnailUrl}`
+                  : r.photoUrl || r.thumbnailUrl
               }
               alt=""
               className="h-11 w-14 shrink-0 rounded-lg border border-slate-200 object-cover"
@@ -321,11 +330,13 @@ export default function TestimonialsCmsPage() {
               <button
                 type="button"
                 onClick={() => handleApproval(r, true)}
-                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                disabled={!r.consentApproved}
+                title={!r.consentApproved ? 'Record customer consent in Edit first' : undefined}
+                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white disabled:opacity-50"
               >
                 Approve &amp; Publish
               </button>
-            ) : (
+            ) : canWrite ? (
               <button
                 type="button"
                 onClick={() => handleApproval(r, false)}
@@ -333,7 +344,7 @@ export default function TestimonialsCmsPage() {
               >
                 Unpublish
               </button>
-            ))}
+            ) : null)}
           {canWrite && (
             <button
               type="button"
@@ -351,8 +362,8 @@ export default function TestimonialsCmsPage() {
   return (
     <CrmShell
       superAdminOnly
-      title="Video Testimonials Manager"
-      subtitle="Upload real customer testimonial videos (MP4/WebM) & photos directly — approved stories update the Website Front Page in real time"
+      title="Customer Stories Manager"
+      subtitle="Add customer feedback, a photo and optional video. Approved stories appear on the website when visitors open or refresh it."
       actions={
         canWrite && (
           <button
@@ -360,7 +371,7 @@ export default function TestimonialsCmsPage() {
             onClick={openCreateModal}
             className="rounded-xl bg-lcw-orange px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#E67C00]"
           >
-            + Add Customer Testimonial
+            + Add Customer Story
           </button>
         )
       }
@@ -368,7 +379,7 @@ export default function TestimonialsCmsPage() {
       <DataTable
         columns={columns}
         rowKey={(r) => r._id}
-        emptyMessage="No customer testimonials added yet. Click '+ Add Customer Testimonial' to upload a video & publish live."
+        emptyMessage="No customer stories yet. Add a story, photo and customer consent, then publish."
         {...testimonialsTable.tableProps}
         toolbar={
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -408,7 +419,7 @@ export default function TestimonialsCmsPage() {
 
       <Modal
         open={modalOpen}
-        title={editingId ? 'Edit Customer Testimonial' : 'Add Customer Testimonial'}
+        title={editingId ? 'Edit Customer Story' : 'Add Customer Story'}
         onClose={() => setModalOpen(false)}
       >
         <form onSubmit={handleSave} className="space-y-3 text-xs">
@@ -463,7 +474,7 @@ export default function TestimonialsCmsPage() {
           {/* Video Upload + Media Picker */}
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-bold text-lcw-navy">Customer Video (MP4 / WebM)</p>
+              <p className="font-bold text-lcw-navy">Customer Video (Optional)</p>
               <div className="flex gap-2">
                 <label className="cursor-pointer rounded-lg bg-lcw-blue px-3 py-1.5 text-[11px] font-bold text-white">
                   {uploading ? 'Uploading...' : '+ Upload Video'}
@@ -499,7 +510,7 @@ export default function TestimonialsCmsPage() {
           {/* Thumbnail Upload + Picker */}
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-bold text-lcw-navy">Thumbnail / Poster Photo</p>
+              <p className="font-bold text-lcw-navy">Customer / Project Photo</p>
               <div className="flex gap-2">
                 <label className="cursor-pointer rounded-lg bg-lcw-navy px-3 py-1.5 text-[11px] font-bold text-white">
                   + Upload Photo
@@ -528,7 +539,7 @@ export default function TestimonialsCmsPage() {
               <input
                 value={thumbnailUrl}
                 onChange={(e) => setThumbnailUrl(e.target.value)}
-                placeholder="Thumbnail Image URL"
+                placeholder="Story Photo URL"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
               />
               <input
@@ -545,7 +556,7 @@ export default function TestimonialsCmsPage() {
               <input
                 type="checkbox"
                 checked={consentApproved}
-                onChange={(e) => setConsentApproved(e.target.checked)}
+                onChange={(e) => { setConsentApproved(e.target.checked); if (!e.target.checked) setPublishNow(false); }}
               />
               Customer gave explicit written/recorded consent to publish this testimonial
             </label>
@@ -593,11 +604,12 @@ export default function TestimonialsCmsPage() {
         open={Boolean(pickerTarget)}
         onClose={() => setPickerTarget(null)}
         defaultFolder={MediaFolder.TESTIMONIALS}
+        rejectDuplicateUploads
         defaultMimeGroup={pickerTarget === 'video' ? 'video' : 'image'}
         title={
           pickerTarget === 'video'
             ? 'Select or Upload Customer Video'
-            : 'Select or Upload Thumbnail Photo'
+            : 'Select or Upload Story Photo'
         }
         onSelect={(asset) => {
           if (pickerTarget === 'video') {

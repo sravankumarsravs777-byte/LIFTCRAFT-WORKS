@@ -19,6 +19,7 @@ interface ImageGallerySectionProps {
   liveProjects?: PublicPortfolioProject[];
   referenceItems?: GalleryMediaItem[];
   excludedSources?: string[];
+  contentState?: 'loading' | 'ready' | 'unavailable';
 }
 
 interface ExtendedGalleryItem extends GalleryMediaItem {
@@ -57,6 +58,7 @@ export function ImageGallerySection({
   liveProjects,
   referenceItems,
   excludedSources = [],
+  contentState = 'ready',
 }: ImageGallerySectionProps) {
   const [division, setDivision] = useState<'all' | MediaDivision>(
     initialDivision,
@@ -89,7 +91,7 @@ export function ImageGallerySection({
         });
       }
 
-      for (const [idx, g] of (proj.galleryItems || []).entries()) {
+      for (const [idx, g] of [...(proj.galleryItems || [])].sort((a, b) => a.sortOrder - b.sortOrder).entries()) {
         const resolved = resolveCmsMediaUrl(g.url);
         if (!resolved || resolved === coverUrl) continue;
         out.push({
@@ -133,11 +135,14 @@ export function ImageGallerySection({
       ...(referenceItems ?? GALLERY_ITEMS).map((item) => ({ ...item, mediaKind: 'image' as const })),
     ];
     // Keep the actual project copy first and prevent repeated illustrative photos.
-    const excluded = new Set(excludedSources);
+    const mediaKey = (source: string) => source.trim().split('#')[0];
+    const excluded = new Set(excludedSources.map(mediaKey));
     const seen = new Set<string>();
     const unique = merged.filter(item => {
-      const key = item.src.trim().split('#')[0];
-      if (seen.has(key) || (!item.isActualProject && excluded.has(item.src))) return false;
+      const key = mediaKey(item.src);
+      // Do not present service/hero stock assets as real installations, even
+      // if someone accidentally attaches one to a published project.
+      if (!key || seen.has(key) || excluded.has(key)) return false;
       seen.add(key);
       return true;
     });
@@ -199,7 +204,9 @@ export function ImageGallerySection({
           </div>
         )}
       </div>
-      {visibleItems.length === 0 && <p className="mt-6 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">No published project or reference media in this category yet.</p>}
+      {contentState === 'loading' && <p role="status" className="mt-6 text-sm text-slate-500">Loading published installations…</p>}
+      {contentState === 'unavailable' && <p role="status" className="mt-6 text-sm text-slate-500">Project photography is temporarily unavailable. Refresh this page to try again.</p>}
+      {contentState === 'ready' && visibleItems.length === 0 && <p className="mt-6 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">No published project media in this category yet.</p>}
 
       <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {visibleItems.map((item) => (
