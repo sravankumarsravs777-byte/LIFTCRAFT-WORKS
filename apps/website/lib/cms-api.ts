@@ -143,7 +143,9 @@ const publicCmsInFlight = new Map<string, Promise<unknown>>();
 
 async function requestPublicCms(path: string): Promise<unknown> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
+  // Published media can require a cold-start database read. One bounded request,
+  // not retry/polling, gives the public page a chance to distinguish empty from offline.
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const response = await fetch(`${API_BASE}${path}`, {
       ...(typeof window !== 'undefined' ? { cache: 'no-store' as RequestCache } : {}),
@@ -186,24 +188,42 @@ export async function getPublishedPortfolio(
   category?: BusinessDivision,
   limit?: number,
 ): Promise<PublicPortfolioProject[]> {
+  return (await readPublishedPortfolio(category, limit)) ?? [];
+}
+
+/** null means unavailable, [] means the CMS has no published projects. */
+export async function readPublishedPortfolio(
+  category?: BusinessDivision,
+  limit?: number,
+): Promise<PublicPortfolioProject[] | null> {
   const params = [category ? `category=${encodeURIComponent(category)}` : '', limit ? `limit=${encodeURIComponent(String(limit))}` : ''].filter(Boolean);
   const qs = params.length ? `?${params.join('&')}` : '';
-  return fetchPublicCms<PublicPortfolioProject[]>(
+  const result = await fetchPublicCms<PublicPortfolioProject[] | null>(
     `/public/cms/portfolio${qs}`,
-    [],
+    null,
   );
+  return Array.isArray(result) ? result : null;
 }
 
 export async function getPublishedTestimonials(
   category?: TestimonialCategory,
   limit?: number,
 ): Promise<PublicTestimonial[]> {
+  return (await readPublishedTestimonials(category, limit)) ?? [];
+}
+
+/** Only the public, consent-approved CMS projection is read. */
+export async function readPublishedTestimonials(
+  category?: TestimonialCategory,
+  limit?: number,
+): Promise<PublicTestimonial[] | null> {
   const params = [category ? `category=${encodeURIComponent(category)}` : '', limit ? `limit=${encodeURIComponent(String(limit))}` : ''].filter(Boolean);
   const qs = params.length ? `?${params.join('&')}` : '';
-  return fetchPublicCms<PublicTestimonial[]>(
+  const result = await fetchPublicCms<PublicTestimonial[] | null>(
     `/public/cms/testimonials${qs}`,
-    [],
+    null,
   );
+  return Array.isArray(result) ? result : null;
 }
 
 export async function getPublishedBlogCategories(): Promise<

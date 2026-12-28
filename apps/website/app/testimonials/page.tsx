@@ -8,16 +8,16 @@ import { LCW_CONTACT } from '../../lib/contact-config';
 export const dynamic = 'force-static';
 
 export const metadata: Metadata = {
-  title: 'Customer Video Testimonials | LIFTCRAFT WORKS',
+  title: 'Customer Stories | LIFTCRAFT WORKS',
   description:
-    'Watch verified customer video feedback across LIFTCRAFT WORKS Lift & Elevator installations, CCTV & Security systems, and Electrical Services in Hyderabad & Telangana.',
+    'Read approved customer feedback, photos and video stories across elevator installations, CCTV and electrical services in Hyderabad and Telangana.',
   alternates: {
     canonical: `${LCW_CONTACT.website}/testimonials`,
   },
   openGraph: {
-    title: 'Customer Video Testimonials | LIFTCRAFT WORKS',
+    title: 'Customer Stories | LIFTCRAFT WORKS',
     description:
-      'Authentic project video reviews across Lifts & Elevators, CCTV & Security Systems, and Electrical Services.',
+      'Approved customer feedback, photos and videos across our engineering services.',
     url: `${LCW_CONTACT.website}/testimonials`,
     siteName: LCW_CONTACT.companyName,
   },
@@ -28,25 +28,24 @@ export default function TestimonialsPage() {
 
   return (
     <div className="bg-lcw-bg text-lcw-navy">
-      <section className="bg-lcw-navy py-14 text-lcw-white">
+      <section className="lcw-subpage-hero bg-lcw-navy py-14 text-lcw-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <Breadcrumbs
             tone="dark"
             items={[
               { label: 'Home', href: '/' },
-              { label: 'Customer Video Testimonials' },
+              { label: 'Customer Stories' },
             ]}
           />
           <p className="mt-5 text-xs font-bold uppercase tracking-widest text-blue-300">
             Client Stories &amp; Site Walkthroughs
           </p>
           <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">
-            Customer Video Testimonials
+            Customer Stories
           </h1>
           <p className="mt-3 max-w-2xl text-base text-slate-300">
-            Filter video stories across our three engineering divisions: Lifts &amp; Elevators,
-            CCTV &amp; Security Systems, and Electrical Services. Authentic recordings published in
-            the CRM appear automatically here in real time.
+            Customer feedback, project photographs and optional video reviews across Lifts &amp; Elevators,
+            CCTV &amp; Security Systems and Electrical Services.
           </p>
         </div>
       </section>

@@ -1,5 +1,7 @@
 'use client';
 
+import { ATTRIBUTION_KEY, readCookieConsent } from './cookie-consent';
+
 export interface WebsiteEnquiryAttribution {
   websitePage?: string;
   landingPage?: string;
@@ -12,7 +14,7 @@ export interface WebsiteEnquiryAttribution {
   utmTerm?: string;
 }
 
-const SESSION_ATTR_KEY = 'lcw_site_attribution_v1';
+const SESSION_ATTR_KEY = ATTRIBUTION_KEY;
 
 /**
  * Captures real page, landing page, referrer, and UTM attribution when present
@@ -26,6 +28,7 @@ export function captureWebsiteAttribution(
   }
 
   const websitePage = window.location.pathname || undefined;
+  if (!readCookieConsent()?.attribution) return { websitePage, enquiryForm };
   let stored: WebsiteEnquiryAttribution = {};
 
   try {

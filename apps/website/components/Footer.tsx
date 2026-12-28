@@ -2,20 +2,15 @@ import Link from 'next/link';
 import React from 'react';
 import { LCW_CONTACT } from '../lib/contact-config';
 import { BrandLogo } from './BrandLogo';
+import { CookieSettingsButton } from './CookieConsent';
 
 const FOOTER_HIGHLIGHT_SERVICES = [
   { slug: 'passenger-elevators', title: 'Passenger Elevators' },
   { slug: 'home-elevators', title: 'Home Elevators' },
   { slug: 'hospital-elevators', title: 'Hospital Elevators' },
   { slug: 'goods-elevators', title: 'Goods Elevators' },
-  { slug: 'elevator-amc-services', title: 'Elevator AMC Services' },
-  { slug: 'elevator-modernization', title: 'Elevator Modernization' },
-  { slug: 'cctv-camera-installation', title: 'CCTV Camera Installation' },
-  { slug: 'ip-camera-systems', title: 'IP Camera Systems' },
-  { slug: 'access-control-systems', title: 'Access Control Systems' },
-  { slug: 'residential-electrical-services', title: 'Residential Electrical' },
-  { slug: 'commercial-electrical-services', title: 'Commercial Electrical' },
-  { slug: 'electrical-safety-inspection', title: 'Electrical Safety Audits' },
+  { slug: 'cctv-security', title: 'CCTV & Security' },
+  { slug: 'electrical-services', title: 'Electrical Services' },
 ];
 
 export function Footer() {
@@ -26,24 +21,8 @@ export function Footer() {
         <div>
           <BrandLogo variant="dark" />
           <p className="mt-4 text-sm leading-relaxed text-slate-300">
-            {LCW_CONTACT.companyName} delivers integrated building engineering
-            solutions with disciplined field safety, technical quality, and
-            lifecycle AMC support across {LCW_CONTACT.address}.
+            Elevators, security and electrical solutions for modern buildings.
           </p>
-          <ul className="mt-4 space-y-1.5 text-xs font-semibold text-slate-200">
-            <li className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
-              Lifts &amp; Elevators
-            </li>
-            <li className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
-              CCTV &amp; Security Systems
-            </li>
-            <li className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
-              Electrical Services
-            </li>
-          </ul>
         </div>
 
         {/* Column 2 — Quick Navigation */}
@@ -84,7 +63,7 @@ export function Footer() {
             </li>
             <li>
               <Link href="/testimonials" className="transition-colors hover:text-blue-300">
-                Video Testimonials
+                Customer Stories
               </Link>
             </li>
             <li>
@@ -190,6 +169,7 @@ export function Footer() {
             <Link href="/privacy-policy" className="transition-colors hover:text-blue-300">
               Privacy Policy
             </Link>
+            <CookieSettingsButton className="transition-colors hover:text-blue-300 underline-offset-2 hover:underline" />
             <Link
               href="/terms-and-conditions"
               className="transition-colors hover:text-blue-300"

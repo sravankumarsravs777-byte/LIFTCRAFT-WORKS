@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CmsVideo } from './CmsVideo';
 import { LCW_BRAND, TestimonialCategory } from '@lcw/shared';
 import {
-  getPublishedTestimonials,
+  readPublishedTestimonials,
   PublicTestimonial,
   resolveCmsMediaUrl,
 } from '../lib/cms-api';
@@ -21,6 +21,8 @@ interface VideoTestimonialsSectionProps {
   hideWhenEmpty?: boolean;
   showViewAllLink?: boolean;
   wrapSection?: boolean;
+  compact?: boolean;
+  contentState?: 'loading' | 'ready' | 'unavailable';
 }
 
 const CATEGORY_TABS: Array<{ key: 'all' | MediaDivision; label: string }> = [
@@ -33,25 +35,13 @@ const CATEGORY_TABS: Array<{ key: 'all' | MediaDivision; label: string }> = [
 function TestimonialVideoCard({ item }: { item: VideoTestimonialItem }) {
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm">
-      <div className="relative aspect-video w-full overflow-hidden bg-lcw-navy">
+      {(item.videoSrc || item.posterSrc) && <div className="relative aspect-video w-full overflow-hidden bg-slate-100">
         {item.videoSrc ? (
           <CmsVideo key={item.videoSrc} src={item.videoSrc} poster={item.posterSrc} captions={item.captionsSrc} title={item.title} className="h-full w-full" />
         ) : (
-          <div className="relative flex h-full w-full items-center justify-center bg-lcw-navy p-6 text-center text-white">
-            {item.posterSrc && (
-              <img
-                src={item.posterSrc}
-                alt={item.title}
-                loading="lazy"
-                className="absolute inset-0 h-full w-full object-cover opacity-35"
-              />
-            )}
-            <div className="relative z-10 rounded-full bg-lcw-navy/80 px-4 py-1.5 text-xs font-bold text-white backdrop-blur-sm">
-              {item.serviceCategory}
-            </div>
-          </div>
+          <img src={item.posterSrc} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
         )}
-      </div>
+      </div>}
 
       <div className="flex flex-1 flex-col justify-between p-5">
         <div>
@@ -61,17 +51,12 @@ function TestimonialVideoCard({ item }: { item: VideoTestimonialItem }) {
           <h3 className="mt-1 text-base font-bold text-lcw-navy">
             {item.title}
           </h3>
-          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+          <blockquote className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-slate-700">
             {item.feedbackSummary}
-          </p>
+          </blockquote>
         </div>
 
-        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] font-semibold text-slate-500">
-          <span>{item.divisionLabel}</span>
-          {item.projectLocation && (
-            <span className="text-lcw-navy">{item.projectLocation}</span>
-          )}
-        </div>
+        {item.projectLocation && <p className="mt-4 border-t border-slate-100 pt-3 text-xs font-semibold text-slate-500">{item.projectLocation}</p>}
       </div>
     </article>
   );
@@ -99,17 +84,17 @@ function mapCmsTestimonial(t: PublicTestimonial): VideoTestimonialItem {
     serviceCategory: t.serviceCategory,
     feedbackSummary: t.quote,
     projectLocation: t.projectLocation,
-    status: t.videoUrl ? 'published' : 'placeholder',
+    status: 'published',
     expectedFolder: `/public/media/testimonials/${division}/`,
     videoSrc: resolveCmsMediaUrl(t.videoUrl),
-    posterSrc: resolveCmsMediaUrl(t.thumbnailUrl || t.photoUrl),
+    posterSrc: resolveCmsMediaUrl(t.photoUrl) || resolveCmsMediaUrl(t.thumbnailUrl),
     captionsSrc: resolveCmsMediaUrl(t.captionsVtt),
   };
 }
 
 export function VideoTestimonialsSection({
   initialDivision = 'all',
-  heading = 'Customer Video Testimonials',
+  heading = 'Customer Stories',
   subtitle = 'Verified customer stories across Lifts & Elevators, CCTV & Security Systems, and Electrical Services.',
   showFilters = true,
   maxItems,
@@ -117,36 +102,44 @@ export function VideoTestimonialsSection({
   hideWhenEmpty = false,
   showViewAllLink = false,
   wrapSection = false,
+  compact = false,
+  contentState,
 }: VideoTestimonialsSectionProps) {
   const [division, setDivision] = useState<'all' | MediaDivision>(
     initialDivision,
   );
-  const [cmsRows, setCmsRows] = useState<PublicTestimonial[]>(
-    liveTestimonials ?? [],
-  );
+  const [cmsRows, setCmsRows] = useState<PublicTestimonial[]>([]);
+  const [readState, setReadState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
 
   useEffect(() => {
-    if (liveTestimonials !== undefined) {
-      setCmsRows(liveTestimonials);
-      return;
-    }
-    getPublishedTestimonials(initialDivision === 'cctv' ? TestimonialCategory.CCTV : initialDivision === 'electrical' ? TestimonialCategory.ELECTRICAL : initialDivision === 'lifts' ? TestimonialCategory.LIFTS : undefined)
+    if (liveTestimonials !== undefined) return;
+    let active = true;
+    setReadState('loading');
+    void readPublishedTestimonials(initialDivision === 'cctv' ? TestimonialCategory.CCTV : initialDivision === 'electrical' ? TestimonialCategory.ELECTRICAL : initialDivision === 'lifts' ? TestimonialCategory.LIFTS : undefined)
       .then((rows) => {
-        if (Array.isArray(rows)) {
-          setCmsRows(rows);
-        }
-      })
-      .catch(() => {});
-  }, [liveTestimonials, initialDivision]);
+        if (!active) return;
+        setCmsRows(rows ?? []);
+        setReadState(rows === null ? 'unavailable' : 'ready');
+      });
+    return () => { active = false; };
+  }, [liveTestimonials === undefined, initialDivision]);
+
+  const currentRows = liveTestimonials ?? cmsRows;
+  const currentState = contentState ?? (liveTestimonials === undefined ? readState : 'ready');
 
   const visibleVideos = useMemo(() => {
-    const mappedCms = cmsRows.map(mapCmsTestimonial);
+    const seen = new Set<string>();
+    const mappedCms = currentRows.filter(row => {
+      if (seen.has(row.testimonialCode)) return false;
+      seen.add(row.testimonialCode);
+      return true;
+    }).map(mapCmsTestimonial);
     const base =
       division === 'all'
         ? mappedCms
         : mappedCms.filter((v) => v.division === division);
     return maxItems ? base.slice(0, maxItems) : base;
-  }, [cmsRows, division, maxItems]);
+  }, [currentRows, division, maxItems]);
 
   if (visibleVideos.length === 0 && hideWhenEmpty) {
     return null;
@@ -156,10 +149,7 @@ export function VideoTestimonialsSection({
     <div>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-2xl">
-          <p className="text-xs font-bold uppercase tracking-widest text-lcw-blue">
-            Verified Customer Stories
-          </p>
-          <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-lcw-navy sm:text-3xl">
+          <h2 className="text-2xl font-extrabold tracking-tight text-lcw-navy sm:text-3xl">
             {heading}
           </h2>
           <p className="mt-2 text-sm text-slate-600">{subtitle}</p>
@@ -191,8 +181,12 @@ export function VideoTestimonialsSection({
         )}
       </div>
 
-      {visibleVideos.length === 0 ? (
-        <div className="mt-8 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-lcw-white px-6 py-12 text-center">
+      {currentState !== 'ready' ? (
+        <p role="status" className={compact ? 'mt-6 flex min-h-[76px] items-center rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600' : 'mt-8 flex min-h-[220px] items-center justify-center rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600'}>{currentState === 'loading' ? 'Loading published customer stories…' : 'Customer stories are temporarily unavailable. Refresh this page to try again.'}</p>
+      ) : visibleVideos.length === 0 && compact ? (
+        <p role="status" className="mt-6 flex min-h-[76px] items-center rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No published customer stories yet.</p>
+      ) : visibleVideos.length === 0 ? (
+        <div className="mt-8 flex min-h-[220px] flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-lcw-white px-6 py-12 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-lcw-bg p-2">
             <img
               src={LCW_BRAND.ASSETS.SYMBOL_LOGO}
@@ -204,7 +198,7 @@ export function VideoTestimonialsSection({
             No Published Testimonials in This Category Yet
           </h3>
           <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-600">
-            Verified customer project reviews and site video walkthroughs are published here directly once approved by our clients.
+            Customer feedback, photos and video stories appear here once approved for publication.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
@@ -234,7 +228,7 @@ export function VideoTestimonialsSection({
                 href="/testimonials"
                 className="inline-flex items-center rounded-full border border-slate-300 bg-lcw-white px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-lcw-navy transition-colors hover:border-lcw-blue hover:text-lcw-blue"
               >
-                View All Video Testimonials &rarr;
+                View All Customer Stories &rarr;
               </Link>
             </div>
           )}

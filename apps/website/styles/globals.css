@@ -27,6 +27,12 @@ body {
   animation: lcwFadeInUp 0.55s ease-out both;
 }
 
+@keyframes lcwSlideFade {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+.lcw-slide-image { animation: lcwSlideFade 0.45s ease-out both; }
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -34,4 +40,57 @@ body {
   .lcw-fade-in {
     animation: none;
   }
+  .lcw-slide-image { animation: none; }
+}
+
+
+/* Equal resting positions; only a genuinely hovered division card floats.
+   The grid reserves space for the lift and scale, never clipping neighbours. */
+.lcw-premium-card {
+  position: relative;
+  transition: transform 400ms cubic-bezier(.22,.61,.36,1), border-color 400ms ease, box-shadow 400ms ease;
+  box-shadow: 0 6px 20px rgba(7, 26, 50, .10);
+}
+.lcw-premium-card-image {
+  transition: transform 400ms cubic-bezier(.22,.61,.36,1);
+}
+.lcw-premium-card:focus-within {
+  border-color: #2563eb;
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .lcw-premium-card:hover {
+    z-index: 2;
+    transform: translateY(-18px) scale(1.05);
+    border-color: #2563eb;
+    box-shadow: 0 22px 44px rgba(7, 26, 50, .23), 0 5px 16px rgba(37, 99, 235, .12);
+  }
+  .lcw-premium-card:hover .lcw-premium-card-image {
+    transform: scale(1.08);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lcw-premium-card, .lcw-premium-card-image {
+    transition: none;
+  }
+  .lcw-premium-card:hover, .lcw-premium-card:hover .lcw-premium-card-image {
+    transform: none;
+  }
+}
+
+.lcw-subpage-hero {
+  max-width: 1440px;
+  margin: 12px 12px 0;
+  border-radius: 26px;
+  overflow: hidden;
+}
+@media (min-width: 640px) {
+  .lcw-subpage-hero { margin: 20px 24px 0; border-radius: 32px; }
+}
+@media (min-width: 1024px) {
+  .lcw-subpage-hero { margin-inline: 32px; }
+}
+@media (min-width: 1504px) {
+  .lcw-subpage-hero { margin-inline: auto; }
 }

@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CmsVideo } from './CmsVideo';
 import { BusinessDivision, LCW_BRAND } from '@lcw/shared';
 import {
-  getPublishedPortfolio,
+  readPublishedPortfolio,
   PublicPortfolioProject,
   resolveCmsMediaUrl,
 } from '../lib/cms-api';
@@ -36,7 +36,7 @@ interface CombinedProjectCard {
   location: string;
   scope: string;
   summary: string;
-  image: string;
+  image?: string;
   galleryItems: Array<{ url: string; caption: string }>;
   videoItems: Array<{ url: string; thumbnailUrl?: string; caption: string }>;
   beforeAfterPairs: Array<{ label: string; beforeUrl: string; afterUrl: string }>;
@@ -54,19 +54,16 @@ export function ProjectsGalleryClient({
   const [activeProject, setActiveProject] = useState<CombinedProjectCard | null>(
     null,
   );
+  const [readState, setReadState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
 
   useEffect(() => {
-    setLiveProjects(cmsProjects);
-  }, [cmsProjects]);
-
-  useEffect(() => {
-    getPublishedPortfolio()
-      .then((rows) => {
-        if (Array.isArray(rows)) {
-          setLiveProjects(rows);
-        }
-      })
-      .catch(() => {});
+    let active = true;
+    void readPublishedPortfolio().then(rows => {
+      if (!active) return;
+      setLiveProjects(rows ?? []);
+      setReadState(rows === null ? 'unavailable' : 'ready');
+    });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -90,8 +87,7 @@ export function ProjectsGalleryClient({
       summary: p.description,
       image:
         resolveCmsMediaUrl(p.coverImageUrl) ||
-        resolveCmsMediaUrl(p.galleryItems?.[0]?.url) ||
-        '/images/svc-passenger.jpg',
+        resolveCmsMediaUrl(p.galleryItems?.[0]?.url),
       galleryItems: (p.galleryItems || [])
         .map((g) => ({
           url: resolveCmsMediaUrl(g.url) || '',
@@ -140,7 +136,9 @@ export function ProjectsGalleryClient({
         ))}
       </div>
 
-      {filtered.length === 0 ? (
+      {readState !== 'ready' ? (
+        <p role="status" className="mt-8 text-sm text-slate-600">{readState === 'loading' ? 'Loading published projects…' : 'Projects are temporarily unavailable. Refresh this page to try again.'}</p>
+      ) : filtered.length === 0 ? (
         <div className="mt-8 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-lcw-white px-6 py-12 text-center shadow-sm">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-lcw-bg p-2">
             <img
@@ -180,13 +178,15 @@ export function ProjectsGalleryClient({
             id={item.id}
             className="overflow-hidden rounded-2xl border border-slate-200 bg-lcw-white shadow-sm transition-shadow hover:shadow-card"
           >
-            <div className="relative h-56 w-full overflow-hidden bg-lcw-navy">
+            <div className="relative h-56 w-full overflow-hidden bg-slate-100">
+              {item.image ? (
               <img
                 src={item.image}
                 alt={item.title}
                 loading="lazy"
                 className="h-full w-full object-cover"
               />
+              ) : <div className="grid h-full place-items-center text-sm text-slate-500">Project photo not published</div>}
               {item.isLiveCms && (
                 <span className="absolute left-3 top-3 rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm">
                   Real LCW Project

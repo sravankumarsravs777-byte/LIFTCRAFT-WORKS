@@ -11,10 +11,12 @@ import {
 } from '../components/JsonLd';
 import { ManagedPageContent } from '../components/CmsPageSections';
 import { Navbar } from '../components/Navbar';
+import { CookieConsentBanner } from '../components/CookieConsent';
 import { LCW_CONTACT } from '../lib/contact-config';
 
 export const metadata: Metadata = {
   metadataBase: new URL(LCW_CONTACT.website),
+  ...(process.env.NEXT_PUBLIC_LCW_PREVIEW === 'true' ? { robots: { index: false, follow: false } } : {}),
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
@@ -25,17 +27,17 @@ export const metadata: Metadata = {
     ],
   },
   title:
-    'LIFTCRAFT WORKS | Lifts & Elevators, CCTV & Security, Electrical Services in Hyderabad',
+    'Lifts, CCTV & Electrical Services in Hyderabad | LiftCraft Works',
   description:
-    'LIFTCRAFT WORKS (LCW) provides engineered Passenger, Home, Hospital & Goods Elevators, Installation & AMC Maintenance, CCTV & Security Systems, and Electrical Services across Hyderabad & Telangana.',
+    'Home, passenger, hospital and goods lifts in Hyderabad, lift repair and AMC, CCTV camera installation and electrical services. Request a quote from LiftCraft Works.',
   openGraph: {
     type: 'website',
     siteName: LCW_CONTACT.companyName,
     url: LCW_CONTACT.website,
     title:
-      'LIFTCRAFT WORKS | Integrated Lifts, CCTV & Electrical Engineering',
+      'Lifts, CCTV & Electrical Services in Hyderabad | LiftCraft Works',
     description:
-      'One accountable engineering team for Elevators, CCTV Surveillance & Electrical Infrastructure in Hyderabad & Telangana.',
+      'Home and commercial lift installation, repairs, maintenance, CCTV and electrical services in Hyderabad and Telangana.',
   },
   twitter: {
     card: 'summary_large_image',
@@ -58,6 +60,7 @@ export default function RootLayout({
         <Footer />
         <FloatingContactButtons />
         <BackToTopButton />
+        <CookieConsentBanner />
       </body>
     </html>
   );
