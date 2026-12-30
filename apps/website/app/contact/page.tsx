@@ -1,6 +1,14 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import { QuoteEnquiryForm } from '../../components/QuoteEnquiryForm';
 import { LCW_CONTACT } from '../../lib/contact-config';
+
+export const metadata: Metadata = {
+  title: "Contact LiftCraft Works | Hyderabad",
+  description: "Contact LCW in KPHB, Kukatpally for elevator, CCTV and electrical enquiries across Telangana and Andhra Pradesh. Working hours 9 AM–8 PM daily.",
+  alternates: { canonical: `${LCW_CONTACT.website}/contact` },
+  openGraph: { title: "Contact LiftCraft Works | Hyderabad", description: "Contact LCW in KPHB, Kukatpally for elevator, CCTV and electrical enquiries across Telangana and Andhra Pradesh. Working hours 9 AM–8 PM daily.", url: `${LCW_CONTACT.website}/contact`, siteName: LCW_CONTACT.companyName },
+};
 
 export default function ContactPage() {
   return (
