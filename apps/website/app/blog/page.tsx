@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import { LCW_CONTACT } from '../../lib/contact-config';
 import BlogLiveIndex from '../../components/BlogLiveIndex';
@@ -20,4 +21,11 @@ export const metadata: Metadata = {
 };
 
 
-export default function BlogIndexPage() { return <BlogLiveIndex />; }
+export default function BlogIndexPage() {
+  return <>
+    <BlogLiveIndex />
+    <section className="mx-auto max-w-7xl px-4 pb-10 sm:px-6 lg:px-8">
+      <Link href="/guides" className="font-semibold text-lcw-blue underline">Explore lift, CCTV and electrical buying and quotation guides</Link>
+    </section>
+  </>;
+}
