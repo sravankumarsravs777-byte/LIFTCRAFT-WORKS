@@ -151,8 +151,18 @@ export function Footer() {
                 {LCW_CONTACT.websiteHost}
               </a>
             </p>
+            <p>
+              <a
+                href={LCW_CONTACT.mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-lcw-white transition-colors hover:text-blue-300"
+              >
+                Find us on Google Maps
+              </a>
+            </p>
             <div className="border-t border-white/10 pt-2.5 text-xs leading-relaxed text-slate-300">
-              <p className="font-semibold text-lcw-white">Business Hours</p>
+              <p className="font-semibold text-lcw-white">Customer Service Hours</p>
               <p className="mt-0.5">{LCW_CONTACT.hours}</p>
             </div>
           </div>
