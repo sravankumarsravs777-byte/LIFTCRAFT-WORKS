@@ -27,10 +27,21 @@ export default function ContactPage() {
             <dl className="mt-4 space-y-4 text-sm">
               <div>
                 <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Address
+                  Business Base
                 </dt>
                 <dd className="mt-1 font-medium text-lcw-navy">
                   {LCW_CONTACT.address}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Service Coverage
+                </dt>
+                <dd className="mt-1 font-medium text-lcw-navy">{LCW_CONTACT.serviceArea}</dd>
+                <dd className="mt-1">
+                  <a href={LCW_CONTACT.mapsUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-lcw-blue hover:underline">
+                    View our Google Business Profile
+                  </a>
                 </dd>
               </div>
               <div>
@@ -94,6 +105,7 @@ export default function ContactPage() {
                   Business Hours
                 </dt>
                 <dd className="mt-1 text-slate-600">{LCW_CONTACT.hours}</dd>
+                <dd className="mt-1 text-slate-600">{LCW_CONTACT.supportHours}</dd>
               </div>
             </dl>
           </div>

@@ -110,7 +110,8 @@ export function Footer() {
           </h3>
           <div className="mt-4 space-y-2.5 text-sm text-slate-300">
             <p className="font-bold text-lcw-white">{LCW_CONTACT.companyName}</p>
-            <p>{LCW_CONTACT.address}</p>
+            <p>Business base: {LCW_CONTACT.address}</p>
+            <p>Service coverage: {LCW_CONTACT.serviceArea}</p>
             <p>
               Phone:{' '}
               <a
@@ -151,9 +152,20 @@ export function Footer() {
                 {LCW_CONTACT.websiteHost}
               </a>
             </p>
+            <p>
+              <a
+                href={LCW_CONTACT.mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-lcw-white transition-colors hover:text-blue-300"
+              >
+                Find us on Google Maps
+              </a>
+            </p>
             <div className="border-t border-white/10 pt-2.5 text-xs leading-relaxed text-slate-300">
-              <p className="font-semibold text-lcw-white">Business Hours</p>
+              <p className="font-semibold text-lcw-white">Working Hours</p>
               <p className="mt-0.5">{LCW_CONTACT.hours}</p>
+              <p className="mt-1">{LCW_CONTACT.supportHours}</p>
             </div>
           </div>
         </div>

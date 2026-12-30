@@ -17,6 +17,7 @@ export function getOrganizationSchema() {
     '@type': 'Organization',
     name: LCW_CONTACT.companyName,
     url: LCW_CONTACT.website,
+    sameAs: [LCW_CONTACT.mapsUrl],
     logo: `${LCW_CONTACT.website}${LCW_BRAND.ASSETS.ORIGINAL_LOGO}`,
     email: LCW_CONTACT.email,
     telephone: LCW_CONTACT.phone,
@@ -33,17 +34,24 @@ export function getLocalBusinessSchema() {
     '@type': 'LocalBusiness',
     name: LCW_CONTACT.companyName,
     url: LCW_CONTACT.website,
+    sameAs: [LCW_CONTACT.mapsUrl],
     image: `${LCW_CONTACT.website}${LCW_BRAND.ASSETS.ORIGINAL_LOGO}`,
     telephone: LCW_CONTACT.phone,
     email: LCW_CONTACT.email,
     address: {
       '@type': 'PostalAddress',
-      addressLocality: 'Hyderabad',
+      addressLocality: 'Kukatpally, Hyderabad',
+      postalCode: '500072',
       addressRegion: 'Telangana',
       addressCountry: 'IN',
     },
     areaServed: ['Hyderabad', 'Telangana', 'Andhra Pradesh', 'India'],
-    openingHours: 'Mo-Sa 09:00-18:30',
+    openingHoursSpecification: {
+      '@type': 'OpeningHoursSpecification',
+      dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+      opens: '09:00',
+      closes: '20:00',
+    },
   };
 }
 
@@ -85,7 +93,7 @@ export function getServiceSchema(params: {
     },
     areaServed: {
       '@type': 'AdministrativeArea',
-      name: 'Hyderabad, Telangana',
+      name: 'Telangana, Andhra Pradesh, India',
     },
   };
 }

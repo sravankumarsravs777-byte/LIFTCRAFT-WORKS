@@ -18,7 +18,8 @@ const websiteUrl =
 export const LCW_CONTACT = {
   companyName: LCW_BRAND.COMPANY_NAME,
   shortName: LCW_BRAND.SHORT_NAME,
-  address: 'Hyderabad, Telangana, India',
+  address: 'KPHB, Kukatpally, Hyderabad, Telangana – 500072, India',
+  serviceArea: 'Telangana & Andhra Pradesh',
   phone: PHONE_DISPLAY,
   phoneHref: `tel:${PHONE_E164}`,
   whatsappNumber: WHATSAPP_DIGITS,
@@ -32,6 +33,8 @@ export const LCW_CONTACT = {
   emailHref: `mailto:${configuredEmail}`,
   website: websiteUrl,
   websiteHost: websiteUrl.replace(/^https?:\/\//, ''),
-  hours: 'Monday – Saturday: 9:00 AM – 6:30 PM',
+  mapsUrl: 'https://maps.google.com/maps?cid=458717193134444649',
+  hours: 'Monday – Sunday: 9:00 AM – 8:00 PM',
+  supportHours: '24/7 customer call & response support',
   amcNote: 'Emergency breakdown support available for active AMC customers',
 } as const;
