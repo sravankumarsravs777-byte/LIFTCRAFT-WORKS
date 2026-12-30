@@ -15,6 +15,10 @@ export interface WorkerEnv {
   WEBSITE_URL?: string;
   CRM_URL?: string;
   STORAGE_DRIVER?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_SECRET_KEY?: string;
+  SUPABASE_PUBLIC_BUCKET?: string;
+  SUPABASE_PRIVATE_BUCKET?: string;
   R2_ACCOUNT_ID?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;

@@ -2,6 +2,7 @@ import { UPLOAD_LIMITS } from '@lcw/shared';
 import { sha256Hex } from './crypto';
 import { HttpApiError } from './http';
 import type { WorkerEnv } from '../types';
+import { resolveSupabaseBucket, type StorageBucket } from './supabase-storage';
 
 export type StorageBucketName =
   | 'lcw-private-kyc'
@@ -122,7 +123,15 @@ export function resolveR2Bucket(env: WorkerEnv, bucketName: string): R2Bucket {
   return bucket;
 }
 
-export async function storeFileInR2(
+export function resolveStorageBucket(env: WorkerEnv, bucketName: string): StorageBucket {
+  if (env.STORAGE_DRIVER === 'supabase') return resolveSupabaseBucket(env, bucketName);
+  if (env.STORAGE_DRIVER && env.STORAGE_DRIVER !== 'r2') {
+    throw new HttpApiError(503, 'Storage temporarily unavailable', 'ServiceUnavailableException');
+  }
+  return resolveR2Bucket(env, bucketName);
+}
+
+export async function storeFile(
   env: WorkerEnv,
   file: File,
   options: {
@@ -168,7 +177,7 @@ export async function storeFileInR2(
   const storageKey = `${cleanFolder}/${Date.now()}-${crypto.randomUUID()}${extensionForMime(detectedMime)}`;
   const sha256Checksum = await sha256Hex(bytes);
 
-  const bucket = resolveR2Bucket(env, options.bucket);
+  const bucket = resolveStorageBucket(env, options.bucket);
   await bucket.put(storageKey, bytes, {
     httpMetadata: { contentType: detectedMime },
     customMetadata: {

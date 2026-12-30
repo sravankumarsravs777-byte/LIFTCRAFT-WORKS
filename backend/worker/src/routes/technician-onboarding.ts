@@ -16,7 +16,7 @@ import { recordAuditLog } from '../lib/audit';
 import { hashPasswordPbkdf2, sha256Hex } from '../lib/crypto';
 import { COLLECTIONS, serializeDoc, toObjectId, WorkerDb } from '../lib/db';
 import { fail, ok } from '../lib/http';
-import { resolveR2Bucket, storeFileInR2 } from '../lib/r2-storage';
+import { resolveStorageBucket, storeFile } from '../lib/r2-storage';
 import {
   rateLimit,
   requireAuth,
@@ -543,7 +543,7 @@ technicianOnboardingRoutes.post(
       return fail(c, 409, 'Registration request is no longer editable', 'ConflictException');
     }
 
-    const stored = await storeFileInR2(c.env, file, {
+    const stored = await storeFile(c.env, file, {
       bucket: 'lcw-private-kyc',
       folder: `technician-registration/${request.requestCode}`,
       allowedMimes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
@@ -994,7 +994,7 @@ technicianOnboardingRoutes.get(
     );
     const document = request?.documents?.[0];
     if (!document) return fail(c, 404, 'Document not found', 'NotFoundException');
-    const bucket = resolveR2Bucket(c.env, document.bucket);
+    const bucket = resolveStorageBucket(c.env, document.bucket);
     const object = await bucket.get(document.storageKey);
     if (!object) return fail(c, 404, 'Document file not found', 'NotFoundException');
     const actor = c.get('user')!;

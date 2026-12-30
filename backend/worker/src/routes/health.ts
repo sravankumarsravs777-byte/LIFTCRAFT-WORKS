@@ -1,6 +1,7 @@
 import { LCW_BRAND } from '@lcw/shared';
 import { Hono } from 'hono';
 import { WorkerDb } from '../lib/db';
+import { supabaseConfig } from '../lib/supabase-storage';
 import type { AppVariables, WorkerEnv } from '../types';
 
 export const healthRoutes = new Hono<{
@@ -26,6 +27,18 @@ healthRoutes.get('/', (c) => c.json(healthPayload()));
 healthRoutes.get('/live', (c) => c.json(healthPayload()));
 
 healthRoutes.get('/ready', async (c) => {
+  if (c.env.STORAGE_DRIVER === 'supabase') {
+    try { supabaseConfig(c.env); }
+    catch {
+      return c.json({
+        success: false,
+        statusCode: 503,
+        error: 'ServiceUnavailableException',
+        message: 'Storage configuration readiness check failed',
+        status: 'not_ready',
+      }, 503);
+    }
+  }
   try {
     const db = new WorkerDb(c.env);
     const ping = await db.ping();
