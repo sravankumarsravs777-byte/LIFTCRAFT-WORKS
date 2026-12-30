@@ -6,7 +6,7 @@ export function JsonLd({ data }: { data: Record<string, unknown> }) {
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, '\\u003c') }}
     />
   );
 }
@@ -15,16 +15,17 @@ export function getOrganizationSchema() {
   return {
     '@context': 'https://schema.org',
     '@type': 'Organization',
+    '@id': `${LCW_CONTACT.website}/#organization`,
     name: LCW_CONTACT.companyName,
     url: LCW_CONTACT.website,
     sameAs: [LCW_CONTACT.mapsUrl],
     logo: `${LCW_CONTACT.website}${LCW_BRAND.ASSETS.ORIGINAL_LOGO}`,
     email: LCW_CONTACT.email,
     telephone: LCW_CONTACT.phone,
-    areaServed: {
-      '@type': 'AdministrativeArea',
-      name: 'Telangana, Andhra Pradesh, India',
-    },
+    areaServed: [
+      { '@type': 'AdministrativeArea', name: 'Telangana' },
+      { '@type': 'AdministrativeArea', name: 'Andhra Pradesh' },
+    ],
   };
 }
 
@@ -32,6 +33,8 @@ export function getLocalBusinessSchema() {
   return {
     '@context': 'https://schema.org',
     '@type': 'LocalBusiness',
+    '@id': `${LCW_CONTACT.website}/#business`,
+    parentOrganization: { '@id': `${LCW_CONTACT.website}/#organization` },
     name: LCW_CONTACT.companyName,
     url: LCW_CONTACT.website,
     sameAs: [LCW_CONTACT.mapsUrl],
@@ -45,7 +48,11 @@ export function getLocalBusinessSchema() {
       addressRegion: 'Telangana',
       addressCountry: 'IN',
     },
-    areaServed: ['Hyderabad', 'Telangana', 'Andhra Pradesh', 'India'],
+    areaServed: [
+      { '@type': 'City', name: 'Hyderabad' },
+      { '@type': 'AdministrativeArea', name: 'Telangana' },
+      { '@type': 'AdministrativeArea', name: 'Andhra Pradesh' },
+    ],
     openingHoursSpecification: {
       '@type': 'OpeningHoursSpecification',
       dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
@@ -85,16 +92,11 @@ export function getServiceSchema(params: {
     serviceType: params.serviceType,
     url: params.url,
     ...(params.imageUrl ? { image: params.imageUrl } : {}),
-    provider: {
-      '@type': 'LocalBusiness',
-      name: LCW_CONTACT.companyName,
-      telephone: LCW_CONTACT.phone,
-      url: LCW_CONTACT.website,
-    },
-    areaServed: {
-      '@type': 'AdministrativeArea',
-      name: 'Telangana, Andhra Pradesh, India',
-    },
+    provider: { '@id': `${LCW_CONTACT.website}/#business` },
+    areaServed: [
+      { '@type': 'AdministrativeArea', name: 'Telangana' },
+      { '@type': 'AdministrativeArea', name: 'Andhra Pradesh' },
+    ],
   };
 }
 
