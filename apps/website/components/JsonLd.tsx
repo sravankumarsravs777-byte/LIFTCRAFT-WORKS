@@ -40,7 +40,8 @@ export function getLocalBusinessSchema() {
     email: LCW_CONTACT.email,
     address: {
       '@type': 'PostalAddress',
-      addressLocality: 'Hyderabad',
+      addressLocality: 'Kukatpally, Hyderabad',
+      postalCode: '500072',
       addressRegion: 'Telangana',
       addressCountry: 'IN',
     },
@@ -48,8 +49,8 @@ export function getLocalBusinessSchema() {
     openingHoursSpecification: {
       '@type': 'OpeningHoursSpecification',
       dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
-      opens: '00:00',
-      closes: '23:59',
+      opens: '09:00',
+      closes: '20:00',
     },
   };
 }
@@ -92,7 +93,7 @@ export function getServiceSchema(params: {
     },
     areaServed: {
       '@type': 'AdministrativeArea',
-      name: 'Hyderabad, Telangana',
+      name: 'Telangana, Andhra Pradesh, India',
     },
   };
 }
