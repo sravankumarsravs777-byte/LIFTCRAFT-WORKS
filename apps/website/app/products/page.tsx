@@ -1,7 +1,16 @@
+import type { Metadata } from 'next';
+import { LCW_CONTACT } from '../../lib/contact-config';
 import Link from 'next/link';
 import React from 'react';
 import { LCW_BRAND } from '@lcw/shared';
 import { SERVICE_PAGES } from '../../lib/services-data';
+
+export const metadata: Metadata = {
+  title: "Elevator, CCTV & Electrical Solutions | LiftCraft Works",
+  description: "Explore elevator types, camera systems, access control and electrical solutions for homes and commercial buildings in Telangana and Andhra Pradesh.",
+  alternates: { canonical: `${LCW_CONTACT.website}/products` },
+  openGraph: { title: "Elevator, CCTV & Electrical Solutions | LiftCraft Works", description: "Explore elevator types, camera systems, access control and electrical solutions for homes and commercial buildings in Telangana and Andhra Pradesh.", url: `${LCW_CONTACT.website}/products`, siteName: LCW_CONTACT.companyName },
+};
 
 const SOLUTION_GROUPS = [
   {
