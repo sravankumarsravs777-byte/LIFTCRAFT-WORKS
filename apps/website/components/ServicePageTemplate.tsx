@@ -71,7 +71,7 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
           description: service.metaDescription,
           url: pageUrl,
           serviceType: service.divisionLabel,
-          imageUrl: `${LCW_CONTACT.website}${service.image}`,
+          imageUrl: new URL(service.image, LCW_CONTACT.website).href,
         })}
       />
       <JsonLd
@@ -102,7 +102,7 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
           <div className="mt-6 grid items-center gap-8 lg:grid-cols-12">
             <div className={showHeroMedia ? 'lg:col-span-7' : 'lg:col-span-12'}>
               <span className="inline-block rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-bold uppercase tracking-widest text-blue-300">
-                {service.divisionLabel} &bull; Hyderabad &amp; Telangana
+                {service.divisionLabel} &bull; Hyderabad, Telangana &amp; Andhra Pradesh
               </span>
               <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl">
                 {service.title}
@@ -272,13 +272,12 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
               Every {service.shortTitle.toLowerCase()} deployment is supported by scheduled preventive
-              inspections, genuine spares availability, and GPS-verified technician visits across{' '}
-              {LCW_CONTACT.address}.
+              inspections, genuine spares availability, and GPS-verified technician visits across {LCW_CONTACT.serviceArea}.
             </p>
           </div>
           <div className="flex flex-wrap gap-3 lg:col-span-4 lg:justify-end">
             <Link
-              href="/amc-services"
+              href={service.divisionGroup === 'lifts' && service.slug !== 'elevator-amc-services' ? '/services/elevator-amc-services' : '/amc-services'}
               className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-white/25 bg-white/10 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-white/20"
             >
               Explore AMC Plans
