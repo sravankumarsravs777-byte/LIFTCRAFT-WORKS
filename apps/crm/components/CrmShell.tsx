@@ -110,6 +110,7 @@ export function CrmShell({
   actions,
   hidePageHeader = false,
   superAdminOnly = false,
+  loadHeaderCounts = true,
   children,
 }: {
   title: string;
@@ -117,6 +118,7 @@ export function CrmShell({
   actions?: React.ReactNode;
   hidePageHeader?: boolean;
   superAdminOnly?: boolean;
+  loadHeaderCounts?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -143,7 +145,7 @@ export function CrmShell({
   }, [loading, user, router]);
 
   useEffect(() => {
-    if (loading || !user) return;
+    if (!loadHeaderCounts || loading || !user) return;
     apiFetch<{ unreadCount: number }>('/notifications?limit=1')
       .then((res) => setUnreadCount(res.unreadCount || 0))
       .catch(() => {});
@@ -156,7 +158,7 @@ export function CrmShell({
         })
         .catch(() => {});
     }
-  }, [loading, user, pathname, hasPermission]);
+  }, [loadHeaderCounts, loading, user, pathname, hasPermission]);
 
   const visibleGroups = useMemo(() => {
     return SIDEBAR_GROUPS.map((group) => ({
