@@ -10,7 +10,7 @@ export const LOCAL_SERVICE_COPY: Record<string, LocalCopy> = {
   },
   'home-elevators': {
     title: 'Home Lifts & Residential Elevators in Hyderabad | LCW',
-    description: 'Explore compact home lifts for villas and existing houses in Hyderabad. Get a site-specific quote based on space, floors, capacity and installation requirements.',
+    description: 'Plan a compact home lift or residential elevator in Hyderabad. Compare capacity, floors and site requirements before requesting a quotation.',
     heading: 'Home lifts in Hyderabad',
     intro: 'Looking for a small lift for your home, a two-person home lift or a residential elevator for a villa? We assess available space, floors, pit and headroom before suggesting a suitable solution, including for already constructed houses.',
   },
@@ -27,10 +27,10 @@ export const LOCAL_SERVICE_COPY: Record<string, LocalCopy> = {
     intro: 'Need a warehouse elevator or goods lift to move stock and materials between floors? We help assess the required load capacity, cabin size, loading arrangement and travel height before installation.',
   },
   'elevator-installation': {
-    title: 'Lift Installation in Hyderabad | LiftCraft Works',
-    description: 'Plan lift installation for your home, apartment, hospital or commercial building in Hyderabad. Site assessment, equipment selection and commissioning.',
-    heading: 'Lift installation in Hyderabad',
-    intro: 'We help plan lift installation from site measurement and equipment selection through installation and commissioning. Tell us the number of floors, building type and intended use to get started.',
+    title: 'Lift & Elevator Company in Hyderabad | LiftCraft Works',
+    description: 'Lift and elevator installation in Hyderabad for homes, apartments and commercial buildings. Discuss site assessment and request a written quote.',
+    heading: 'Lift and elevator installation in Hyderabad',
+    intro: 'Looking for a lift company in Hyderabad? LiftCraft Works helps plan elevator installation from site measurement and equipment selection through commissioning. Share the number of floors, building type and intended use for a project-specific quotation.',
   },
   'elevator-maintenance': {
     title: 'Lift Service & Elevator Maintenance in Hyderabad | LCW',
@@ -66,7 +66,7 @@ export const LOCAL_SERVICE_COPY: Record<string, LocalCopy> = {
     title: 'CCTV Camera Installation in Hyderabad | LCW',
     description: 'Plan CCTV camera installation for your home, office or building in Hyderabad. Discuss camera locations, recording and remote viewing requirements.',
     heading: 'CCTV camera installation in Hyderabad',
-    intro: 'Need security cameras (CC cameras) for your home or business? We assess the areas you want to monitor and help you choose cameras, recording equipment and installation scope.',
+    intro: 'Need CCTV or CC camera installation for your home or business in Hyderabad? We assess coverage, recording equipment, storage and installation scope.',
   },
   'access-control-systems': {
     title: 'Access Control Systems in Hyderabad | LiftCraft Works',
@@ -78,7 +78,7 @@ export const LOCAL_SERVICE_COPY: Record<string, LocalCopy> = {
     title: 'Electrical Contractors in Hyderabad | LiftCraft Works',
     description: 'Electrical installation, wiring, panels, earthing and maintenance for residential, commercial and industrial buildings in Hyderabad.',
     heading: 'Electrical services in Hyderabad',
-    intro: 'Looking for an electrical contractor for your building? We handle electrical installation, distribution panels, wiring and maintenance according to the agreed project scope and site requirements.',
+    intro: 'Looking for electrical contractors in Hyderabad? We handle building electrical installation, distribution panels, wiring and maintenance according to the agreed scope and site requirements.',
   },
   'commercial-electrical-services': {
     title: 'Commercial Electrical Services in Hyderabad | LCW',
