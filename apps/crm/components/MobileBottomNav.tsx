@@ -69,7 +69,7 @@ export function MobileBottomNav({
       {/* Backdrop for sheets */}
       {(quickOpen || profileOpen) && (
         <div
-          className="fixed inset-0 z-40 bg-lcw-navy/50 backdrop-blur-[1px] md:hidden"
+          className="fixed inset-0 z-40 bg-slate-900/35 md:hidden"
           onClick={() => {
             setQuickOpen(false);
             setProfileOpen(false);
@@ -82,12 +82,12 @@ export function MobileBottomNav({
         <div
           role="dialog"
           aria-label="Quick Actions Menu"
-          className="fixed inset-x-3 bottom-20 z-50 rounded-2xl border border-slate-200 bg-lcw-white p-4 shadow-2xl md:hidden"
+          className="fixed inset-x-3 bottom-20 z-50 rounded-xl border border-slate-200 bg-lcw-white p-4 shadow-lg md:hidden"
         >
           <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
             <div>
               <p className="text-sm font-extrabold text-lcw-navy">Quick Actions</p>
-              <p className="text-[11px] text-slate-500">Create records cleanly</p>
+              <p className="text-[11px] text-slate-500">Choose an action</p>
             </div>
             <button
               type="button"
@@ -124,7 +124,7 @@ export function MobileBottomNav({
         <div
           role="dialog"
           aria-label="User Profile & Account"
-          className="fixed inset-x-3 bottom-20 z-50 rounded-2xl border border-slate-200 bg-lcw-white p-4 shadow-2xl md:hidden"
+          className="fixed inset-x-3 bottom-20 z-50 rounded-xl border border-slate-200 bg-lcw-white p-4 shadow-lg md:hidden"
         >
           <div className="mb-3 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
             <div className="min-w-0">

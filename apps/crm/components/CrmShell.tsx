@@ -2,13 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { apiFetch } from '../modules/api-client';
 import { canAccessCrmNavItem } from '../modules/rbac';
-import { LCW_BRAND } from '@lcw/shared';
 import { BrandLogo } from './BrandLogo';
-import { BrandWatermark } from './BrandWatermark';
 import { CrmIcon, CrmIconName } from './CrmIcons';
 import { SearchableModule } from './GlobalSearch';
 import { LCWSplashLoader } from './loaders/LcwLoaders';
@@ -130,6 +128,9 @@ export function CrmShell({
   const [newLeadsCount, setNewLeadsCount] = useState(0);
   const [openJobsCount, setOpenJobsCount] = useState(0);
   const [currentSearch, setCurrentSearch] = useState('');
+  const [refreshingCounts, setRefreshingCounts] = useState(false);
+  const [countWarning, setCountWarning] = useState('');
+  const countsInFlight = useRef(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -139,26 +140,42 @@ export function CrmShell({
   }, [pathname]);
 
   useEffect(() => {
+    if (!sidebarOpen) return;
+    const handleEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setSidebarOpen(false); };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
     if (!loading && !user) {
       router.replace('/login');
     }
   }, [loading, user, router]);
 
-  useEffect(() => {
-    if (!loadHeaderCounts || loading || !user) return;
-    apiFetch<{ unreadCount: number }>('/notifications?limit=1')
-      .then((res) => setUnreadCount(res.unreadCount || 0))
-      .catch(() => {});
-
-    if (hasPermission('dashboard.read') && pathname !== '/') {
-      apiFetch<{ newEnquiries?: number; assignedJobs?: number }>('/dashboard/summary')
-        .then((res) => {
-          setNewLeadsCount(res.newEnquiries || 0);
-          setOpenJobsCount(res.assignedJobs || 0);
-        })
-        .catch(() => {});
+  async function refreshHeaderCounts() {
+    if (!loadHeaderCounts || loading || !user || countsInFlight.current) return;
+    countsInFlight.current = true;
+    setRefreshingCounts(true);
+    try {
+      const tasks: Promise<unknown>[] = [
+        apiFetch<{ unreadCount: number }>('/notifications?limit=1')
+          .then((res) => setUnreadCount(res.unreadCount || 0)),
+      ];
+      if (hasPermission('dashboard.read') && pathname !== '/') {
+        tasks.push(apiFetch<{ newEnquiries?: number; assignedJobs?: number }>('/dashboard/summary')
+          .then((res) => {
+            setNewLeadsCount(res.newEnquiries || 0);
+            setOpenJobsCount(res.assignedJobs || 0);
+          }));
+      }
+      const result = await Promise.allSettled(tasks);
+      if (result.some(item => item.status === 'rejected')) setCountWarning('Some counters could not be refreshed.');
+      else setCountWarning('');
+    } finally {
+      countsInFlight.current = false;
+      setRefreshingCounts(false);
     }
-  }, [loadHeaderCounts, loading, user, pathname, hasPermission]);
+  }
 
   const visibleGroups = useMemo(() => {
     return SIDEBAR_GROUPS.map((group) => ({
@@ -204,7 +221,7 @@ export function CrmShell({
   function isItemActive(href: string): boolean {
     if (href === '/') return pathname === '/';
     const [basePath, query] = href.split('?');
-    if (!pathname.startsWith(basePath)) return false;
+    if (pathname !== basePath && !pathname.startsWith(basePath + '/')) return false;
     const itemTab = query ? new URLSearchParams(query).get('tab') : null;
     const urlTab = new URLSearchParams(currentSearch).get('tab');
 
@@ -238,55 +255,49 @@ export function CrmShell({
       {/* Mobile Drawer Backdrop */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-30 bg-lcw-navy/60 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-900/35 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Navy Collapsible Enterprise Sidebar */}
+      {/* Collapsible workspace navigation */}
       <aside
         aria-label="Primary Sidebar Navigation"
-        className={`fixed inset-y-0 left-0 z-40 flex shrink-0 flex-col bg-lcw-navy text-lcw-white transition-all duration-200 lg:sticky lg:top-0 lg:h-screen ${
-          collapsed ? 'lg:w-[76px]' : 'lg:w-64'
-        } w-64 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+        className={`fixed inset-y-0 left-0 z-40 flex shrink-0 flex-col border-r border-slate-200 bg-white text-lcw-navy transition-[width,transform] duration-200 lg:sticky lg:top-0 lg:h-screen ${
+          collapsed ? 'lg:w-[76px]' : 'lg:w-[264px]'
+        } w-[264px] max-w-[85vw] ${sidebarOpen ? 'visible translate-x-0' : 'invisible -translate-x-full lg:visible lg:translate-x-0'}`}
       >
         <div
-          className={`flex h-16 shrink-0 items-center border-b border-white/10 ${
-            collapsed ? 'justify-center px-2' : 'justify-between px-4'
+          className={`flex h-16 shrink-0 items-center border-b border-slate-100 ${
+            collapsed ? 'justify-between px-4 lg:justify-center lg:px-2' : 'justify-between px-4'
           }`}
         >
           <Link
             href="/"
+            prefetch={false}
             onClick={() => setSidebarOpen(false)}
             className="flex items-center overflow-hidden"
           >
-            {collapsed ? (
-              <BrandLogo symbolOnly compact />
-            ) : (
-              <BrandLogo tone="dark" compact />
-            )}
+            <span className={collapsed ? 'lg:hidden' : ''}><BrandLogo compact /></span>
+            {collapsed && <span className="hidden lg:inline-flex"><BrandLogo symbolOnly compact /></span>}
           </Link>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
             aria-label="Close navigation menu"
-            className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-lcw-white lg:hidden"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-lcw-navy lg:hidden"
           >
             <CrmIcon name="close" className="h-4 w-4" />
           </button>
         </div>
 
         <nav
-          className="flex-1 space-y-4 overflow-y-auto px-3 py-4"
+          className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
           aria-label="CRM Modules"
         >
           {visibleGroups.map((group) => (
             <div key={group.title}>
-              {!collapsed && (
-                <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                  {group.title}
-                </p>
-              )}
+              <p className={`mb-1.5 px-2.5 text-[11px] font-medium text-slate-500 ${collapsed ? 'lg:hidden' : ''}`}>{group.title}</p>
               <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const active = isItemActive(item.href);
@@ -295,16 +306,19 @@ export function CrmShell({
                     <Link
                       key={item.href}
                       href={item.href}
+                      prefetch={false}
+                      aria-current={active ? 'page' : undefined}
+                      aria-label={item.label}
                       title={collapsed ? item.label : undefined}
                       onClick={() => setSidebarOpen(false)}
-                      className={`group relative flex items-center rounded-xl py-2 text-[13px] font-semibold transition-colors ${
+                      className={`group relative flex items-center rounded-lg py-2.5 text-[13px] font-medium transition-colors ${
                         collapsed
-                          ? 'justify-center px-2'
-                          : 'justify-between px-3'
+                          ? 'justify-between px-2.5 lg:justify-center lg:px-2'
+                          : 'justify-between px-2.5'
                       } ${
                         active
-                          ? 'bg-lcw-blue text-lcw-white shadow-sm'
-                          : 'text-slate-300 hover:bg-lcw-dark hover:text-lcw-white'
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-lcw-navy'
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
@@ -312,20 +326,18 @@ export function CrmShell({
                           name={item.icon}
                           className={`h-4 w-4 shrink-0 ${
                             active
-                              ? 'text-white'
-                              : 'text-slate-400 group-hover:text-lcw-white'
+                              ? 'text-lcw-blue'
+                              : 'text-slate-500 group-hover:text-lcw-navy'
                           }`}
                         />
-                        {!collapsed && (
-                          <span className="truncate">{item.label}</span>
-                        )}
+                        <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
                       </span>
-                      {!collapsed && badge && (
+                      {badge && (
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${collapsed ? 'lg:hidden' : ''} ${
                             active
-                              ? 'bg-white/20 text-white'
-                              : 'bg-lcw-blue text-white'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-slate-100 text-slate-700'
                           }`}
                         >
                           {badge.count}
@@ -339,25 +351,11 @@ export function CrmShell({
           ))}
         </nav>
 
-        {!collapsed && (
-          <div className="border-t border-white/10 px-4 py-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-semibold text-slate-300">
-                LIFTCRAFT WORKS
-              </p>
-              <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-sky-300">
-                {isSuperAdmin ? 'Super Admin' : 'Staff'}
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-400">
-              Elevators &bull; Security &bull; Electrical
-            </p>
-          </div>
-        )}
+        <div className={`border-t border-slate-100 px-4 py-3 text-xs text-slate-500 ${collapsed ? 'lg:hidden' : ''}`}>LCW CRM</div>
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden bg-[#F5F6F8]">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden bg-lcw-bg">
         <TopNavHeader
           user={user}
           unreadCount={unreadCount}
@@ -369,17 +367,13 @@ export function CrmShell({
           onOpenMobileMenu={() => setSidebarOpen(true)}
           onToggleCollapse={toggleCollapsed}
           sidebarCollapsed={collapsed}
+          onRefreshCounts={loadHeaderCounts ? refreshHeaderCounts : undefined}
+          refreshingCounts={refreshingCounts}
         />
 
-        <main className="relative flex-1 overflow-x-hidden p-4 pb-24 sm:p-6 md:pb-6">
-          <BrandWatermark
-            variant="symbol"
-            opacity={LCW_BRAND.WATERMARK_OPACITY.CRM_DASHBOARD}
-            position="bottom-right"
-            size="lg"
-            className="print:opacity-[0.04]"
-          />
-          <div className="relative z-10">
+        <main className="relative flex-1 overflow-x-hidden p-4 pb-24 sm:p-6 lg:p-7 md:pb-6">
+          <div className="mx-auto max-w-[1600px]">
+            {countWarning && <p className="mb-3 text-xs text-amber-700" role="status">{countWarning}</p>}
             {superAdminOnly && !isSuperAdmin ? (
               <SuperAdminOnlyGuard moduleName={title} />
             ) : (

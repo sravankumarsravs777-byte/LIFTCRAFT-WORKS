@@ -29,19 +29,19 @@ export function StatCard({
   href,
 }: StatCardProps) {
   const content = (
-    <div className="group flex h-full flex-col justify-between rounded-2xl border border-slate-200/90 bg-lcw-white p-4 shadow-[0_1px_4px_rgba(7,26,50,0.05)] transition-colors hover:border-lcw-blue/60 sm:p-5">
+    <div className="group flex h-full flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5 transition-colors hover:border-blue-300 sm:p-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <p className="text-xs font-medium leading-snug text-slate-600 sm:text-sm">
           {label}
         </p>
         <span
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${ACCENT_CLASSES[accent]}`}
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${ACCENT_CLASSES[accent]}`}
         >
           <CrmIcon name={icon} className="h-4 w-4" />
         </span>
       </div>
       <div className="mt-3">
-        <p className="text-2xl font-bold tracking-tight text-lcw-navy sm:text-[28px]">
+        <p className="break-words text-xl font-semibold tabular-nums tracking-tight text-lcw-navy sm:text-[26px]">
           {value}
         </p>
         {hint && (
@@ -55,7 +55,7 @@ export function StatCard({
 
   if (href) {
     return (
-      <Link href={href} className="block h-full rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue">
+      <Link href={href} prefetch={false} className="block h-full rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-lcw-blue">
         {content}
       </Link>
     );
