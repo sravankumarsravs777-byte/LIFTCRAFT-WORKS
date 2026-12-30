@@ -1,5 +1,13 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import { LCW_CONTACT } from '../../lib/contact-config';
+
+export const metadata: Metadata = {
+  title: "Terms & Conditions | LiftCraft Works",
+  description: "Read the commercial terms for LiftCraft Works quotations, site readiness, installation and maintenance contracts.",
+  alternates: { canonical: `${LCW_CONTACT.website}/terms-and-conditions` },
+  openGraph: { title: "Terms & Conditions | LiftCraft Works", description: "Read the commercial terms for LiftCraft Works quotations, site readiness, installation and maintenance contracts.", url: `${LCW_CONTACT.website}/terms-and-conditions`, siteName: LCW_CONTACT.companyName },
+};
 
 export default function TermsAndConditionsPage() {
   return (
