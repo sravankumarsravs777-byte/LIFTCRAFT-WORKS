@@ -86,7 +86,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
       { href: '/testimonials-cms', label: 'Testimonials & YouTube', icon: 'customers', permission: 'testimonials.read', superAdminOnly: true },
       { href: '/media-library', label: 'Media Library', icon: 'media', permission: 'media.read', superAdminOnly: true },
       { href: '/blog-cms', label: 'Blog CMS', icon: 'blog', permission: 'blog.read', superAdminOnly: true },
-      { href: '/seo', label: 'SEO Manager', icon: 'seo', permission: 'seo.read', superAdminOnly: true },
+      { href: '/seo', label: 'SEO Control Center', icon: 'seo', permission: 'seo.read', superAdminOnly: true },
     ],
   },
   {
