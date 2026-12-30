@@ -32,6 +32,7 @@ export const LCW_CONTACT = {
   emailHref: `mailto:${configuredEmail}`,
   website: websiteUrl,
   websiteHost: websiteUrl.replace(/^https?:\/\//, ''),
-  hours: 'Monday – Saturday: 9:00 AM – 6:30 PM',
+  mapsUrl: 'https://maps.google.com/maps?cid=458717193134444649',
+  hours: '24/7 customer service',
   amcNote: 'Emergency breakdown support available for active AMC customers',
 } as const;
