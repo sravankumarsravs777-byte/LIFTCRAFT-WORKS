@@ -114,7 +114,7 @@ export function Footer() {
           <div className="mt-4 space-y-2.5 text-sm text-slate-300">
             <p className="font-bold text-lcw-white">{LCW_CONTACT.companyName}</p>
             <p>Business base: {LCW_CONTACT.address}</p>
-            <p>Service coverage: {LCW_CONTACT.serviceArea}</p>
+            <p>Service coverage: <Link href="/service-areas" className="font-semibold text-lcw-white hover:text-blue-300">{LCW_CONTACT.serviceArea}</Link></p>
             <p>
               Phone:{' '}
               <a

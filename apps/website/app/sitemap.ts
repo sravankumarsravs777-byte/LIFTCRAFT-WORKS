@@ -2,6 +2,7 @@ import type { MetadataRoute } from 'next';
 import { BLOG_CATEGORIES } from '../lib/blog-categories';
 import { getPublishedBlogPosts, getPublishedSeoSettings } from '../lib/cms-api';
 import { LCW_CONTACT } from '../lib/contact-config';
+import { REGIONAL_ROUTES } from '../lib/regional-seo';
 import { SERVICE_PAGES } from '../lib/services-data';
 
 export const dynamic = 'force-static';
@@ -24,6 +25,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/testimonials/lifts', '/testimonials/cctv', '/testimonials/electrical',
     '/blog', ...BLOG_CATEGORIES.map((c) => `/blog/category/${c.slug}`),
     '/amc-services', '/quote', '/contact', '/privacy-policy', '/terms-and-conditions',
+    ...REGIONAL_ROUTES,
     ...SERVICE_PAGES.map((svc) => `/services/${svc.slug}`),
   ];
   const entries = new Map<string, MetadataRoute.Sitemap[number]>();

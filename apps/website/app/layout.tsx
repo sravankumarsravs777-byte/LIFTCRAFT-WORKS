@@ -29,23 +29,23 @@ export const metadata: Metadata = {
     ],
   },
   title:
-    'Lifts, CCTV & Electrical Services in Hyderabad | LiftCraft Works',
+    'Lifts, CCTV & Electrical in Hyderabad | LiftCraft Works',
   description:
-    'Home, passenger, hospital and goods lifts in Hyderabad, lift repair and AMC, CCTV camera installation and electrical services. Request a quote from LiftCraft Works.',
+    'Lift installation, repair, AMC, CCTV cameras and electrical services in Hyderabad, Telangana and Andhra Pradesh. Request a quote from LiftCraft Works.',
   openGraph: {
     type: 'website',
     siteName: LCW_CONTACT.companyName,
     url: LCW_CONTACT.website,
     title:
-      'Lifts, CCTV & Electrical Services in Hyderabad | LiftCraft Works',
+      'Lifts, CCTV & Electrical in Hyderabad | LiftCraft Works',
     description:
-      'Home and commercial lift installation, repairs, maintenance, CCTV and electrical services in Hyderabad and Telangana.',
+      'Home and commercial lift installation, repairs, maintenance, CCTV and electrical services in Hyderabad, Telangana and Andhra Pradesh.',
   },
   twitter: {
     card: 'summary_large_image',
     title: 'LIFTCRAFT WORKS | Lifts, CCTV & Electrical Services',
     description:
-      'Integrated Elevator, CCTV & Electrical Solutions in Hyderabad & Telangana.',
+      'Integrated Elevator, CCTV & Electrical Solutions in Hyderabad, Telangana & Andhra Pradesh.',
   },
 };
 

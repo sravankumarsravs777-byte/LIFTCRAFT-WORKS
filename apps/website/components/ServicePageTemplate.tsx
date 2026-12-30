@@ -346,6 +346,8 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
           </section>
         )}
 
+        <p className="text-sm text-slate-600">Planning work in another location? <Link href="/service-areas" className="font-semibold text-lcw-blue hover:underline">Explore our Hyderabad, Telangana and Andhra Pradesh service areas.</Link></p>
+
         {/* 8. Request a Quote Form */}
         <section id="service-quote">
           <QuoteEnquiryForm
