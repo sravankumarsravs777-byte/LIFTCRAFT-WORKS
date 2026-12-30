@@ -20,6 +20,7 @@ import { resolveCmsMediaUrl } from '../lib/cms-api';
 import { VideoTestimonialsSection } from './VideoTestimonialsSection';
 import { ServiceImageCarousel } from './ServiceImageCarousel';
 import { featuredServiceSlugs, getServiceImages } from '../lib/service-media';
+import { guidesForService } from '../lib/buyer-guides';
 import { LOCAL_SERVICE_COPY } from '../lib/local-service-copy';
 
 interface ServicePageTemplateProps {
@@ -52,6 +53,7 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
     workProcess: process?.items ? process.items.map((i, index) => ({step: String(index + 1).padStart(2, '0'), title: i.label, detail: i.description || ''})) : defaults.workProcess,
     faqs: faqs?.items ? faqs.items.map(i => ({question: i.label, answer: i.description || ''})) : defaults.faqs,
   };
+  const buyerGuides = guidesForService(service.slug);
   const pageUrl = `${LCW_CONTACT.website}/services/${service.slug}`;
   const showHeroMedia = (featuredServiceSlugs as readonly string[]).includes(service.slug) || Boolean(resolveCmsMediaUrl(hero?.mediaUrl));
   const divisionAnchor = getServiceAnchorForDivision(service.divisionGroup);
@@ -346,6 +348,14 @@ export function ServicePageTemplate({ service: defaults }: ServicePageTemplatePr
           </section>
         )}
 
+        {buyerGuides.length > 0 && (
+          <section aria-label="Related buying guides" className="rounded-2xl border border-slate-200 bg-lcw-white p-6">
+            <h2 className="text-xl font-extrabold text-lcw-navy">Buying and quotation guides</h2>
+            <ul className="mt-3 space-y-2">
+              {buyerGuides.map(guide => <li key={guide.slug}><Link href={'/guides/' + guide.slug} className="font-semibold text-lcw-blue hover:underline">{guide.title}</Link></li>)}
+            </ul>
+          </section>
+        )}
         <p className="text-sm text-slate-600">Planning work in another location? <Link href="/service-areas" className="font-semibold text-lcw-blue hover:underline">Explore our Hyderabad, Telangana and Andhra Pradesh service areas.</Link></p>
 
         {/* 8. Request a Quote Form */}
