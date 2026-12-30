@@ -3,13 +3,11 @@
 
 import { useEffect } from 'react';
 import { useCookieConsent } from '../lib/cookie-consent';
+import { getLinkEvent, isAnalyticsProduction } from '../lib/analytics-event-core';
+import { trackWebsiteEvent } from '../lib/analytics-events';
+import { LCW_CONTACT } from '../lib/contact-config';
 
 const GTM_ID = 'GTM-NG3FJMCS';
-
-const PRODUCTION_HOSTS = [
-  'liftcraftworks.in',
-  'www.liftcraftworks.in',
-];
 
 type AnalyticsWindow = Window & {
   dataLayer?: unknown[];
@@ -25,8 +23,7 @@ export function GoogleAnalytics() {
     if (!ready) return;
 
     if (
-      process.env.NEXT_PUBLIC_LCW_PREVIEW === 'true' ||
-      !PRODUCTION_HOSTS.includes(window.location.hostname)
+      !isAnalyticsProduction(window.location.hostname, process.env.NEXT_PUBLIC_LCW_PREVIEW === 'true')
     ) {
       return;
     }
@@ -79,6 +76,23 @@ export function GoogleAnalytics() {
       `https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`;
 
     document.head.appendChild(script);
+  }, [ready, allowed]);
+
+  useEffect(() => {
+    if (!ready || !allowed || !isAnalyticsProduction(window.location.hostname, process.env.NEXT_PUBLIC_LCW_PREVIEW === 'true')) return;
+
+    function handleClick(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return;
+      const link = event.target.closest('a[href]');
+      if (!link) return;
+      const href = link.getAttribute('href');
+      if (!href) return;
+      const name = getLinkEvent(href, window.location.href, LCW_CONTACT.mapsUrl);
+      if (name) trackWebsiteEvent(name);
+    }
+
+    document.addEventListener('click', handleClick, true);
+    return () => document.removeEventListener('click', handleClick, true);
   }, [ready, allowed]);
 
   return null;

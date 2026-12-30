@@ -1,5 +1,6 @@
 import { ServiceCategory } from '@lcw/shared';
 import { resolveWebsiteApiBaseUrl } from './api-base';
+import { trackSuccessfulEnquiry } from './analytics-events';
 
 const API_BASE = resolveWebsiteApiBaseUrl();
 
@@ -97,5 +98,7 @@ export async function submitPublicEnquiry(
   }
   const data = json.data as SubmitEnquiryResponse | undefined;
   if (!data?.enquiryCode) throw new Error('Submission could not be confirmed. Please contact us before trying again.');
+  // A successful server response is the only source of the lead event.
+  trackSuccessfulEnquiry(data.enquiryCode, payload.websiteHoneypot);
   return data;
 }
