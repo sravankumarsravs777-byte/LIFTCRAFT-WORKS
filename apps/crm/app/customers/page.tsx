@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CrmShell } from '../../components/CrmShell';
 import { ColumnDef, DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
-import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
 import { usePaginatedQuery } from '../../hooks/usePaginatedQuery';
 import { apiFetch, fetchPaginated } from '../../modules/api-client';
@@ -60,7 +59,7 @@ export default function CustomersPage() {
   const [totalPages, setTotalPages] = useState(0);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [hasPreviousPage, setHasPreviousPage] = useState(false);
-  const [loadingTable, setLoadingTable] = useState(true);
+  const [loadingTable, setLoadingTable] = useState(false);
   const {
     page,
     limit,
@@ -73,6 +72,19 @@ export default function CustomersPage() {
     setSort,
   } = usePaginatedQuery({ initialSortBy: 'createdAt', initialSortOrder: 'desc' });
   const [createOpen, setCreateOpen] = useState(false);
+  const [draftSearch, setDraftSearch] = useState(search);
+  const listRequest = useRef(0);
+  const [requested, setRequested] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const historyRequest = useRef(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  function applySearch() {
+    setSearch(draftSearch.trim());
+    setPage(1);
+    setRequested(true);
+    setRefreshTick(n => n + 1);
+  }
 
   useEffect(() => {
     if (
@@ -98,6 +110,7 @@ export default function CustomersPage() {
   });
 
   const loadCustomers = useCallback(async () => {
+    const requestId = ++listRequest.current;
     setLoadingTable(true);
     setError(null);
     try {
@@ -108,34 +121,42 @@ export default function CustomersPage() {
         sortBy,
         sortOrder,
       });
+      if (requestId !== listRequest.current) return;
       setRows(res.data);
       setTotalRecords(res.totalRecords);
       setTotalPages(res.totalPages);
       setHasNextPage(res.hasNextPage);
       setHasPreviousPage(res.hasPreviousPage);
     } catch (err) {
+      if (requestId !== listRequest.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load customers');
     } finally {
-      setLoadingTable(false);
+      if (requestId === listRequest.current) setLoadingTable(false);
     }
   }, [page, limit, search, sortBy, sortOrder]);
 
   useEffect(() => {
-    loadCustomers();
-  }, [loadCustomers]);
+    if (requested) void loadCustomers();
+  }, [loadCustomers, requested, refreshTick]);
 
   async function openDetails(customer: CustomerRecord) {
+    const requestId = ++historyRequest.current;
     setSelected(customer);
     setCustomerHistory(null);
+    setCustomerProjects([]);
+    setHistoryError(null);
+    setHistoryLoading(true);
     try {
       const res = await apiFetch<CustomerHistoryPayload>(
         `/customers/${customer._id}/history`,
       );
+      if (requestId !== historyRequest.current) return;
       setCustomerProjects(res.projects);
       setCustomerHistory(res);
-    } catch {
-      setCustomerProjects([]);
-    }
+    } catch (err) {
+      if (requestId !== historyRequest.current) return;
+      setHistoryError(err instanceof Error ? err.message : 'Failed to load customer history');
+    } finally { if (requestId === historyRequest.current) setHistoryLoading(false); }
   }
 
   async function handleCreate(e: React.FormEvent) {
@@ -158,7 +179,8 @@ export default function CustomersPage() {
         billingAddress: '',
         gstNumber: '',
       });
-      await loadCustomers();
+      setRequested(true);
+      setRefreshTick(n => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create customer');
     }
@@ -222,8 +244,8 @@ export default function CustomersPage() {
 
   return (
     <CrmShell
-      title="Customer Management"
-      subtitle="Customer profiles, contact information, and linked project history"
+      title="Customers 360"
+      subtitle="Customer directory and connected project, quotation and service history."
       actions={
         hasPermission('customers.write') && (
           <button
@@ -242,7 +264,12 @@ export default function CustomersPage() {
         </div>
       )}
 
+      <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+        <div><h2 className="text-sm font-semibold text-lcw-navy">Customer directory</h2><p className="mt-1 text-xs text-slate-500">{requested && !loadingTable && !error ? `${totalRecords} matching records` : 'Load customers to retrieve records.'}</p></div>
+        <button type="button" onClick={() => {setRequested(true);setRefreshTick(n => n + 1);}} disabled={loadingTable} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-lcw-navy disabled:opacity-50">Refresh customers</button>
+      </section>
       <DataTable
+        emptyMessage={requested ? "No customers match your search." : "Select Search / load customers to retrieve records."}
         columns={columns}
         rows={rows}
         rowKey={(r) => r._id}
@@ -262,12 +289,8 @@ export default function CustomersPage() {
         onSortChange={setSort}
         toolbar={
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <TableSearch
-              value={search}
-              onChange={setSearch}
-              placeholder="Search Customer ID, name, company, or mobile..."
-              className="sm:max-w-sm"
-            />
+            <input type="search" aria-label="Search customers" value={draftSearch} onChange={e => setDraftSearch(e.target.value)} onKeyDown={e => {if(e.key === 'Enter' && !loadingTable) applySearch();}} placeholder="Search ID, name, company or mobile..." className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm sm:max-w-sm" />
+            <button type="button" onClick={applySearch} disabled={loadingTable} className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Search / load customers</button>
           </div>
         }
       />
@@ -342,7 +365,7 @@ export default function CustomersPage() {
       <Modal
         open={Boolean(selected)}
         title={selected ? `${selected.customerCode} — ${selected.name}` : ''}
-        onClose={() => setSelected(null)}
+        onClose={() => { historyRequest.current++; setSelected(null); }}
       >
         {selected && (
           <div className="space-y-4 text-sm">
@@ -371,7 +394,7 @@ export default function CustomersPage() {
               <h4 className="text-xs font-bold uppercase tracking-wider text-lcw-navy">
                 Linked Projects ({customerProjects.length})
               </h4>
-              {customerProjects.length === 0 ? (
+              {historyLoading ? <p className="mt-2 text-xs text-slate-500">Loading history…</p> : historyError ? <p role="alert" className="mt-2 text-xs text-rose-700">{historyError}</p> : customerProjects.length === 0 ? (
                 <p className="mt-2 text-xs text-slate-500">
                   No projects linked yet.
                 </p>
