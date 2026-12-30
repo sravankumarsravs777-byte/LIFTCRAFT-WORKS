@@ -1,6 +1,14 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import { QuoteEnquiryForm } from '../../components/QuoteEnquiryForm';
 import { LCW_CONTACT } from '../../lib/contact-config';
+
+export const metadata: Metadata = {
+  title: "Request a Lift, CCTV or Electrical Quote | LiftCraft Works",
+  description: "Request a site-specific quotation for lift installation, AMC, CCTV or electrical work in Hyderabad, Telangana and Andhra Pradesh.",
+  alternates: { canonical: `${LCW_CONTACT.website}/quote` },
+  openGraph: { title: "Request a Lift, CCTV or Electrical Quote | LiftCraft Works", description: "Request a site-specific quotation for lift installation, AMC, CCTV or electrical work in Hyderabad, Telangana and Andhra Pradesh.", url: `${LCW_CONTACT.website}/quote`, siteName: LCW_CONTACT.companyName },
+};
 
 export default function QuotePage() {
   return (

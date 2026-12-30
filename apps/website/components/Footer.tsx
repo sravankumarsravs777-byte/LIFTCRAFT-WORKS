@@ -9,8 +9,11 @@ const FOOTER_HIGHLIGHT_SERVICES = [
   { slug: 'home-elevators', title: 'Home Elevators' },
   { slug: 'hospital-elevators', title: 'Hospital Elevators' },
   { slug: 'goods-elevators', title: 'Goods Elevators' },
-  { slug: 'cctv-security', title: 'CCTV & Security' },
+  { slug: 'cctv-camera-installation', title: 'CCTV Camera Installation' },
   { slug: 'electrical-services', title: 'Electrical Services' },
+  { slug: 'elevator-maintenance', title: 'Lift Maintenance' },
+  { slug: 'elevator-repair-services', title: 'Lift Repair' },
+  { slug: 'elevator-amc-services', title: 'Lift AMC' },
 ];
 
 export function Footer() {

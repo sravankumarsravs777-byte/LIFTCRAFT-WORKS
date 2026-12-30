@@ -5,9 +5,10 @@ import { LCW_BRAND } from '@lcw/shared';
 import { LCW_CONTACT } from '../../lib/contact-config';
 
 export const metadata: Metadata = {
+  alternates: { canonical: `${LCW_CONTACT.website}/about` },
   title: 'LIFTCRAFT WORKS | About Us – Integrated Engineering Solutions',
   description:
-    'Discover LIFTCRAFT WORKS, an integrated engineering company offering lifts and elevators, CCTV security systems, electrical services and AMC support in Hyderabad, Telangana.',
+    'Discover LIFTCRAFT WORKS, an integrated engineering company offering lifts and elevators, CCTV security systems, electrical services and AMC support in Hyderabad, Telangana and Andhra Pradesh.',
   keywords: [
     'Integrated Engineering Solutions',
     'Elevator installation company in Hyderabad',
