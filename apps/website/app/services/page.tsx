@@ -15,9 +15,9 @@ import { getGroupedServices } from '../../lib/services-navigation';
 export const dynamic = 'force-static';
 
 export const metadata: Metadata = {
-  title: 'Engineering Services | Elevators, CCTV & Electrical | LIFTCRAFT WORKS',
+  title: 'Lift, CCTV & Electrical Services | LiftCraft Works',
   description:
-    'Explore LIFTCRAFT WORKS engineering services across Elevators & Lifts, CCTV & Security Systems, and Residential, Commercial & Industrial Electrical Services in Hyderabad & Telangana.',
+    'Explore lift installation, CCTV cameras and electrical services for homes, commercial and industrial buildings in Hyderabad, Telangana and Andhra Pradesh.',
   alternates: {
     canonical: `${LCW_CONTACT.website}/services`,
   },
@@ -81,7 +81,7 @@ export default function ServicesPage() {
             <p className="mt-3 text-base leading-relaxed text-slate-300">
               Turnkey Elevators &amp; Lifts, CCTV &amp; Security Systems, and Electrical
               Infrastructure executed by verified LCW field engineers across Hyderabad &amp;
-              Telangana.
+              Telangana and Andhra Pradesh. <Link href="/service-areas" className="font-semibold text-blue-300 hover:underline">View service areas</Link>.
             </p>
           </div>
 

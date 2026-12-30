@@ -63,10 +63,10 @@ export const LOCAL_SERVICE_COPY: Record<string, LocalCopy> = {
     intro: 'We help plan CCTV camera coverage, recording and access control for entrances, lift cabins, parking areas and other building spaces. Tell us what you need to monitor.',
   },
   'cctv-camera-installation': {
-    title: 'CCTV Camera Installation in Hyderabad | LiftCraft Works',
+    title: 'CCTV Camera Installation in Hyderabad | LCW',
     description: 'Plan CCTV camera installation for your home, office or building in Hyderabad. Discuss camera locations, recording and remote viewing requirements.',
     heading: 'CCTV camera installation in Hyderabad',
-    intro: 'Need security cameras for your home or business? We assess the areas you want to monitor and help you choose cameras, recording equipment and installation scope.',
+    intro: 'Need security cameras (CC cameras) for your home or business? We assess the areas you want to monitor and help you choose cameras, recording equipment and installation scope.',
   },
   'access-control-systems': {
     title: 'Access Control Systems in Hyderabad | LiftCraft Works',
@@ -75,7 +75,7 @@ export const LOCAL_SERVICE_COPY: Record<string, LocalCopy> = {
     intro: 'Control who can enter selected spaces with an access control system. We assess the entrances, users and building requirements to help you plan an appropriate setup.',
   },
   'electrical-services': {
-    title: 'Electrical Contractor Services in Hyderabad | LiftCraft Works',
+    title: 'Electrical Contractors in Hyderabad | LiftCraft Works',
     description: 'Electrical installation, wiring, panels, earthing and maintenance for residential, commercial and industrial buildings in Hyderabad.',
     heading: 'Electrical services in Hyderabad',
     intro: 'Looking for an electrical contractor for your building? We handle electrical installation, distribution panels, wiring and maintenance according to the agreed project scope and site requirements.',
