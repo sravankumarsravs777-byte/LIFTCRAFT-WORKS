@@ -1,6 +1,14 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import React from 'react';
 import { LCW_CONTACT } from '../../lib/contact-config';
+
+export const metadata: Metadata = {
+  title: "Building AMC Plans for Lifts, CCTV & Electrical | LiftCraft Works",
+  description: "Explore annual maintenance plans for elevators, CCTV systems and electrical panels. Discuss preventive visits and contract coverage.",
+  alternates: { canonical: `${LCW_CONTACT.website}/amc-services` },
+  openGraph: { title: "Building AMC Plans for Lifts, CCTV & Electrical | LiftCraft Works", description: "Explore annual maintenance plans for elevators, CCTV systems and electrical panels. Discuss preventive visits and contract coverage.", url: `${LCW_CONTACT.website}/amc-services`, siteName: LCW_CONTACT.companyName },
+};
 
 const AMC_PLANS = [
   {
