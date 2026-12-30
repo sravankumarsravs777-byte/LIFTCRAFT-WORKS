@@ -1,7 +1,15 @@
+import type { Metadata } from 'next';
 
 import React from 'react';
 import { LCW_CONTACT } from '../../lib/contact-config';
 import { CookieSettingsButton } from '../../components/CookieConsent';
+
+export const metadata: Metadata = {
+  title: "Privacy Policy | LiftCraft Works",
+  description: "Learn how LiftCraft Works handles website enquiry information, technician data and privacy choices.",
+  alternates: { canonical: `${LCW_CONTACT.website}/privacy-policy` },
+  openGraph: { title: "Privacy Policy | LiftCraft Works", description: "Learn how LiftCraft Works handles website enquiry information, technician data and privacy choices.", url: `${LCW_CONTACT.website}/privacy-policy`, siteName: LCW_CONTACT.companyName },
+};
 
 export default function PrivacyPolicyPage() {
   return (
