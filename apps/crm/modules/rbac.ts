@@ -42,7 +42,7 @@ export function canAccessCrmNavItem(
 export function getFirstAllowedCrmRoute(
   user: RbacUserLike | null | undefined,
 ): string {
-  if (!user) return '/login';
+  if (!user || isTechnicianOnlyUser(user)) return '/login';
   const perms = user.permissions || [];
   if (
     isSuperAdminUser(user) ||
@@ -59,5 +59,11 @@ export function getFirstAllowedCrmRoute(
   if (perms.includes('jobs.read')) return '/jobs';
   if (perms.includes('technicians.read')) return '/technicians';
   if (perms.includes('materials.read')) return '/materials';
-  return '/';
+  if (perms.includes('sites.read')) return '/sites';
+  if (perms.includes('employees.read')) return '/employees';
+  if (perms.includes('reports.read')) return '/reports';
+  if (perms.includes('audit.read')) return '/audit-logs';
+  if (perms.includes('settings.payment.manage')) return '/settings/payment';
+  // Notifications are the only unrestricted authenticated workspace module.
+  return '/notifications';
 }

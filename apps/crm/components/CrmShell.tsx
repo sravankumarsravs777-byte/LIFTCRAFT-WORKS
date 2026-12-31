@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { apiFetch } from '../modules/api-client';
-import { canAccessCrmNavItem } from '../modules/rbac';
+import { canAccessCrmNavItem, getFirstAllowedCrmRoute } from '../modules/rbac';
 import { BrandLogo } from './BrandLogo';
 import { CrmIcon, CrmIconName } from './CrmIcons';
 import { SearchableModule } from './GlobalSearch';
@@ -273,7 +273,7 @@ export function CrmShell({
           }`}
         >
           <Link
-            href="/"
+            href={getFirstAllowedCrmRoute(user)}
             prefetch={false}
             onClick={() => setSidebarOpen(false)}
             className="flex items-center overflow-hidden"

@@ -70,4 +70,20 @@ describe('CRM Phase 1 RBAC rules', () => {
       getFirstAllowedCrmRoute({ role: UserRole.SUPER_ADMIN, permissions: ['*'] }),
     ).toBe('/');
   });
+  test('restricted staff land on an allowed module rather than dashboard', () => {
+    const cases = [
+      ['sites.read', '/sites'],
+      ['employees.read', '/employees'],
+      ['reports.read', '/reports'],
+      ['audit.read', '/audit-logs'],
+      ['settings.payment.manage', '/settings/payment'],
+      ['cms.read', '/notifications'],
+    ];
+    for (const [permission, route] of cases) {
+      expect(getFirstAllowedCrmRoute({ role: UserRole.EMPLOYEE, permissions: [permission] })).toBe(route);
+    }
+    expect(getFirstAllowedCrmRoute({ role: UserRole.EMPLOYEE, permissions: [] })).toBe('/notifications');
+    expect(getFirstAllowedCrmRoute({ role: UserRole.TECHNICIAN, permissions: ['*'] })).toBe('/login');
+    expect(getFirstAllowedCrmRoute(null)).toBe('/login');
+  });
 });

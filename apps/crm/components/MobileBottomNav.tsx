@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { CrmUserProfile } from '../modules/api-client';
+import { getFirstAllowedCrmRoute } from '../modules/rbac';
 import { CrmIcon, CrmIconName } from './CrmIcons';
 
 interface QuickActionItem {
@@ -60,8 +61,9 @@ export function MobileBottomNav({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const showLeads = hasPermission('enquiries.read');
-  const showJobs = hasPermission('jobs.read');
+  const homeRoute = getFirstAllowedCrmRoute(user);
+  const showLeads = homeRoute !== '/enquiries' && hasPermission('enquiries.read');
+  const showJobs = homeRoute !== '/jobs' && hasPermission('jobs.read');
   const shortId = user.id ? user.id.slice(-6).toUpperCase() : 'STAFF';
 
   return (
@@ -152,6 +154,7 @@ export function MobileBottomNav({
             {isSuperAdmin && (
               <Link
                 href="/settings/integrations"
+                prefetch={false}
                 onClick={() => setProfileOpen(false)}
                 className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-lcw-navy hover:bg-[#F5F6F8]"
               >
@@ -162,6 +165,7 @@ export function MobileBottomNav({
             {hasPermission('settings.payment.manage') && (
               <Link
                 href="/settings/payment"
+                prefetch={false}
                 onClick={() => setProfileOpen(false)}
                 className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-lcw-navy hover:bg-[#F5F6F8]"
               >
@@ -189,19 +193,23 @@ export function MobileBottomNav({
         aria-label="Mobile Bottom Navigation"
         className="fixed inset-x-0 bottom-0 z-40 flex h-16 items-center justify-around border-t border-slate-200 bg-lcw-white/95 px-1 shadow-[0_-4px_16px_rgba(7,26,50,0.06)] backdrop-blur md:hidden"
       >
+        {homeRoute !== '/notifications' && (
         <Link
-          href="/"
+          href={homeRoute}
+          prefetch={false}
           className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
-            pathname === '/' ? 'text-lcw-blue' : 'text-slate-500'
+            pathname === homeRoute ? 'text-lcw-blue' : 'text-slate-500'
           }`}
         >
           <CrmIcon name="dashboard" className="h-5 w-5" />
           <span className="truncate">Home</span>
         </Link>
+        )}
 
         {showLeads && (
           <Link
             href="/enquiries"
+            prefetch={false}
             className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
               pathname.startsWith('/enquiries') ? 'text-lcw-blue' : 'text-slate-500'
             }`}
@@ -229,6 +237,7 @@ export function MobileBottomNav({
         {showJobs && (
           <Link
             href="/jobs"
+            prefetch={false}
             className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
               pathname.startsWith('/jobs') ? 'text-lcw-blue' : 'text-slate-500'
             }`}
@@ -240,6 +249,7 @@ export function MobileBottomNav({
 
         <Link
           href="/notifications"
+          prefetch={false}
           aria-label="Notifications"
           className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
             pathname.startsWith('/notifications')
