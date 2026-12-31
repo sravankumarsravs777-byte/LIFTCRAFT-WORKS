@@ -15,7 +15,7 @@ const config: Config = {
           blue: '#2563EB',
           orange: '#FF8A00',
           white: '#FFFFFF',
-          bg: '#F4F7FC',
+          bg: '#F6F7F9',
           text: '#172033',
           success: '#16A36A',
           warning: '#F59E0B',

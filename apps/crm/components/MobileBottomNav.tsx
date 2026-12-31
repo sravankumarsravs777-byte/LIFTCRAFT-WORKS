@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { CrmUserProfile } from '../modules/api-client';
+import { getFirstAllowedCrmRoute } from '../modules/rbac';
 import { CrmIcon, CrmIconName } from './CrmIcons';
 
 interface QuickActionItem {
@@ -60,8 +61,9 @@ export function MobileBottomNav({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const showLeads = hasPermission('enquiries.read');
-  const showJobs = hasPermission('jobs.read');
+  const homeRoute = getFirstAllowedCrmRoute(user);
+  const showLeads = homeRoute !== '/enquiries' && hasPermission('enquiries.read');
+  const showJobs = homeRoute !== '/jobs' && hasPermission('jobs.read');
   const shortId = user.id ? user.id.slice(-6).toUpperCase() : 'STAFF';
 
   return (
@@ -69,7 +71,7 @@ export function MobileBottomNav({
       {/* Backdrop for sheets */}
       {(quickOpen || profileOpen) && (
         <div
-          className="fixed inset-0 z-40 bg-lcw-navy/50 backdrop-blur-[1px] md:hidden"
+          className="fixed inset-0 z-40 bg-slate-900/35 md:hidden"
           onClick={() => {
             setQuickOpen(false);
             setProfileOpen(false);
@@ -82,12 +84,12 @@ export function MobileBottomNav({
         <div
           role="dialog"
           aria-label="Quick Actions Menu"
-          className="fixed inset-x-3 bottom-20 z-50 rounded-2xl border border-slate-200 bg-lcw-white p-4 shadow-2xl md:hidden"
+          className="fixed inset-x-3 bottom-20 z-50 rounded-xl border border-slate-200 bg-lcw-white p-4 shadow-lg md:hidden"
         >
           <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
             <div>
               <p className="text-sm font-extrabold text-lcw-navy">Quick Actions</p>
-              <p className="text-[11px] text-slate-500">Create records cleanly</p>
+              <p className="text-[11px] text-slate-500">Choose an action</p>
             </div>
             <button
               type="button"
@@ -124,7 +126,7 @@ export function MobileBottomNav({
         <div
           role="dialog"
           aria-label="User Profile & Account"
-          className="fixed inset-x-3 bottom-20 z-50 rounded-2xl border border-slate-200 bg-lcw-white p-4 shadow-2xl md:hidden"
+          className="fixed inset-x-3 bottom-20 z-50 rounded-xl border border-slate-200 bg-lcw-white p-4 shadow-lg md:hidden"
         >
           <div className="mb-3 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
             <div className="min-w-0">
@@ -152,6 +154,7 @@ export function MobileBottomNav({
             {isSuperAdmin && (
               <Link
                 href="/settings/integrations"
+                prefetch={false}
                 onClick={() => setProfileOpen(false)}
                 className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-lcw-navy hover:bg-[#F5F6F8]"
               >
@@ -162,6 +165,7 @@ export function MobileBottomNav({
             {hasPermission('settings.payment.manage') && (
               <Link
                 href="/settings/payment"
+                prefetch={false}
                 onClick={() => setProfileOpen(false)}
                 className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-lcw-navy hover:bg-[#F5F6F8]"
               >
@@ -189,19 +193,23 @@ export function MobileBottomNav({
         aria-label="Mobile Bottom Navigation"
         className="fixed inset-x-0 bottom-0 z-40 flex h-16 items-center justify-around border-t border-slate-200 bg-lcw-white/95 px-1 shadow-[0_-4px_16px_rgba(7,26,50,0.06)] backdrop-blur md:hidden"
       >
+        {homeRoute !== '/notifications' && (
         <Link
-          href="/"
+          href={homeRoute}
+          prefetch={false}
           className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
-            pathname === '/' ? 'text-lcw-blue' : 'text-slate-500'
+            pathname === homeRoute ? 'text-lcw-blue' : 'text-slate-500'
           }`}
         >
           <CrmIcon name="dashboard" className="h-5 w-5" />
           <span className="truncate">Home</span>
         </Link>
+        )}
 
         {showLeads && (
           <Link
             href="/enquiries"
+            prefetch={false}
             className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
               pathname.startsWith('/enquiries') ? 'text-lcw-blue' : 'text-slate-500'
             }`}
@@ -229,6 +237,7 @@ export function MobileBottomNav({
         {showJobs && (
           <Link
             href="/jobs"
+            prefetch={false}
             className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
               pathname.startsWith('/jobs') ? 'text-lcw-blue' : 'text-slate-500'
             }`}
@@ -240,6 +249,7 @@ export function MobileBottomNav({
 
         <Link
           href="/notifications"
+          prefetch={false}
           aria-label="Notifications"
           className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-bold ${
             pathname.startsWith('/notifications')

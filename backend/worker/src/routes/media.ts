@@ -8,7 +8,7 @@ import {
   paginatedOk,
   parseWorkerPagination,
 } from '../lib/pagination';
-import { resolveR2Bucket, storeFileInR2 } from '../lib/r2-storage';
+import { resolveStorageBucket, storeFile } from '../lib/r2-storage';
 import { rateLimit, requireAuth, requirePermissions } from '../middleware/auth';
 import type { AppVariables, WorkerEnv } from '../types';
 
@@ -27,7 +27,7 @@ mediaRoutes.post(
       return fail(c, 400, 'Image file is required', 'BadRequestException');
     }
 
-    const stored = await storeFileInR2(c.env, file, {
+    const stored = await storeFile(c.env, file, {
       bucket: 'lcw-public-website',
       folder: 'enquiries',
       allowedMimes: UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES,
@@ -55,10 +55,10 @@ mediaRoutes.get('/public/media/:id/file', async (c) => {
     return fail(c, 404, 'Media asset not public', 'NotFoundException');
   }
 
-  const bucket = resolveR2Bucket(c.env, bucketName);
+  const bucket = resolveStorageBucket(c.env, bucketName);
   const object = await bucket.get(asset.storageKey);
   if (!object) {
-    return fail(c, 404, 'Stored file not found in R2', 'NotFoundException');
+    return fail(c, 404, 'Stored file not found', 'NotFoundException');
   }
 
   const headers = new Headers();
@@ -125,7 +125,7 @@ mediaRoutes.post(
     const rejectDuplicate = form.rejectDuplicate === 'true';
 
     const folderSlug = folder.toLowerCase().replace(/_/g, '-');
-    const stored = await storeFileInR2(c.env, file, {
+    const stored = await storeFile(c.env, file, {
       bucket: 'lcw-public-website',
       folder: `cms/${folderSlug}`,
       allowedMimes: UPLOAD_LIMITS.ALLOWED_CMS_MEDIA_MIME_TYPES,
@@ -138,7 +138,7 @@ mediaRoutes.post(
     }>(COLLECTIONS.MEDIA_ASSETS, { sha256Checksum: stored.sha256Checksum });
 
     if (existingDuplicate && rejectDuplicate) {
-      const bucket = resolveR2Bucket(c.env, stored.bucket);
+      const bucket = resolveStorageBucket(c.env, stored.bucket);
       await bucket.delete(stored.storageKey);
       return fail(
         c,
@@ -289,7 +289,7 @@ mediaRoutes.delete(
     if (bucketName === 'lcw-private-kyc') {
       return fail(c, 404, 'Media asset not found', 'NotFoundException');
     }
-    const bucket = resolveR2Bucket(c.env, bucketName);
+    const bucket = resolveStorageBucket(c.env, bucketName);
     await bucket.delete(asset.storageKey);
 
     await db.deleteOne(COLLECTIONS.MEDIA_ASSETS, { _id: oid });

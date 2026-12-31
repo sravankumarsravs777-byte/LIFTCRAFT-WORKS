@@ -1,8 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { apiFetch } from '../modules/api-client';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RECORD_SEARCH_PERMISSIONS, searchCrmRecords, type SearchHit } from '../modules/global-search';
 import { CrmIcon, CrmIconName } from './CrmIcons';
 
 export interface SearchableModule {
@@ -11,15 +11,6 @@ export interface SearchableModule {
   group: string;
   icon: CrmIconName;
   permission?: string;
-}
-
-interface SearchHit {
-  id: string;
-  title: string;
-  subtitle: string;
-  href: string;
-  kind: string;
-  icon: CrmIconName;
 }
 
 interface GlobalSearchProps {
@@ -33,9 +24,25 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
   const [open, setOpen] = useState(false);
   const [remoteHits, setRemoteHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [searchedQuery, setSearchedQuery] = useState('');
+  const [searchWarning, setSearchWarning] = useState('');
+  const requestId = useRef(0);
+  const inFlight = useRef(false);
+  const canSearchRecords = RECORD_SEARCH_PERMISSIONS.some(hasPermission);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const resetRecordSearch = useCallback(() => {
+    requestId.current += 1;
+    inFlight.current = false;
+    setRemoteHits([]);
+    setSearching(false);
+    setSearchedQuery('');
+    setSearchWarning('');
+    setActiveIndex(-1);
+  }, []);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -53,6 +60,7 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
         setOpen(true);
         inputRef.current?.focus();
       } else if (e.key === 'Escape') {
+        resetRecordSearch();
         setOpen(false);
         inputRef.current?.blur();
       }
@@ -62,6 +70,7 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)
       ) {
+        resetRecordSearch();
         setOpen(false);
       }
     }
@@ -71,188 +80,38 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousedown', onOutside);
     };
+  }, [resetRecordSearch]);
+
+  useEffect(() => () => {
+    requestId.current += 1;
+    inFlight.current = false;
   }, []);
 
-  useEffect(() => {
+  async function runRecordSearch() {
     const trimmed = query.trim();
-    if (!open || trimmed.length < 2) {
-      setRemoteHits([]);
-      setSearching(false);
-      return;
-    }
-
-    let cancelled = false;
+    if (!open || trimmed.length < 2 || !canSearchRecords || inFlight.current) return;
+    const id = ++requestId.current;
+    inFlight.current = true;
     setSearching(true);
-    const timer = setTimeout(async () => {
-      const hits: SearchHit[] = [];
-      const encoded = encodeURIComponent(trimmed);
-      const tasks: Promise<void>[] = [];
-
-      if (hasPermission('customers.read')) {
-        tasks.push(
-          apiFetch<{
-            items: Array<{
-              _id: string;
-              customerCode: string;
-              name: string;
-              companyName?: string;
-            }>;
-          }>(`/customers?search=${encoded}&limit=4`)
-            .then((res) => {
-              for (const c of res.items || []) {
-                hits.push({
-                  id: `cust-${c._id}`,
-                  title: c.name,
-                  subtitle: `${c.customerCode}${c.companyName ? ` • ${c.companyName}` : ''}`,
-                  href: '/customers',
-                  kind: 'Customer',
-                  icon: 'customers',
-                });
-              }
-            })
-            .catch(() => {}),
-        );
-      }
-
-      if (hasPermission('enquiries.read')) {
-        tasks.push(
-          apiFetch<{
-            items: Array<{
-              _id: string;
-              enquiryCode: string;
-              customerName: string;
-              location?: string;
-            }>;
-          }>(`/enquiries?search=${encoded}&limit=4`)
-            .then((res) => {
-              for (const enq of res.items || []) {
-                hits.push({
-                  id: `enq-${enq._id}`,
-                  title: enq.customerName,
-                  subtitle: `${enq.enquiryCode}${enq.location ? ` • ${enq.location}` : ''}`,
-                  href: '/enquiries',
-                  kind: 'Lead',
-                  icon: 'leads',
-                });
-              }
-            })
-            .catch(() => {}),
-        );
-      }
-
-      if (hasPermission('quotations.read')) {
-        tasks.push(
-          apiFetch<{
-            items: Array<{
-              _id: string;
-              quotationCode: string;
-              title: string;
-            }>;
-          }>(`/quotations?search=${encoded}&limit=4`)
-            .then((res) => {
-              for (const q of res.items || []) {
-                hits.push({
-                  id: `quot-${q._id}`,
-                  title: q.title || q.quotationCode,
-                  subtitle: q.quotationCode,
-                  href: '/quotations',
-                  kind: 'Quotation',
-                  icon: 'quotations',
-                });
-              }
-            })
-            .catch(() => {}),
-        );
-      }
-
-      if (hasPermission('projects.read')) {
-        tasks.push(
-          apiFetch<{
-            items: Array<{
-              _id: string;
-              projectCode: string;
-              title: string;
-            }>;
-          }>(`/projects?search=${encoded}&limit=4`)
-            .then((res) => {
-              for (const p of res.items || []) {
-                hits.push({
-                  id: `proj-${p._id}`,
-                  title: p.title,
-                  subtitle: p.projectCode,
-                  href: '/projects',
-                  kind: 'Project',
-                  icon: 'projects',
-                });
-              }
-            })
-            .catch(() => {}),
-        );
-      }
-
-      if (hasPermission('jobs.read')) {
-        tasks.push(
-          apiFetch<{
-            items: Array<{
-              _id: string;
-              jobCode: string;
-              title: string;
-            }>;
-          }>(`/jobs?search=${encoded}&limit=4`)
-            .then((res) => {
-              for (const j of res.items || []) {
-                hits.push({
-                  id: `job-${j._id}`,
-                  title: j.title,
-                  subtitle: j.jobCode,
-                  href: '/jobs',
-                  kind: 'Service Job',
-                  icon: 'services',
-                });
-              }
-            })
-            .catch(() => {}),
-        );
-      }
-
-      if (hasPermission('finance.read')) {
-        tasks.push(
-          apiFetch<{
-            items: Array<{
-              _id: string;
-              invoiceCode: string;
-              customerId?: { name: string };
-            }>;
-          }>(`/finance/invoices?search=${encoded}&limit=4`)
-            .then((res) => {
-              for (const inv of res.items || []) {
-                hits.push({
-                  id: `inv-${inv._id}`,
-                  title: inv.invoiceCode,
-                  subtitle: inv.customerId?.name || 'Invoice Record',
-                  href: '/finance?tab=invoices',
-                  kind: 'Invoice',
-                  icon: 'invoices',
-                });
-              }
-            })
-            .catch(() => {}),
-        );
-      }
-
-      await Promise.all(tasks);
-      if (!cancelled) {
-        setRemoteHits(hits);
+    setRemoteHits([]);
+    setSearchWarning('');
+    setSearchedQuery('');
+    setActiveIndex(-1);
+    try {
+      const result = await searchCrmRecords(trimmed, hasPermission);
+      if (requestId.current !== id) return;
+      setRemoteHits(result.hits);
+      setSearchedQuery(trimmed);
+      if (result.failedSources) setSearchWarning('Some records could not be searched. Try again.');
+    } catch {
+      if (requestId.current === id) setSearchWarning('Search unavailable. Try again.');
+    } finally {
+      if (requestId.current === id) {
+        inFlight.current = false;
         setSearching(false);
-        setActiveIndex(0);
       }
-    }, 220);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, open, hasPermission]);
+    }
+  }
 
   const moduleHits = useMemo<SearchHit[]>(() => {
     const q = query.trim().toLowerCase();
@@ -274,28 +133,31 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
   }, [modules, query]);
 
   const combinedHits = useMemo(
-    () => [...moduleHits, ...remoteHits],
-    [moduleHits, remoteHits],
+    () => [...moduleHits, ...remoteHits.filter((hit) => !hit.permission || hasPermission(hit.permission))],
+    [moduleHits, remoteHits, hasPermission],
   );
 
   function navigateTo(hit: SearchHit) {
+    resetRecordSearch();
     setOpen(false);
     setQuery('');
     router.push(hit.href);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (!open || combinedHits.length === 0) return;
-    if (e.key === 'ArrowDown') {
+    if (!open) return;
+    if (e.key === 'ArrowDown' && combinedHits.length > 0) {
       e.preventDefault();
       setActiveIndex((i) => (i + 1) % combinedHits.length);
-    } else if (e.key === 'ArrowUp') {
+    } else if (e.key === 'ArrowUp' && combinedHits.length > 0) {
       e.preventDefault();
-      setActiveIndex((i) => (i - 1 + combinedHits.length) % combinedHits.length);
+      setActiveIndex((i) => (i < 0 ? combinedHits.length - 1 : (i - 1 + combinedHits.length) % combinedHits.length));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const target = combinedHits[activeIndex] || combinedHits[0];
+      const target = combinedHits[activeIndex];
       if (target) navigateTo(target);
+      else if (canSearchRecords && query.trim().length >= 2) void runRecordSearch();
+      else if (combinedHits[0]) navigateTo(combinedHits[0]);
     }
   }
 
@@ -313,7 +175,7 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
           onChange={(e) => {
             setQuery(e.target.value);
             setOpen(true);
-            setActiveIndex(0);
+            resetRecordSearch();
           }}
           onKeyDown={handleKeyDown}
           placeholder="Search modules, leads, customers..."
@@ -327,6 +189,18 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
 
       {open && (
         <div className="absolute left-0 right-0 z-50 mt-2 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-lcw-white p-1.5 shadow-2xl">
+          {canSearchRecords && (
+            <button
+              type="button"
+              disabled={query.trim().length < 2 || searching}
+              onClick={() => void runRecordSearch()}
+              className="mb-1 flex w-full items-center justify-center gap-2 rounded-lg bg-lcw-blue px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <CrmIcon name="search" className="h-3.5 w-3.5" />
+              {searching ? 'Searching records...' : 'Search records'}
+            </button>
+          )}
+          {searchWarning && <p role="status" className="px-3 py-2 text-xs text-amber-700">{searchWarning}</p>}
           {searching && (
             <div className="px-3 py-2 text-[11px] font-medium text-slate-400">
               Searching CRM records...
@@ -335,7 +209,11 @@ export function GlobalSearch({ modules, hasPermission }: GlobalSearchProps) {
 
           {combinedHits.length === 0 ? (
             <div className="px-3 py-4 text-center text-xs text-slate-500">
-              No matching modules or records found.
+              {searching ? 'Searching…' : searchedQuery === query.trim() && searchedQuery
+                ? (searchWarning ? 'No records returned.' : 'No matching modules or records found.')
+                : canSearchRecords && query.trim().length >= 2
+                  ? 'No matching modules. Select Search records to search CRM data.'
+                  : 'No matching modules found.'}
             </div>
           ) : (
             combinedHits.map((hit, idx) => {

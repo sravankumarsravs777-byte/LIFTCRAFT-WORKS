@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   EnquirySource,
   IntegrationChannel,
@@ -16,7 +16,6 @@ import { Modal } from '../../components/Modal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatCard } from '../../components/ui/StatCard';
 import { TableFilters } from '../../components/ui/TableFilters';
-import { TableSearch } from '../../components/ui/TableSearch';
 import { useAuth } from '../../hooks/useAuth';
 import { usePaginatedQuery } from '../../hooks/usePaginatedQuery';
 import { apiFetch, fetchPaginated } from '../../modules/api-client';
@@ -141,7 +140,7 @@ export default function EnquiriesPage() {
   const [totalPages, setTotalPages] = useState(0);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [hasPreviousPage, setHasPreviousPage] = useState(false);
-  const [loadingTable, setLoadingTable] = useState(true);
+  const [loadingTable, setLoadingTable] = useState(false);
   const [stats, setStats] = useState<LeadStats | null>(null);
   const {
     page,
@@ -155,7 +154,6 @@ export default function EnquiriesPage() {
     setSearch,
     setFilter,
     setSort,
-    resetAll,
   } = usePaginatedQuery<{
     source: string;
     leadStatus: string;
@@ -178,6 +176,35 @@ export default function EnquiriesPage() {
     },
   });
   const [error, setError] = useState<string | null>(null);
+  const [draftSearch, setDraftSearch] = useState(search);
+  const [draftFilters, setDraftFilters] = useState(filters);
+  const listRequest = useRef(0);
+  const [requested, setRequested] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsError, setStatsError] = useState<string | null>(null);
+  const [pipelineView, setPipelineView] = useState(false);
+  const [showSources, setShowSources] = useState(false);
+
+  function updateDraftFilter(key: string, value: string) {
+    setDraftFilters(previous => ({ ...previous, [key]: value }));
+  }
+
+  function applyFilters() {
+    setSearch(draftSearch.trim());
+    Object.entries(draftFilters).forEach(([key, value]) => setFilter(key, value));
+    setPage(1);
+    setRequested(true);
+    setRefreshTick(n => n + 1);
+  }
+
+  async function refreshStats() {
+    setStatsLoading(true);
+    setStatsError(null);
+    try { setStats(await apiFetch<LeadStats>('/enquiries/stats')); }
+    catch (err) { setStatsError(err instanceof Error ? err.message : 'Failed to load lead totals'); }
+    finally { setStatsLoading(false); }
+  }
 
   const [createOpen, setCreateOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
@@ -261,11 +288,11 @@ export default function EnquiriesPage() {
   }
 
   const loadEnquiries = useCallback(async () => {
+    const requestId = ++listRequest.current;
     setLoadingTable(true);
     setError(null);
     try {
-      const [res, statsRes] = await Promise.all([
-        fetchPaginated<EnquiryRecord>('/enquiries', {
+      const res = await fetchPaginated<EnquiryRecord>('/enquiries', {
           page,
           limit,
           search,
@@ -280,25 +307,24 @@ export default function EnquiriesPage() {
             followUpDue: filters.followUpDue,
             needsDuplicateReview: filters.needsDuplicateReview,
           },
-        }),
-        apiFetch<LeadStats>('/enquiries/stats').catch(() => null),
-      ]);
+        });
+      if (requestId !== listRequest.current) return;
       setRows(res.data);
       setTotalRecords(res.totalRecords);
       setTotalPages(res.totalPages);
       setHasNextPage(res.hasNextPage);
       setHasPreviousPage(res.hasPreviousPage);
-      if (statsRes) setStats(statsRes);
     } catch (err) {
+      if (requestId !== listRequest.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load leads');
     } finally {
-      setLoadingTable(false);
+      if (requestId === listRequest.current) setLoadingTable(false);
     }
   }, [page, limit, search, sortBy, sortOrder, filters]);
 
   useEffect(() => {
-    loadEnquiries();
-  }, [loadEnquiries]);
+    if (requested) void loadEnquiries();
+  }, [loadEnquiries, requested, refreshTick]);
 
   async function handleCreateManual(e: React.FormEvent) {
     e.preventDefault();
@@ -326,7 +352,9 @@ export default function EnquiriesPage() {
         projectDescription: '',
         nextFollowUpDate: '',
       });
-      await loadEnquiries();
+      setStats(null);
+      setRequested(true);
+      setRefreshTick(n => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Create failed');
     }
@@ -354,7 +382,9 @@ export default function EnquiriesPage() {
       setCsvSummary(
         `Processed ${res.total}: ${res.imported} imported, ${res.duplicates} duplicates skipped, ${res.failed} failed.`,
       );
-      await loadEnquiries();
+      setStats(null);
+      setRequested(true);
+      setRefreshTick(n => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'CSV import failed');
     }
@@ -367,7 +397,9 @@ export default function EnquiriesPage() {
         body: JSON.stringify({ leadStatus }),
       });
       setSelected(updated);
-      await loadEnquiries();
+      setStats(null);
+      setRequested(true);
+      setRefreshTick(n => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Update failed');
     }
@@ -413,7 +445,9 @@ export default function EnquiriesPage() {
       );
       setFollowUpNote('');
       setNextFollowUpAt('');
-      await loadEnquiries();
+      setStats(null);
+      setRequested(true);
+      setRefreshTick(n => n + 1);
     } catch (err) {
       setFollowUpError(err instanceof Error ? err.message : 'Follow-up failed');
     } finally {
@@ -428,7 +462,9 @@ export default function EnquiriesPage() {
         { method: 'POST' },
       );
       if (res?.enquiry) setSelected(res.enquiry);
-      await loadEnquiries();
+      setStats(null);
+      setRequested(true);
+      setRefreshTick(n => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Conversion failed');
     }
@@ -444,7 +480,9 @@ export default function EnquiriesPage() {
         },
       );
       setSelected(updated);
-      await loadEnquiries();
+      setStats(null);
+      setRequested(true);
+      setRefreshTick(n => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Resolve failed');
     }
@@ -634,8 +672,8 @@ export default function EnquiriesPage() {
 
   return (
     <CrmShell
-      title="Unified Lead Inbox"
-      subtitle="Omnichannel lead management across Website, WhatsApp Business, Instagram, Meta Ads, Google Ads, and Manual entries"
+      title="Leads & enquiries"
+      subtitle="Manage incoming leads, follow-ups and sales opportunities."
       actions={
         <div className="flex flex-wrap gap-2">
           {isSuperAdmin && (
@@ -649,9 +687,10 @@ export default function EnquiriesPage() {
           <button
             type="button"
             onClick={handleExportCsv}
+            disabled={loadingTable || !rows.length}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-lcw-navy hover:bg-slate-50"
           >
-            Export CSV
+            Export current page
           </button>
           {hasPermission('enquiries.write') && (
             <>
@@ -683,21 +722,45 @@ export default function EnquiriesPage() {
         </div>
       )}
 
-      {/* Omnichannel KPI Strip */}
-      {stats && (
-        <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <StatCard label="Total Leads" value={stats.totalLeads} icon="leads" accent="navy" />
-          <StatCard label="New Leads" value={stats.newLeads} icon="alert" accent="blue" />
-          <StatCard label="Website Leads" value={stats.websiteLeads} icon="cms" accent="blue" />
-          <StatCard label="WhatsApp Leads" value={stats.whatsappLeads} icon="notifications" accent="emerald" />
-          <StatCard label="Instagram Leads" value={stats.instagramLeads} icon="portfolio" accent="orange" />
-          <StatCard label="Meta Ads Leads" value={stats.metaAdsLeads} icon="seo" accent="blue" />
-          <StatCard label="Google Ads Leads" value={stats.googleAdsLeads} icon="leads" accent="emerald" />
-          <StatCard label="Manual / Calls" value={stats.manualLeads} icon="customers" accent="navy" />
-          <StatCard label="Follow-Ups Due" value={stats.followUpsDue} icon="calendar" accent="orange" />
-          <StatCard label="Duplicate Review" value={stats.duplicateReviewCount} icon="alert" accent="orange" />
+      <section className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-sm font-semibold text-lcw-navy">Sales overview</h2><p className="text-xs text-slate-500">Company-wide totals, loaded on demand.</p></div>
+          <button type="button" disabled={statsLoading} onClick={refreshStats} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-lcw-navy disabled:opacity-50">{statsLoading ? 'Loading…' : 'Refresh totals'}</button>
         </div>
-      )}
+        {statsError && <p role="alert" className="mt-2 text-xs text-rose-700">{statsError}</p>}
+        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <StatCard label="Total leads" value={stats?.totalLeads ?? '—'} icon="leads" />
+          <StatCard label="New leads" value={stats?.newLeads ?? '—'} icon="alert" accent="blue" />
+          <StatCard label="Follow-ups due" value={stats?.followUpsDue ?? '—'} icon="calendar" />
+          <StatCard label="Duplicate review" value={stats?.duplicateReviewCount ?? '—'} icon="alert" />
+        </div>
+        {stats && <div className="mt-3"><button type="button" aria-expanded={showSources} onClick={() => setShowSources(!showSources)} className="text-xs font-semibold text-lcw-blue">{showSources ? 'Hide' : 'Show'} source breakdown</button>
+          {showSources && <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">{[
+            ['Website',stats.websiteLeads],['WhatsApp',stats.whatsappLeads],['Instagram',stats.instagramLeads],['Meta Ads',stats.metaAdsLeads],['Google Ads',stats.googleAdsLeads],['Manual / calls',stats.manualLeads]
+          ].map(([label,value]) => <div key={label} className="flex justify-between rounded-lg bg-slate-50 p-2"><span>{label}</span><strong>{value}</strong></div>)}</div>}
+        </div>}
+      </section>
+      <section className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-lcw-navy">Sales pipeline</h2>
+          <div className="flex gap-2">
+            <button type="button" aria-pressed={!pipelineView} onClick={() => setPipelineView(false)} className="rounded-md border px-3 py-1.5 text-xs font-medium">List</button>
+            <button type="button" aria-pressed={pipelineView} onClick={() => setPipelineView(true)} className="rounded-md border px-3 py-1.5 text-xs font-medium">Pipeline</button>
+          </div>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">Select a stage, then apply filters to load matching records.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {(['', ...Object.values(LeadStatus)]).map((stage) => <button type="button" key={stage || 'all'} aria-pressed={draftFilters.leadStatus === stage} onClick={() => updateDraftFilter('leadStatus',stage)} className={`rounded-lg border px-3 py-2 text-xs font-medium ${draftFilters.leadStatus === stage ? 'border-blue-300 bg-blue-50 text-lcw-blue' : 'border-slate-200 text-slate-600'}`}>{stage ? stage.replace(/_/g,' ') : 'All stages'}</button>)}
+        </div>
+        {pipelineView && <div className="mt-4">
+          <p className="mb-2 text-xs text-slate-500">Current loaded page only • {rows.length} records. Use a card to manage stage or follow-up.</p>
+          <div className="flex gap-3 overflow-x-auto pb-2">
+            {Object.values(LeadStatus).map((stage) => <div key={stage} className="w-56 shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="mb-2 flex justify-between text-xs font-semibold text-lcw-navy"><span>{stage.replace(/_/g,' ')}</span><span>{rows.filter(r => r.leadStatus === stage).length}</span></div>
+              {rows.filter(r => r.leadStatus === stage).map(r => <button type="button" key={r._id} onClick={() => openEnquiryModal(r)} className="mb-2 block w-full rounded-lg border border-slate-200 bg-white p-3 text-left hover:border-blue-300"><span className="block text-xs text-slate-500">{r.enquiryCode}</span><span className="block break-words text-sm font-semibold text-lcw-navy">{r.customerName}</span><span className="block text-xs text-slate-600">{r.serviceCategory.replace(/_/g,' ')}</span>{r.nextFollowUpDate && <span className="mt-1 block text-xs text-amber-700">Follow-up {new Date(r.nextFollowUpDate).toLocaleDateString('en-IN')}</span>}</button>)}
+            </div>)}
+          </div></div>}
+      </section>
 
       <DataTable
         columns={columns}
@@ -705,7 +768,7 @@ export default function EnquiriesPage() {
         rowKey={(r) => r._id}
         loading={loadingTable}
         error={error}
-        emptyMessage="No leads match the selected filters."
+        emptyMessage={requested ? "No leads match the selected filters." : "Select Apply / load leads to retrieve records."}
         serverSide
         page={page}
         pageSize={limit}
@@ -721,20 +784,15 @@ export default function EnquiriesPage() {
         toolbar={
           <div className="space-y-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-              <TableSearch
-                value={search}
-                onChange={setSearch}
-                placeholder="Search ID, customer, phone, email..."
-                className="sm:max-w-xs"
-              />
+              <input type="search" aria-label="Search leads" value={draftSearch} onChange={e => setDraftSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !loadingTable) applyFilters(); }} placeholder="Search ID, customer, phone, email..." className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm sm:max-w-xs" />
               <TableFilters
-                onFilterChange={setFilter}
-                onResetFilters={resetAll}
+                onFilterChange={updateDraftFilter}
+                onResetFilters={() => { setDraftSearch(''); setDraftFilters({source:'', leadStatus:'', priority:'', campaign:'', dateFrom:'', followUpDue:'', needsDuplicateReview:''}); }}
                 fields={[
                   {
                     key: 'source',
                     label: 'Source',
-                    value: filters.source,
+                    value: draftFilters.source,
                     options: Object.values(EnquirySource).map((src) => ({
                       value: src,
                       label: SOURCE_LABELS[src] || src,
@@ -743,7 +801,7 @@ export default function EnquiriesPage() {
                   {
                     key: 'leadStatus',
                     label: 'Status',
-                    value: filters.leadStatus,
+                    value: draftFilters.leadStatus,
                     options: Object.values(LeadStatus).map((st) => ({
                       value: st,
                       label: st.replace(/_/g, ' '),
@@ -752,7 +810,7 @@ export default function EnquiriesPage() {
                   {
                     key: 'priority',
                     label: 'Priority',
-                    value: filters.priority,
+                    value: draftFilters.priority,
                     options: Object.values(LeadPriority).map((p) => ({
                       value: p,
                       label: p,
@@ -762,14 +820,14 @@ export default function EnquiriesPage() {
                     key: 'dateFrom',
                     label: 'From',
                     type: 'date',
-                    value: filters.dateFrom,
+                    value: draftFilters.dateFrom,
                   },
                   {
                     key: 'campaign',
                     label: 'Campaign',
                     type: 'text',
                     placeholder: 'Filter campaign...',
-                    value: filters.campaign,
+                    value: draftFilters.campaign,
                   },
                 ]}
               />
@@ -778,9 +836,9 @@ export default function EnquiriesPage() {
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
-                  checked={filters.followUpDue === 'true'}
+                  checked={draftFilters.followUpDue === 'true'}
                   onChange={(e) =>
-                    setFilter('followUpDue', e.target.checked ? 'true' : '')
+                    updateDraftFilter('followUpDue', e.target.checked ? 'true' : '')
                   }
                 />
                 Due Only
@@ -788,13 +846,15 @@ export default function EnquiriesPage() {
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
-                  checked={filters.needsDuplicateReview === 'true'}
+                  checked={draftFilters.needsDuplicateReview === 'true'}
                   onChange={(e) =>
-                    setFilter('needsDuplicateReview', e.target.checked ? 'true' : '')
+                    updateDraftFilter('needsDuplicateReview', e.target.checked ? 'true' : '')
                   }
                 />
                 Duplicates Only
               </label>
+              <button type="button" disabled={loadingTable} onClick={applyFilters} className="rounded-lg bg-lcw-blue px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Apply / load leads</button>
+              <button type="button" disabled={loadingTable || !requested} onClick={() => setRefreshTick(n => n + 1)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold disabled:opacity-50">Refresh list</button>
             </div>
           </div>
         }

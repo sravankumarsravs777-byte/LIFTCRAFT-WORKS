@@ -36,6 +36,8 @@ interface TopNavHeaderProps {
   onOpenMobileMenu?: () => void;
   onToggleCollapse?: () => void;
   sidebarCollapsed?: boolean;
+  onRefreshCounts?: () => void;
+  refreshingCounts?: boolean;
 }
 
 function getInitials(fullName: string): string {
@@ -56,6 +58,8 @@ export function TopNavHeader({
   onOpenMobileMenu,
   onToggleCollapse,
   sidebarCollapsed = false,
+  onRefreshCounts,
+  refreshingCounts = false,
 }: TopNavHeaderProps) {
   const router = useRouter();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -101,7 +105,7 @@ export function TopNavHeader({
   const initials = getInitials(user.fullName);
 
   const breadcrumbItems = useMemo(() => {
-    if (pageTitle === 'Dashboard' || pageTitle === 'Operations Dashboard') {
+    if (pageTitle === 'Dashboard' || pageTitle === 'Operations Dashboard' || pageTitle === 'Business Dashboard') {
       return [{ label: 'LIFTCRAFT WORKS', href: '/' }, { label: 'Dashboard' }];
     }
     return [
@@ -111,7 +115,7 @@ export function TopNavHeader({
   }, [pageTitle]);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-lcw-white/95 backdrop-blur-sm">
+    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
       <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6">
         {/* Left: Menu Controls + Breadcrumb */}
         <div className="flex min-w-0 items-center gap-2.5">
@@ -120,7 +124,7 @@ export function TopNavHeader({
               type="button"
               onClick={onOpenMobileMenu}
               aria-label="Open navigation menu"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-lcw-navy transition-colors hover:border-lcw-orange hover:bg-lcw-bg lg:hidden"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-lcw-navy transition-colors hover:border-lcw-blue hover:bg-lcw-bg lg:hidden"
             >
               <CrmIcon name="menu" className="h-5 w-5" />
             </button>
@@ -132,7 +136,7 @@ export function TopNavHeader({
               onClick={onToggleCollapse}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-lcw-navy transition-colors hover:border-lcw-orange hover:bg-lcw-bg lg:inline-flex"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-lcw-navy transition-colors hover:border-lcw-blue hover:bg-lcw-bg lg:inline-flex"
             >
               <CrmIcon name="panelLeft" className="h-4 w-4" />
             </button>
@@ -156,16 +160,16 @@ export function TopNavHeader({
                 onClick={() => setQuickAddOpen((prev) => !prev)}
                 aria-expanded={quickAddOpen}
                 aria-haspopup="menu"
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-lcw-blue px-3 text-xs font-bold text-lcw-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-lcw-blue px-3 text-xs font-bold text-lcw-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
               >
                 <CrmIcon name="plus" className="h-4 w-4" />
-                <span className="hidden sm:inline">Quick Add</span>
+                <span className="hidden sm:inline">Create</span>
               </button>
 
               {quickAddOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 z-50 mt-2 w-56 origin-top-right rounded-xl border border-slate-200 bg-lcw-white p-1.5 shadow-2xl"
+                  className="absolute right-0 z-50 mt-2 w-56 origin-top-right rounded-lg border border-slate-200 bg-lcw-white p-1.5 shadow-2xl"
                 >
                   <p className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Quick Create
@@ -200,7 +204,7 @@ export function TopNavHeader({
               onClick={() => setProfileOpen((prev) => !prev)}
               aria-expanded={profileOpen}
               aria-haspopup="menu"
-              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-lcw-white px-2 py-1.5 text-left transition-colors hover:border-lcw-orange/60 hover:bg-lcw-bg"
+              className="flex items-center gap-2 rounded-lg border border-slate-200 bg-lcw-white px-2 py-1.5 text-left transition-colors hover:border-lcw-blue/60 hover:bg-lcw-bg"
             >
               <span className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-lcw-navy text-[11px] font-bold text-lcw-white">
                 {user.avatarUrl ? (
@@ -233,9 +237,9 @@ export function TopNavHeader({
             {profileOpen && (
               <div
                 role="menu"
-                className="absolute right-0 z-50 mt-2 w-64 origin-top-right rounded-xl border border-slate-200 bg-lcw-white p-2 shadow-2xl"
+                className="absolute right-0 z-50 mt-2 w-64 origin-top-right rounded-lg border border-slate-200 bg-lcw-white p-2 shadow-2xl"
               >
-                <div className="rounded-xl bg-lcw-bg px-3 py-2.5">
+                <div className="rounded-lg bg-lcw-bg px-3 py-2.5">
                   <p className="truncate text-sm font-bold text-lcw-navy">
                     {user.fullName}
                   </p>
@@ -248,6 +252,7 @@ export function TopNavHeader({
                 </div>
 
                 <div className="my-1.5 space-y-0.5">
+                  {onRefreshCounts && <button type="button" onClick={onRefreshCounts} disabled={refreshingCounts} className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold text-lcw-navy hover:bg-lcw-bg disabled:opacity-50">{refreshingCounts ? "Refreshing counts…" : "Refresh notification & sidebar counts"}</button>}
                   <Link
                     href="/"
                     onClick={() => setProfileOpen(false)}

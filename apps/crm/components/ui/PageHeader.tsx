@@ -17,18 +17,18 @@ export function PageHeader({
   actions,
 }: PageHeaderProps) {
   return (
-    <div className="mb-6 flex flex-col gap-3 border-b border-slate-200/80 pb-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-5 flex flex-col gap-3 pb-1 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         {breadcrumbs && breadcrumbs.length > 0 && (
           <div className="mb-1.5">
             <Breadcrumb items={breadcrumbs} />
           </div>
         )}
-        <h1 className="truncate text-xl font-bold tracking-tight text-lcw-navy sm:text-2xl">
+        <h1 className="break-words text-2xl font-semibold tracking-tight text-lcw-navy sm:text-[28px]">
           {title}
         </h1>
         {subtitle && (
-          <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">{subtitle}</p>
+          <p className="mt-1 text-sm leading-relaxed text-slate-500">{subtitle}</p>
         )}
       </div>
       {actions && (
